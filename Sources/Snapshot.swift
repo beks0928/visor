@@ -32,6 +32,16 @@ enum Snapshot {
         let agents = IslandModel(defaults: defaults)
         save(OpenIsland(model: agents, rowHeight: row, onClose: {}).frame(width: openSize.width, height: openSize.height),
              to: directory + "/open-agents.png")
+        // Подсказка над второй вкладкой и над кнопкой «Свернуть» у правого края.
+        HintCenter.shared.preview(Hint(title: IslandTab.chat.title, detail: IslandTab.chat.detail, keys: ["2"]),
+                                  rect: CGRect(x: 52, y: rowHeightHint(row), width: 34, height: 34))
+        save(OpenIsland(model: agents, rowHeight: row, onClose: {}).frame(width: openSize.width, height: openSize.height),
+             to: directory + "/open-hint-tab.png")
+        HintCenter.shared.preview(Hint(title: "Свернуть", detail: "Остров уходит обратно в вырез.", keys: ["Esc"]),
+                                  rect: CGRect(x: openSize.width - 48, y: rowHeightHint(row), width: 34, height: 34))
+        save(OpenIsland(model: agents, rowHeight: row, onClose: {}).frame(width: openSize.width, height: openSize.height),
+             to: directory + "/open-hint-edge.png")
+        HintCenter.shared.preview(nil, rect: .zero)
 
         let sound = IslandModel(defaults: defaults)
         sound.page = .settings
@@ -322,6 +332,7 @@ enum Snapshot {
         expect("история: сетка из 10 дат, назавтра почти та же", gridToday.count == 10 && Set(gridToday).intersection(gridTomorrow).count >= 9)
         let historyFile = URL(fileURLWithPath: directory).appendingPathComponent("rate-history-test.json")
         let seeded = Dictionary(uniqueKeysWithValues: gridToday.enumerated().map { ("TRY>KZT|" + $1, 8.0 + Double($0) * 0.1) })
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(seeded).write(to: historyFile)
         let cachedHistory = RateHistory(file: historyFile)
         cachedHistory.load(CurrencyPair(from: "TRY", to: "KZT", amount: 100), live: 9.2)
@@ -1574,7 +1585,29 @@ enum Snapshot {
         let codex = PlanParser.codex(result: json(#"{"rateLimits":{"primary":{"usedPercent":30,"resetsAt":\#(future),"windowDurationMins":300},"secondary":{"usedPercent":70.5,"resetsAt":\#(future),"windowDurationMins":10080}}}"#))
         let codexOK = codex?.fiveHour?.usedPct == 30 && codex?.sevenDay?.usedPct == 70.5
         let expired = PlanWindow(usedPct: 80, resetsAt: Date().addingTimeInterval(-5)).effectivePct() == 0
-        return claudeOK && milliseconds && codexOK && expired
+        // Ответ /api/oauth/usage: проценты, ISO-время с микросекундами, пустое окно без сброса.
+        let oauth = ClaudeUsage.parse(Data(#"{"five_hour":{"utilization":37.0,"resets_at":"2099-01-01T10:00:00.123456+00:00"},"seven_day":{"utilization":5,"resets_at":null},"seven_day_opus":null}"#.utf8))
+        let oauthOK = oauth?.fiveHour?.usedPct == 37 && oauth?.fiveHour.map { $0.resetsAt > Date() } == true && oauth?.sevenDay?.usedPct == 5
+        let creds = ClaudeUsage.parseCredentials(Data(#"{"claudeAiOauth":{"accessToken":"t","expiresAt":4102444800000}}"#.utf8))
+        let credsOK = creds?.token == "t" && ClaudeUsage.parseCredentials(Data(#"{"mcpOAuth":{}}"#.utf8)) == nil
+        // Севшие наушники: сообщение на 20 % и ещё раз на 10 %, кейс не в счёт, отключённые забываются.
+        func pods(_ right: Int, case box: Int = 5, connected: Bool = true) -> [BluetoothDevice] {
+            [BluetoothDevice(name: "AirPods", connected: connected, batteries: [
+                BluetoothBattery(label: "Левый", percent: 80), BluetoothBattery(label: "Правый", percent: right),
+                BluetoothBattery(label: "Кейс", percent: box)])]
+        }
+        let full = AlertPolicy.deviceAlerts(previous: [:], devices: pods(60))
+        let low = AlertPolicy.deviceAlerts(previous: full.state, devices: pods(22 - 3))
+        let again = AlertPolicy.deviceAlerts(previous: low.state, devices: pods(18))
+        let critical = AlertPolicy.deviceAlerts(previous: again.state, devices: pods(9))
+        let gone = AlertPolicy.deviceAlerts(previous: critical.state, devices: pods(9, connected: false))
+        let devicesOK = full.alerts.isEmpty && low.alerts.first?.text == "AirPods · 19%" && again.alerts.isEmpty
+            && critical.alerts.first?.state == .error && gone.state.isEmpty
+        // Плейлисты для экрана выбора: новое поле items.total и старое tracks.total, склонение «песня».
+        let lists = PlaylistLibrary.parseSpotify(Data(#"{"items":[{"id":"a","name":"Дорога","items":{"total":21},"owner":{"display_name":"Я"}},{"id":"b","name":"Старый","tracks":{"total":3}},{"name":"без id"}]}"#.utf8))
+        let listsOK = lists.count == 2 && PlaylistsScreen.detail(lists[0]) == "21 песня · Я" && PlaylistsScreen.detail(lists[1]) == "3 песни"
+            && PlaylistsScreen.songs(11) == "песен" && PlaylistLibrary.parseAppleNames("Рок\n\n Джаз \n").map(\.name) == ["Рок", "Джаз"]
+        return claudeOK && milliseconds && codexOK && expired && oauthOK && credsOK && devicesOK && listsOK
     }
 
     /// Настоящий скрипт-ретранслятор против настоящего сервера на сокете, без агентов.
@@ -1762,3 +1795,6 @@ enum Snapshot {
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 }
+
+/// Где в снимке стоит строка иконок шапки: под вырезом.
+private func rowHeightHint(_ row: CGFloat) -> CGFloat { row + 4 }

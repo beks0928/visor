@@ -265,7 +265,7 @@ struct HotspotSettings: View {
                             .frame(width: 24, height: 24).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(showPassword ? "Скрыть пароль" : "Показать пароль")
+                    .hint(showPassword ? "Скрыть пароль" : "Показать пароль")
                     .accessibilityLabel(showPassword ? "Скрыть пароль" : "Показать пароль")
                 }
                 .padding(.horizontal, 10).frame(height: 30)

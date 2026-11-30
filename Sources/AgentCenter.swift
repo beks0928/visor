@@ -111,12 +111,16 @@ final class AgentCenter {
     /// Подключена ли строка состояния Claude Code, из которой берутся лимиты.
     private(set) var limitsInstalled = false
     private(set) var usage: [AgentKind: PlanUsage] = [:]
+    /// Почему не удалось взять лимиты Claude напрямую у Anthropic. nil, если всё в порядке или источник выключен.
+    private(set) var claudeUsageError: String?
+    private(set) var claudeUsageOn = ClaudeUsage.isEnabled
 
     /// Остров раскрывается, когда агент ждёт ответа на запрос прав.
     @ObservationIgnored var onNeedsAnswer: (() -> Void)?
     @ObservationIgnored private var pruneTimer: Timer?
     @ObservationIgnored private var scanTimer: Timer?
     @ObservationIgnored private var codexTimer: Timer?
+    @ObservationIgnored private var claudeTimer: Timer?
 
     private static let maxPending = 5
     private static let answerTimeout: Duration = .seconds(110)
@@ -190,6 +194,31 @@ final class AgentCenter {
         refreshCodexLimits()
         codexTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshCodexLimits() }
+        }
+        refreshClaudeUsage()
+        claudeTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshClaudeUsage() }
+        }
+    }
+
+    /// Включает или выключает лимиты Claude по входу `claude`. При включении сразу спрашивает.
+    func setClaudeUsage(_ on: Bool) {
+        ClaudeUsage.isEnabled = on
+        claudeUsageOn = on
+        claudeUsageError = nil
+        refreshClaudeUsage()
+    }
+
+    func refreshClaudeUsage() {
+        guard ClaudeUsage.isEnabled, !CommandLine.arguments.contains("--snapshot") else { return }
+        Task {
+            switch await ClaudeUsage.fetch() {
+            case .success(let value):
+                claudeUsageError = nil
+                setUsage(.claude, value)
+            case .failure(let failure):
+                claudeUsageError = failure.text
+            }
         }
     }
 

@@ -147,6 +147,8 @@ final class PlayerController {
     var showSources = false
     /// Вместо трека открыт список устройств Spotify (перенос на телефон).
     var showDevices = false
+    /// Вместо трека открыт список плейлистов, которые можно включить.
+    var showPlaylists = false
 
     @ObservationIgnored private var seekHold: (key: String, target: Double, started: Date)?
     @ObservationIgnored private var lastRecordedKey = ""

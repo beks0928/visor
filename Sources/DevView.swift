@@ -165,6 +165,9 @@ struct SystemPanel: View {
             DevCard(title: "Bluetooth") { bluetoothList }
             DevCard(title: "Что греет Mac") { hotList(stats) }
         }
+        // Значения меняются скачком, без анимации: иначе после долгого перерыва полосы «проигрывают» всё накопленное.
+        .transaction { $0.animation = nil }
+        .onAppear { monitor.resetBaseline() }
         .task { await every(2) { monitor.sample() } }
         .task { await every(30) { await monitor.refreshBluetooth() } }
         .task { await every(4) { await monitor.refreshHot() } }
@@ -172,7 +175,7 @@ struct SystemPanel: View {
 
     private func every(_ seconds: Double, _ work: () async -> Void) async {
         while !Task.isCancelled {
-            await work()
+            if !monitor.paused { await work() }
             try? await Task.sleep(for: .seconds(seconds))
         }
     }

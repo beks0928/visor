@@ -147,7 +147,9 @@ struct PlayerPanel: View {
 
     var body: some View {
         Group {
-            if player.showDevices { DevicesScreen(player: player) } else if player.showSources || player.nowPlaying == nil { sources } else if let track = player.nowPlaying { playing(track) }
+            if player.showDevices { DevicesScreen(player: player) } else if player.showPlaylists, let id = player.nowPlaying?.source.id {
+                PlaylistsScreen(player: player, sourceID: id)
+            } else if player.showSources || player.nowPlaying == nil { sources } else if let track = player.nowPlaying { playing(track) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { player.panelVisible = true }
@@ -197,7 +199,7 @@ struct PlayerPanel: View {
                         .background(Palette.hover, in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .help((model?.lyricsExpanded ?? false) ? "Свернуть окно" : "Развернуть текст на весь экран")
+                .hint((model?.lyricsExpanded ?? false) ? "Свернуть окно" : "Развернуть текст на весь экран")
                 Button {
                     IslandController.shared.setLyricsExpanded(false)
                     player.showLyrics = false
@@ -227,7 +229,7 @@ struct PlayerPanel: View {
                 CoverArt(image: player.cover, size: max(140, min(340, geometry.size.height - 150)))
                     .contentShape(Rectangle())
                     .onTapGesture { player.showCover = false }
-                    .help("Вернуться к обычному виду")
+                    .hint("Вернуться к обычному виду")
                 TrackActionBar(track: track)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -238,7 +240,7 @@ struct PlayerPanel: View {
                         .background(Palette.hover, in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .help("Закрыть (Esc)")
+                .hint("Закрыть", nil, keys: ["Esc"])
             }
         }
         .padding(.horizontal, 6)
@@ -249,7 +251,7 @@ struct PlayerPanel: View {
             CoverArt(image: player.cover, size: 200)
                 .contentShape(Rectangle())
                 .onTapGesture { player.showCover = true }
-                .help("Открыть обложку")
+                .hint("Открыть обложку")
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
                     sourceLabel(track.source)
@@ -375,14 +377,22 @@ struct PlayerPanel: View {
             // Кнопки управления только у Spotify и Музыки: другим плеерам команд Visor не шлёт.
             if source?.canSeek == true {
                 RoundIconButton(symbol: "backward.fill", size: 38) { Task { await player.send(.previous) } }
+                    .hint("Предыдущая песня", nil, keys: ["P", "⌘←"])
                 RoundIconButton(symbol: isPlaying == true ? "pause.fill" : "play.fill",
                                 size: 52, filled: true, fill: source?.color ?? Palette.accent, glyph: source?.glyph ?? .black) {
                     Task { await player.send(.playPause) }
                 }
+                .hint(isPlaying == true ? "Пауза" : "Играть", "Перемотка на 10 секунд: ⇧← и ⇧→.", keys: ["Пробел"])
                 RoundIconButton(symbol: "forward.fill", size: 38) { Task { await player.send(.next) } }
+                    .hint("Следующая песня", nil, keys: ["N", "⌘→"])
+            }
+            if source?.id == MediaSource.spotify.id || source?.id == MediaSource.appleMusic.id {
+                RoundIconButton(symbol: "music.note.list", size: 38) { player.showPlaylists = true }
+                    .hint("Плейлисты", "Все ваши плейлисты: нажмите, чтобы включить.")
             }
             if source?.id == MediaSource.spotify.id {
                 RoundIconButton(symbol: "iphone.radiowaves.left.and.right", size: 38) { player.showDevices = true }
+                    .hint("Где играет", "Перенести Spotify на телефон, колонку или этот Mac.")
             }
             if source != nil {
                 RoundIconButton(symbol: "quote.bubble", size: 38, filled: player.showLyrics, fill: Palette.selected, glyph: .white) {
@@ -555,7 +565,9 @@ struct TeleprompterPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 RoundIconButton(symbol: store.isRunning ? "pause.fill" : "play.fill", size: 38, filled: true) { store.toggle() }
+                    .hint(store.isRunning ? "Остановить прокрутку" : "Запустить прокрутку", "Скорость: ⌘↑ и ⌘↓.", keys: ["Пробел"])
                 RoundIconButton(symbol: "backward.end.fill", size: 30) { store.rewind() }
+                    .hint("В начало текста", nil, keys: ["R"])
                 Toggle("Зеркало", isOn: Bindable(store).mirrored).toggleStyle(.switch).controlSize(.small)
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
             }

@@ -80,7 +80,7 @@ struct ToolsPage: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help(item.hint)
+                    .hint(item.hint)
                 }
             }
         }

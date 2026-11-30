@@ -38,6 +38,21 @@ enum IslandTab: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Пояснение для подсказки над иконкой вкладки.
+    var detail: String {
+        switch self {
+        case .agents: "Что делают Claude Code, Codex и другие агенты, запросы разрешения и лимиты плана."
+        case .chat: "Вопрос модели по вашему ключу: Claude, Gemini, OpenAI и другие."
+        case .time: "Pomodoro, таймер, секундомер и мировые часы."
+        case .plans: "Календарь и дела на сегодня и неделю."
+        case .clipboard: "История копирования и сохранённые сниппеты."
+        case .tools: "Калькулятор с курсами валют в одну строку и перевод."
+        case .shelf: "Полка для файлов и снимков экрана: перетащите сюда, заберёте потом."
+        case .dev: "Нагрузка Mac, Bluetooth, что греет, порты, GitHub и Vercel."
+        case .media: "Плеер Spotify и Apple Music с текстом песен, сайты, телесуфлёр и заметки."
+        }
+    }
+
     var symbol: String {
         switch self {
         case .agents: "house"
@@ -683,6 +698,8 @@ struct OpenIsland: View {
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(GlassBackground(rowHeight: rowHeight))
+        .overlay { HintLayer() }
+        .coordinateSpace(name: HintSpace.name)
     }
 
     /// Меняется, когда открывается другая страница или вкладка.
@@ -715,9 +732,10 @@ struct OpenIsland: View {
             // Иконки переставляются перетаскиванием: взяли иконку, повели вдоль строки, остальные расступаются.
             // Порядок меняется уже в пути, поэтому точно целиться при отпускании не нужно.
             HStack(spacing: 2) {
-                ForEach(model.visibleTabs) { tab in
+                ForEach(Array(model.visibleTabs.enumerated()), id: \.element) { index, tab in
                     HeaderIcon(symbol: tab.symbol, title: tab.title, selected: model.page == nil && model.tab == tab,
-                               showsTitle: true, lifted: false) {
+                               showsTitle: true, lifted: false, detail: tab.detail,
+                               keys: index < 9 ? ["\(index + 1)"] : []) {
                         model.select(tab)
                     }
                     .reorderable(tab, model: model, axis: .horizontal, space: "tabsRow", spacing: 2,
@@ -726,18 +744,22 @@ struct OpenIsland: View {
             }
             .coordinateSpace(name: "tabsRow")
             .onPreferenceChange(TabFrames.self) { reorder.frames = $0 }
-            HeaderIcon(symbol: "plus", title: "Вкладки и модули", selected: model.page == .add, showsTitle: false, lifted: false) {
+            HeaderIcon(symbol: "plus", title: "Вкладки и модули", selected: model.page == .add, showsTitle: false, lifted: false,
+                       detail: "Какие вкладки видны и какие модули включены: порты, GitHub, Vercel.", keys: ["="]) {
                 model.togglePage(.add)
             }
             Spacer()
-            HeaderIcon(symbol: "gearshape", title: "Настройки", selected: model.page == .settings, showsTitle: false, lifted: false) {
+            HeaderIcon(symbol: "gearshape", title: "Настройки", selected: model.page == .settings, showsTitle: false, lifted: false,
+                       detail: "Остров, вкладки, клавиши, звуки, агенты, календари, Awake и чат. Все клавиши: ⇧/", keys: [","]) {
                 model.togglePage(.settings)
             }
             HeaderIcon(symbol: model.isMuted ? "speaker.slash" : "speaker.wave.2", title: model.isMuted ? "Включить звук" : "Выключить звук",
-                       selected: false, showsTitle: false, lifted: false) {
+                       selected: false, showsTitle: false, lifted: false,
+                       detail: "Звуки Visor: агент закончил, нужен ответ, таймер.", keys: ["M"]) {
                 model.toggleMute()
             }
-            HeaderIcon(symbol: "xmark", title: "Свернуть", selected: false, showsTitle: false, lifted: false, action: onClose)
+            HeaderIcon(symbol: "xmark", title: "Свернуть", selected: false, showsTitle: false, lifted: false,
+                       detail: "Остров уходит обратно в вырез.", keys: ["Esc"], action: onClose)
         }
     }
 }
@@ -749,6 +771,8 @@ struct HeaderIcon: View {
     let selected: Bool
     let showsTitle: Bool
     let lifted: Bool
+    var detail: String? = nil
+    var keys: [String] = []
     let action: () -> Void
     @State private var hovering = false
 
@@ -770,7 +794,7 @@ struct HeaderIcon: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(title)
+        .hint(title, detail, keys: keys)
         .accessibilityLabel(title)
     }
 }
@@ -1010,7 +1034,7 @@ struct SwitchRow: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Palette.muted.opacity(0.7))
                     .frame(width: 12)
-                    .help("Потяните, чтобы переставить")
+                    .hint("Потяните, чтобы переставить")
             }
             if let symbol {
                 Image(systemName: symbol)
@@ -1053,7 +1077,7 @@ struct SwitchRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .help(label)
+        .hint(label)
         .accessibilityLabel(label)
     }
 }

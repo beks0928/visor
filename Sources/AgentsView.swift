@@ -87,11 +87,14 @@ struct PermissionCard: View {
             HStack(spacing: 8) {
                 Button("Запретить") { AgentCenter.shared.decide(permission.id, .deny) }
                     .buttonStyle(VisorButtonStyle(kind: .danger))
+                    .hint("Запретить", "Агент не выполнит это действие.", keys: ["N", "⌫"])
                 Button("Разрешить") { AgentCenter.shared.decide(permission.id, .allow) }
                     .buttonStyle(VisorButtonStyle(kind: .primary))
+                    .hint("Разрешить один раз", "В следующий раз агент спросит снова.", keys: ["Y", "↩"])
                 if permission.agent == .claude {
                     Button("Всегда") { AgentCenter.shared.decide(permission.id, .always) }
                         .buttonStyle(VisorButtonStyle())
+                        .hint("Разрешать всегда", "Claude Code запомнит правило и больше не спросит про такое действие.", keys: ["A"])
                 }
             }
         }
@@ -178,13 +181,20 @@ struct LimitsCard: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Palette.muted)
             if center.usageAgents.isEmpty {
-                Text(center.limitsInstalled
-                     ? "Появятся после ближайшего ответа Claude Code."
-                     : "Подключите лимиты Claude Code в настройках.")
+                Text(emptyText(center))
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.muted)
-                if !center.limitsInstalled {
-                    Button("Настроить") { model.openSettings(.agents) }.buttonStyle(VisorButtonStyle())
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    if center.claudeUsageOn {
+                        Button("Войти") { ClaudeUsage.openLogin() }.buttonStyle(VisorButtonStyle(kind: .primary))
+                        Button("Проверить") { center.refreshClaudeUsage() }.buttonStyle(VisorButtonStyle())
+                    } else {
+                        Button("Брать у Anthropic") { center.setClaudeUsage(true) }.buttonStyle(VisorButtonStyle(kind: .primary))
+                    }
+                    if !center.claudeUsageOn {
+                        Button("Настроить") { model.openSettings(.agents) }.buttonStyle(VisorButtonStyle())
+                    }
                 }
             } else {
                 ForEach(center.usageAgents, id: \.self) { agent in
@@ -197,11 +207,25 @@ struct LimitsCard: View {
                         if let window = center.usage[agent]?.sevenDay { LimitRow(title: "Неделя", window: window) }
                     }
                 }
+                if let error = center.claudeUsageError {
+                    Text(error).font(.system(size: 10.5)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .flatSection()
+        // После входа в терминале не ждать 5 минут: проверка при каждом открытии вкладки.
+        .onAppear { if AgentCenter.shared.claudeUsageError != nil { AgentCenter.shared.refreshClaudeUsage() } }
+    }
+}
+
+extension LimitsCard {
+    /// Честно говорит, откуда возьмутся лимиты: приложение Claude строку состояния не вызывает.
+    func emptyText(_ center: AgentCenter) -> String {
+        if center.claudeUsageOn { return center.claudeUsageError ?? "Спрашиваю у Anthropic…" }
+        return "Приложение Claude лимиты не присылает, они приходят только из claude в терминале. Visor может спрашивать их у Anthropic по вашему входу в claude."
     }
 }
 

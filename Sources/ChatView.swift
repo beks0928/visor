@@ -164,7 +164,7 @@ struct ChatPage: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("Диктовка по-русски")
+                .hint("Диктовка по-русски")
                 Button("Отправить", action: send)
                     .buttonStyle(VisorButtonStyle(kind: .primary))
                     .disabled(store.isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

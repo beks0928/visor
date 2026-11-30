@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Важное событие, которое занимает правую таблетку и мигает: мало заряда, нужен ответ агенту, задача готова или не получилась.
 struct CapsuleAlert: Equatable {
-    enum Kind: Equatable { case needsAnswer, charging, batteryCritical, batteryLow, failed, done, lidOff }
+    enum Kind: Equatable { case needsAnswer, charging, batteryCritical, batteryLow, deviceLow, failed, done, lidOff }
 
     let kind: Kind
     let text: String
@@ -18,6 +18,7 @@ struct CapsuleAlert: Equatable {
         case .failed: 80
         case .batteryCritical: 70
         case .batteryLow: 60
+        case .deviceLow: 58
         case .lidOff: 55
         case .done: 50
         }
@@ -30,6 +31,30 @@ struct BatteryReading: Equatable, Sendable {
 }
 
 enum AlertPolicy {
+    /// Насколько сел Bluetooth-прибор: 0 — нормально, 1 — 20 % и меньше, 2 — 10 % и меньше.
+    /// Считается по самому севшему наушнику или самому прибору, кейс не в счёт: он лежит в кармане.
+    static func deviceLevel(_ device: BluetoothDevice) -> (bucket: Int, percent: Int)? {
+        let parts = device.batteries.filter { $0.label != "Кейс" }.map(\.percent)
+        guard device.connected, let low = parts.min() else { return nil }
+        return (low <= 10 ? 2 : low <= 20 ? 1 : 0, low)
+    }
+
+    /// Сообщает о севшем приборе один раз на каждую ступень: на 20 % и ещё раз на 10 %.
+    /// Отключённый прибор забывается, и при следующем подключении проверка начинается заново.
+    static func deviceAlerts(previous: [String: Int], devices: [BluetoothDevice]) -> (alerts: [CapsuleAlert], state: [String: Int]) {
+        var state: [String: Int] = [:]
+        var alerts: [CapsuleAlert] = []
+        for device in devices {
+            guard let level = deviceLevel(device) else { continue }
+            state[device.name] = level.bucket
+            if level.bucket > (previous[device.name] ?? 0) {
+                alerts.append(CapsuleAlert(kind: .deviceLow, text: "\(device.name) · \(level.percent)%", symbol: "headphones",
+                                           state: level.bucket == 2 ? .error : .waiting, blink: true))
+            }
+        }
+        return (alerts, state)
+    }
+
     /// Порог «мало»: на нём таблетка мигает несколько секунд. Ниже критического порога мигает, пока Mac не поставят на зарядку.
     static let lowPercent = 20
     static let criticalPercent = 10
@@ -64,6 +89,10 @@ final class AlertCenter {
     @ObservationIgnored private var batteryPersistent: CapsuleAlert?
     @ObservationIgnored private var lastBattery: BatteryReading?
     @ObservationIgnored private var lastStates: [String: SessionState] = [:]
+    @ObservationIgnored private var deviceLevels: [String: Int] = [:]
+    @ObservationIgnored private var nextBluetoothCheck = Date()
+    /// Bluetooth опрашивается раз в 2 минуты и в фоне: `system_profiler` небыстрый.
+    static let bluetoothInterval: TimeInterval = 120
 
     /// Режим «не засыпать» выключился сам: время вышло или упал заряд. Mac теперь засыпает при закрытии крышки.
     func lidModeEnded(because text: String) {
@@ -85,6 +114,15 @@ final class AlertCenter {
             lastBattery = reading
         }
         trackAgents()
+        if now >= nextBluetoothCheck, !CommandLine.arguments.contains("--snapshot") {
+            nextBluetoothCheck = now.addingTimeInterval(Self.bluetoothInterval)
+            Task {
+                await SystemMonitor.shared.refreshBluetooth()
+                let result = AlertPolicy.deviceAlerts(previous: deviceLevels, devices: SystemMonitor.shared.bluetooth)
+                deviceLevels = result.state
+                result.alerts.forEach { flash($0, seconds: 10) }
+            }
+        }
         transient.removeAll { $0.until <= now }
         var candidates = transient.map(\.alert)
         if let batteryPersistent { candidates.append(batteryPersistent) }

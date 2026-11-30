@@ -187,7 +187,7 @@ struct ClipRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Сохранить как сниппет")
+            .hint("Сохранить как сниппет")
             .accessibilityLabel("Сохранить как сниппет")
             Button { store.togglePin(item.id) } label: {
                 Image(systemName: item.pinned ? "pin.fill" : "pin")

@@ -26,6 +26,8 @@ enum IslandKeys {
             // Esc идёт на шаг назад: страница, потом список поиска, потом текст песни, и только потом сам остров.
             if model.page != nil {
                 model.page = nil
+            } else if model.tab == .media, PlayerController.shared.showPlaylists {
+                PlayerController.shared.showPlaylists = false
             } else if model.tab == .media, MusicSearchModel.shared.isOpen {
                 MusicSearchModel.shared.clear()
             } else if model.tab == .media, PlayerController.shared.showCover {

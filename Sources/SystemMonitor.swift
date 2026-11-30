@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import IOKit
 import IOKit.ps
@@ -79,6 +80,35 @@ final class SystemMonitor {
     var hot: [HotProcess] = []
 
     @ObservationIgnored private var lastTicks: (used: UInt64, total: UInt64)?
+    /// Пока экран спит или заблокирован, опросы стоят: иначе после возвращения вкладка
+    /// за пару секунд «догоняла» накопленные изменения.
+    @ObservationIgnored private(set) var paused = false
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    init() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+        let pause: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.setPaused(true) } }
+        let resume: @Sendable (Notification) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.setPaused(false) } }
+        observers = [
+            workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main, using: pause),
+            workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main, using: resume),
+            workspace.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main, using: pause),
+            workspace.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main, using: resume),
+            distributed.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main, using: pause),
+            distributed.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: resume),
+        ]
+    }
+
+    func setPaused(_ value: Bool) {
+        guard paused != value else { return }
+        paused = value
+        // Загрузка процессора считается между двумя замерами: после паузы старый замер дал бы среднее за часы.
+        if !value { lastTicks = nil }
+    }
+
+    /// Старый снимок с прошлого открытия вкладки не показывается: счётчик начинается заново.
+    func resetBaseline() { lastTicks = nil }
 
     // MARK: Опросы
 

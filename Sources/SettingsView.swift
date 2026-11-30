@@ -423,7 +423,7 @@ struct CalendarRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!item.writable)
-            .help(item.writable ? "Добавлять сюда новые события" : "В этот календарь нельзя писать")
+            .hint(item.writable ? "Добавлять сюда новые события" : "В этот календарь нельзя писать")
             .accessibilityLabel("Новые события в календарь \(item.title)")
             Text(item.title).font(.system(size: 13)).lineLimit(1)
                 .foregroundStyle(calendar.isOverLimit(item.id) ? Palette.muted : Palette.text)
@@ -475,6 +475,10 @@ struct AgentSettings: View {
                         Button(limitsOn ? "Отключить" : "Подключить") { preview(.claude, install: !limitsOn, feature: .limits) }
                             .buttonStyle(VisorButtonStyle(kind: limitsOn ? .normal : .primary))
                     }
+                    let center = AgentCenter.shared
+                    SettingRow(title: "Лимиты Claude у Anthropic",
+                               subtitle: center.claudeUsageError ?? (center.claudeUsageOn ? "раз в 5 минут, по входу claude" : "для приложения Claude: строку состояния оно не вызывает"),
+                               toggle: Binding(get: { center.claudeUsageOn }, set: { center.setClaudeUsage($0) }))
                     Text("Лимиты Codex Visor спрашивает у самого Codex, если он установлен: настройка не нужна.")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.muted)

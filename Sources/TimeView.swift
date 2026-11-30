@@ -121,15 +121,16 @@ struct CountdownPanel: View {
         if store.countdown == nil {
             Button("Старт") { store.start(seconds: TimeInterval(minutes * 60), label: label) }
                 .buttonStyle(VisorButtonStyle(kind: .primary))
+                .hint("Старт", "Пробел без выбора запускает 25 минут фокуса или 5 минут таймера.", keys: ["Пробел"])
         } else if store.isFinished {
-            Button("Заново") { store.reset() }.buttonStyle(VisorButtonStyle(kind: .primary))
+            Button("Заново") { store.reset() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint("Заново", nil, keys: ["Пробел"])
         } else {
             if store.isPaused {
-                Button("Продолжить") { store.resume() }.buttonStyle(VisorButtonStyle(kind: .primary))
+                Button("Продолжить") { store.resume() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint("Продолжить", nil, keys: ["Пробел"])
             } else {
-                Button("Пауза") { store.pause() }.buttonStyle(VisorButtonStyle(kind: .primary))
+                Button("Пауза") { store.pause() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint("Пауза", nil, keys: ["Пробел"])
             }
-            Button("Сброс") { store.reset() }.buttonStyle(VisorButtonStyle())
+            Button("Сброс") { store.reset() }.buttonStyle(VisorButtonStyle()).hint("Сброс", "Остановить и обнулить.", keys: ["R"])
         }
     }
 
@@ -191,8 +192,11 @@ struct StopwatchPanel: View {
                 HStack(spacing: 8) {
                     Button(store.swRunning ? "Стоп" : "Старт") { store.swToggle() }
                         .buttonStyle(VisorButtonStyle(kind: .primary))
+                        .hint(store.swRunning ? "Стоп" : "Старт", nil, keys: ["Пробел"])
                     Button("Круг") { store.swLap() }.buttonStyle(VisorButtonStyle()).disabled(!store.swRunning)
+                        .hint("Круг", "Запомнить время круга, секундомер идёт дальше.", keys: ["L"])
                     Button("Сброс") { store.swReset() }.buttonStyle(VisorButtonStyle())
+                        .hint("Сброс", "Обнулить время и круги.", keys: ["R"])
                 }
             }
             .frame(maxWidth: .infinity)

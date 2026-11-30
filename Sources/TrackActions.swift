@@ -352,7 +352,7 @@ struct LikeButton: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .help(actions.liked ? "Убрать из любимых" : "Добавить в любимые")
+                .hint(actions.liked ? "Убрать из любимых" : "Добавить в любимые")
             }
         }
         .task(id: track.trackKey) { await actions.refresh(for: track) }
@@ -372,14 +372,14 @@ struct TrackActionBar: View {
                 HStack(spacing: 14) {
                     RoundIconButton(symbol: actions.liked ? "heart.fill" : "heart", size: 38, filled: actions.liked,
                                     fill: Self.heart, glyph: .white) { Task { await actions.toggleLike(track) } }
-                        .help(actions.liked ? "Убрать из любимых" : "Добавить в любимые")
+                        .hint(actions.liked ? "Убрать из любимых" : "Добавить в любимые")
                     PlaylistMenu(track: track, size: 38)
                     RoundIconButton(symbol: "shuffle", size: 38, filled: actions.shuffling, fill: Palette.selected, glyph: .white) {
                         Task { await actions.toggleShuffle(track) }
                     }
-                    .help("Перемешивание")
+                    .hint("Перемешивание")
                     if actions.canLink(track) {
-                        RoundIconButton(symbol: "link", size: 38) { actions.copyLink(track) }.help("Скопировать ссылку на песню")
+                        RoundIconButton(symbol: "link", size: 38) { actions.copyLink(track) }.hint("Скопировать ссылку на песню")
                     }
                 }
             } else {
@@ -436,7 +436,7 @@ struct PlaylistMenu: View {
                         .frame(width: size, height: size).background(Circle().fill(Palette.hover)).contentShape(Circle())
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help(actions.isInAnyPlaylist(track) ? "Песня уже в плейлистах: отмечены галочкой, нажатие убирает" : "Добавить в плейлист")
+                .hint(actions.isInAnyPlaylist(track) ? "Песня уже в плейлистах: отмечены галочкой, нажатие убирает" : "Добавить в плейлист")
             }
         }
         .task(id: track.trackKey) { await actions.loadPlaylists(for: track) }
