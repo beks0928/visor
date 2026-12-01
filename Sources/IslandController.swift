@@ -129,6 +129,7 @@ final class IslandController {
                 if let self, let until = self.prefs.hiddenUntil, until <= Date() { self.prefs.hiddenUntil = nil }
                 AlertCenter.shared.evaluate()
                 self?.syncWings()
+                self?.keepOnNotch()
                 guard let self, !self.model.isOpen, !self.model.isHovering, self.model.capsuleItems.count > 1 else { return }
                 self.rotationTicks += 1
                 if self.rotationTicks >= self.prefs.rotationSeconds {
@@ -138,10 +139,18 @@ final class IslandController {
             }
         }
 
+        // Экраны меняются не одним шагом: после сна с закрытой крышкой встроенный экран сначала приходит временным,
+        // а вырез и размеры появляются чуть позже. Поэтому раскладка повторяется ещё дважды.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.relayout() }
+            Task { @MainActor in self?.relayoutSettled() }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.relayoutSettled() }
+            }
         }
         NotificationCenter.default.addObserver(forName: .visorWingsChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.syncWings() }
@@ -204,6 +213,24 @@ final class IslandController {
         lastWings = wings
         guard !model.isOpen else { return }
         panel?.setFrame(frame(open: false), display: true)
+    }
+
+    private func relayoutSettled() {
+        relayout()
+        for delay in [0.6, 2.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.relayout() }
+        }
+    }
+
+    /// Свёрнутый остров должен стоять ровно на вырезе. Если он съехал (сменился экран, Mac проснулся,
+    /// macOS переставила окно), он возвращается на место. Раскрытый и наведённый остров не трогаем.
+    private func keepOnNotch() {
+        guard let panel, !model.isOpen, !model.isHovering else { return }
+        let want = frame(open: false)
+        let have = panel.frame
+        if abs(have.minX - want.minX) > 1 || abs(have.maxY - want.maxY) > 1 || abs(have.width - want.width) > 1 {
+            panel.setFrame(want, display: true)
+        }
     }
 
     private func relayout() {
