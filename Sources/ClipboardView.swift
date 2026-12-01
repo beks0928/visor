@@ -97,6 +97,7 @@ struct ClipboardPage: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .hint(snippet.pinned ? "Открепить сниппет \(snippet.title)" : "Закрепить сниппет \(snippet.title)")
                         .accessibilityLabel(snippet.pinned ? "Открепить сниппет \(snippet.title)" : "Закрепить сниппет \(snippet.title)")
                         Text(snippet.title).font(.system(size: 12)).lineLimit(1)
                         Spacer(minLength: 2)
@@ -108,6 +109,7 @@ struct ClipboardPage: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .hint("Удалить сниппет \(snippet.title)")
                         .accessibilityLabel("Удалить сниппет \(snippet.title)")
                     }
                     .padding(.horizontal, 6)
@@ -197,6 +199,7 @@ struct ClipRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .hint(item.pinned ? "Открепить" : "Закрепить", "Закреплённое не вытесняется новыми копиями.")
             .accessibilityLabel(item.pinned ? "Открепить" : "Закрепить")
             Button { store.remove(item.id) } label: {
                 Image(systemName: "xmark")
@@ -206,6 +209,7 @@ struct ClipRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .hint("Удалить из истории")
             .accessibilityLabel("Удалить")
         }
         .padding(.horizontal, 12)

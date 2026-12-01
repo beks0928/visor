@@ -61,6 +61,7 @@ struct ChatProviderRow: View {
                         .foregroundStyle(Palette.muted).frame(width: 26, height: 26).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .hint(open ? "Свернуть" : "Ключ и модель")
                 .accessibilityLabel(open ? "Свернуть" : "Ключ и модель")
             }
             if open {
@@ -75,6 +76,7 @@ struct ChatProviderRow: View {
                                 .frame(width: 24, height: 24).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .hint(showKey ? "Скрыть ключ" : "Показать ключ")
                         .accessibilityLabel(showKey ? "Скрыть ключ" : "Показать ключ")
                     }
                     .padding(.horizontal, 10).frame(height: 30)

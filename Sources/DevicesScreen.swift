@@ -11,11 +11,13 @@ struct DevicesScreen: View {
                 Text("Играть на устройстве").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button("Обновить") { Task { await connect.loadDevices() } }.font(.system(size: 12)).disabled(!connect.signedIn || connect.busy)
+                    .hint("Обновить устройства", "Телефон появится, если на нём открыт Spotify с тем же аккаунтом.")
                 Button { player.showDevices = false } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
                         .background(Palette.hover, in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
+                .hint("Назад к плееру", nil, keys: ["Esc"])
             }
             if connect.signedIn {
                 ScrollView {

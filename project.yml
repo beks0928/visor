@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.2"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "0.1.3"
+    CURRENT_PROJECT_VERSION: "4"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
 targets:
   Visor:
@@ -49,6 +49,10 @@ targets:
         ENABLE_APP_SANDBOX: NO
         GENERATE_INFOPLIST_FILE: NO
       configs:
+        # Отладочная сборка живёт под своим идентификатором. Иначе macOS при входе в систему запускала её вместо
+        # Visor из «Программ», а ad-hoc подпись меняется с каждой сборкой, и связка ключей снова и снова спрашивала пароль.
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.beksultan.visor.debug
         # Для нотаризации нужен усиленный режим выполнения: права из Visor.entitlements тогда становятся обязательными.
         Release:
           ENABLE_HARDENED_RUNTIME: YES

@@ -108,6 +108,7 @@ struct ShelfCard: View {
                     .background(Color.black.opacity(0.75), in: Circle())
             }
             .buttonStyle(.plain)
+            .hint("Удалить \(item.name)")
             .accessibilityLabel("Удалить \(item.name)")
             .padding(10)
         }

@@ -26,5 +26,10 @@ pkill -x Visor 2>/dev/null || true
 sleep 1
 rm -rf "$DEST"
 ditto build/local/Visor.app "$DEST"
+# macOS ищет Visor по идентификатору и может запустить при входе копию из папки сборки, а не из «Программ».
+# Убираем из реестра все копии в build/, остаётся только установленная.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+find build -maxdepth 6 -name "Visor.app" -type d 2>/dev/null | while read -r copy; do "$LSREGISTER" -u "$copy" 2>/dev/null || true; done
+"$LSREGISTER" -f "$DEST" 2>/dev/null || true
 open "$DEST"
 echo "==> Visor установлен в $DEST и запущен"

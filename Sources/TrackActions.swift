@@ -402,7 +402,8 @@ struct TrackActionBar: View {
     }
 }
 
-/// Меню «добавить в плейлист». Список грузится сам при смене песни и работает и на главном экране, и в виде обложки.
+/// Кнопка плейлистов: открывает экран, где плейлист можно включить, а играющую песню добавить или убрать.
+/// Галочка на значке: песня уже есть хотя бы в одном плейлисте.
 struct PlaylistMenu: View {
     let track: NowPlaying
     var size: CGFloat = 38
@@ -411,32 +412,18 @@ struct PlaylistMenu: View {
     var body: some View {
         Group {
             if actions.supports(track) {
-                Menu {
-                    if actions.playlists.isEmpty {
-                        Text(actions.needsLogin ? "Нужен вход в Spotify" : "Своих плейлистов нет")
-                    } else {
-                        ForEach(actions.playlists) { list in
-                            if actions.contains(track, in: list) {
-                                // Песня уже в плейлисте: нажатие убирает её оттуда.
-                                Button { Task { await actions.remove(track, from: list) } } label: {
-                                    Label("В «\(list.name)». Убрать", systemImage: "checkmark.circle.fill")
-                                }
-                            } else {
-                                Button(list.name) {
-                                    Task {
-                                        await actions.add(track, to: list)
-                                        if actions.needsLogin { PlayerController.shared.showCover = true }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                Button {
+                    PlayerController.shared.showCover = false
+                    PlayerController.shared.showPlaylists = true
                 } label: {
-                    Image(systemName: actions.isInAnyPlaylist(track) ? "text.badge.checkmark" : "text.badge.plus").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white)
+                    Image(systemName: actions.isInAnyPlaylist(track) ? "text.badge.checkmark" : "music.note.list")
+                        .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: size, height: size).background(Circle().fill(Palette.hover)).contentShape(Circle())
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .hint(actions.isInAnyPlaylist(track) ? "Песня уже в плейлистах: отмечены галочкой, нажатие убирает" : "Добавить в плейлист")
+                .buttonStyle(PressStyle())
+                .hint("Плейлисты", actions.isInAnyPlaylist(track)
+                      ? "Песня уже есть в плейлистах. Здесь же можно включить любой плейлист или убрать песню."
+                      : "Включить плейлист или добавить в него играющую песню.")
             }
         }
         .task(id: track.trackKey) { await actions.loadPlaylists(for: track) }

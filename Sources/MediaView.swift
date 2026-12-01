@@ -257,7 +257,6 @@ struct PlayerPanel: View {
                     sourceLabel(track.source)
                     Spacer(minLength: 8)
                     LikeButton(track: track)
-                    PlaylistMenu(track: track, size: 26).padding(.leading, 6)
                 }
                 Text(track.title)
                     .font(.system(size: 24, weight: .semibold))
@@ -386,9 +385,9 @@ struct PlayerPanel: View {
                 RoundIconButton(symbol: "forward.fill", size: 38) { Task { await player.send(.next) } }
                     .hint("Следующая песня", nil, keys: ["N", "⌘→"])
             }
-            if source?.id == MediaSource.spotify.id || source?.id == MediaSource.appleMusic.id {
-                RoundIconButton(symbol: "music.note.list", size: 38) { player.showPlaylists = true }
-                    .hint("Плейлисты", "Все ваши плейлисты: нажмите, чтобы включить.")
+            // Одна кнопка плейлистов: включить любой плейлист и добавить или убрать играющую песню.
+            if let track = player.nowPlaying {
+                PlaylistMenu(track: track, size: 38)
             }
             if source?.id == MediaSource.spotify.id {
                 RoundIconButton(symbol: "iphone.radiowaves.left.and.right", size: 38) { player.showDevices = true }
@@ -398,6 +397,7 @@ struct PlayerPanel: View {
                 RoundIconButton(symbol: "quote.bubble", size: 38, filled: player.showLyrics, fill: Palette.selected, glyph: .white) {
                     player.showLyrics.toggle()
                 }
+                .hint(player.showLyrics ? "Скрыть текст песни" : "Текст песни", "Строка, которая звучит сейчас, подсвечивается.")
             }
         }
     }
@@ -512,6 +512,7 @@ struct TeleprompterPanel: View {
                                     tint: dictation.isListening ? AgentState.error.color : .white) {
                         dictation.toggle(current: store.text) { store.text = $0 }
                     }
+                    .hint(dictation.isListening ? "Остановить диктовку" : "Диктовка", "Говорите по-русски, текст появится в поле.")
                     if case .failed(let message) = dictation.state {
                         Text(message).font(.system(size: 11)).foregroundStyle(AgentState.waiting.color).lineLimit(2)
                     }
@@ -657,6 +658,7 @@ struct NotesPanel: View {
                                     tint: dictation.isListening ? AgentState.error.color : .white) {
                         dictation.toggle(current: store.note(note.id)?.body ?? "") { store.update(note.id, body: $0) }
                     }
+                    .hint(dictation.isListening ? "Остановить диктовку" : "Диктовка", "Говорите по-русски, текст добавится в заметку.")
                     Button(note.pinned ? "Открепить" : "Закрепить") { store.togglePin(note.id) }.buttonStyle(VisorButtonStyle())
                     Button(confirmDelete ? "Точно удалить?" : "Удалить") {
                         if confirmDelete {

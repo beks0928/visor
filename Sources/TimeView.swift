@@ -151,6 +151,7 @@ struct CountdownPanel: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .hint(symbol == "plus" ? "Прибавить минуту" : "Убавить минуту")
         .accessibilityLabel(symbol == "plus" ? "Больше" : "Меньше")
     }
 }
@@ -274,6 +275,7 @@ struct ClocksPanel: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.cardBorder, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
+        .hint("Добавить город", "Часы и разница во времени с вами.")
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
     }
@@ -353,6 +355,7 @@ struct ZoneTile: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .hint("Убрать \(TimeStore.name(of: zone))")
                     .accessibilityLabel("Убрать \(TimeStore.name(of: zone))")
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

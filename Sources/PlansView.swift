@@ -304,6 +304,7 @@ struct PlansPage: View {
                 .background(Circle().fill(Palette.card))
                 .contentShape(Circle())
         }
+        .hint(value < 0 ? "Прошлый месяц" : "Следующий месяц")
         .buttonStyle(.plain)
         .accessibilityLabel(value < 0 ? "Прошлый месяц" : "Следующий месяц")
     }
@@ -376,6 +377,7 @@ struct TaskRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .hint(task.done ? "Вернуть в дела" : "Отметить сделанным")
             .accessibilityLabel(task.done ? "Снять отметку" : "Отметить сделанным")
             Text(task.title)
                 .font(.system(size: 13))
@@ -394,6 +396,7 @@ struct TaskRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .hint("Удалить дело")
             .accessibilityLabel("Удалить дело")
         }
         .padding(.horizontal, 10)

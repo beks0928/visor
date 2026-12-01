@@ -88,5 +88,6 @@ struct MusicAppButton: View {
         }
         .buttonStyle(PressStyle())
         .onHover { hovered = $0 }
+        .hint(app.name, installed != nil ? "Открыть приложение и показывать его в плеере." : "Открыть сайт сервиса.")
     }
 }

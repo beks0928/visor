@@ -232,6 +232,7 @@ struct ToolsPage: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .hint("Обновить курсы", "Курсы валют обновляются сами раз в час.")
             .disabled(rates.isRefreshing)
             .accessibilityLabel("Обновить курсы")
         }

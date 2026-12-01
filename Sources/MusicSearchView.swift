@@ -25,6 +25,7 @@ struct PlayerSearchField: View {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.muted)
                 }
                 .buttonStyle(.plain)
+                .hint("Очистить поиск", nil, keys: ["Esc"])
             }
         }
         .padding(.horizontal, 10)

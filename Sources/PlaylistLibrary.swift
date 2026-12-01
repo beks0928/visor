@@ -94,19 +94,35 @@ final class PlaylistLibrary {
     }
 }
 
-/// Экран плейлистов на месте плеера: список, нажатие включает плейлист.
+/// Экран плейлистов на месте плеера. Одно место для всего: нажатие на плейлист включает его,
+/// кнопка справа добавляет играющую песню в плейлист или убирает её оттуда.
 struct PlaylistsScreen: View {
     let player: PlayerController
     let sourceID: String
     var library: PlaylistLibrary = .shared
+    var actions: TrackActions = .shared
+
+    private var track: NowPlaying? {
+        guard let track = player.nowPlaying, actions.supports(track) else { return nil }
+        return track
+    }
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Плейлисты").font(.system(size: 15, weight: .semibold))
+                if let track {
+                    Text(summary(track)).font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                }
                 Spacer()
-                Button("Обновить") { Task { await library.load(sourceID: sourceID, force: true) } }
-                    .font(.system(size: 12)).disabled(library.loading)
+                Button("Обновить") {
+                    Task {
+                        await library.load(sourceID: sourceID, force: true)
+                        if let track { await actions.loadPlaylists(for: track, force: true) }
+                    }
+                }
+                .font(.system(size: 12)).disabled(library.loading)
+                .hint("Обновить список", "Перечитать плейлисты и то, в каких из них есть песня.")
                 Button { player.showPlaylists = false } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
                         .background(Palette.hover, in: Circle()).contentShape(Circle())
@@ -126,41 +142,73 @@ struct PlaylistsScreen: View {
                         ForEach(library.items) { row($0) }
                     }
                 }
-                if let message = library.message {
-                    Text(message).font(.system(size: 11)).foregroundStyle(AgentState.waiting.color)
-                }
+            }
+            if let message = library.message ?? actions.message, !library.items.isEmpty {
+                Text(message).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(2)
             }
         }
         .padding(.horizontal, 6)
         .task { await library.load(sourceID: sourceID) }
+        .task(id: track?.trackKey) { if let track { await actions.loadPlaylists(for: track) } }
+    }
+
+    private func summary(_ track: NowPlaying) -> String {
+        let count = actions.playlists.filter { actions.contains(track, in: $0) }.count
+        return count == 0 ? "«\(track.title)» ещё ни в одном" : "«\(track.title)» есть в \(count)"
     }
 
     private func row(_ item: PlaylistLibrary.Item) -> some View {
         let current = library.playingID == item.id
-        return Button {
-            Task {
-                await library.play(item, sourceID: sourceID)
-                if library.message == nil { player.showPlaylists = false }
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: current ? "speaker.wave.2.fill" : "music.note.list")
-                    .font(.system(size: 13)).foregroundStyle(current ? Palette.good : Palette.muted).frame(width: 18)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                    if let detail = Self.detail(item) {
-                        Text(detail).font(.system(size: 10.5)).foregroundStyle(Palette.muted).lineLimit(1)
-                    }
+        return HStack(spacing: 0) {
+            Button {
+                Task {
+                    await library.play(item, sourceID: sourceID)
+                    if library.message == nil { player.showPlaylists = false }
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "play.fill").font(.system(size: 10)).foregroundStyle(Palette.muted)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: current ? "speaker.wave.2.fill" : "play.fill")
+                        .font(.system(size: 11)).foregroundStyle(current ? Palette.good : Palette.muted).frame(width: 18)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                        if let detail = Self.detail(item) {
+                            Text(detail).font(.system(size: 10.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 10)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 10)
-            .frame(height: 40)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Palette.card))
-            .contentShape(Rectangle())
+            .buttonStyle(PressStyle())
+            .hint("Включить «\(item.name)»", "Плейлист заиграет с начала.")
+            songToggle(item)
         }
-        .buttonStyle(PressStyle())
+        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.card))
+    }
+
+    /// Добавить или убрать играющую песню. Только в своих и общих плейлистах: в чужие Spotify писать не даёт.
+    @ViewBuilder
+    private func songToggle(_ item: PlaylistLibrary.Item) -> some View {
+        if let track, let ref = actions.playlists.first(where: { $0.id == item.id }) {
+            let inside = actions.contains(track, in: ref)
+            Button {
+                Task {
+                    if inside { await actions.remove(track, from: ref) } else { await actions.add(track, to: ref) }
+                }
+            } label: {
+                Image(systemName: inside ? "checkmark.circle.fill" : "plus.circle")
+                    .font(.system(size: 15))
+                    .foregroundStyle(inside ? Palette.good : Palette.muted)
+                    .frame(width: 38, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .disabled(actions.busy)
+            .hint(inside ? "Убрать песню" : "Добавить песню",
+                  inside ? "«\(track.title)» уже в «\(item.name)». Нажмите, чтобы убрать." : "Добавить «\(track.title)» в «\(item.name)».")
+        }
     }
 
     nonisolated static func detail(_ item: PlaylistLibrary.Item) -> String? {
