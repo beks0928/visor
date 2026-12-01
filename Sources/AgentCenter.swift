@@ -209,6 +209,26 @@ final class AgentCenter {
         refreshClaudeUsage()
     }
 
+    @ObservationIgnored private var loginWatch: Task<Void, Never>?
+
+    /// Открывает вход в claude и потом сам проверяет каждые 10 секунд, до 3 минут: не нужно ждать опроса раз в 5 минут.
+    func loginForClaudeUsage() {
+        if !ClaudeUsage.isEnabled { setClaudeUsage(true) }
+        ClaudeUsage.openLogin()
+        loginWatch?.cancel()
+        loginWatch = Task { [weak self] in
+            for _ in 0..<18 {
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled, let self else { return }
+                if case .success(let value) = await ClaudeUsage.fetch() {
+                    self.claudeUsageError = nil
+                    self.setUsage(.claude, value)
+                    return
+                }
+            }
+        }
+    }
+
     func refreshClaudeUsage() {
         guard ClaudeUsage.isEnabled, !CommandLine.arguments.contains("--snapshot") else { return }
         Task {

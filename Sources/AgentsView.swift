@@ -187,7 +187,8 @@ struct LimitsCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
                     if center.claudeUsageOn {
-                        Button("Войти") { ClaudeUsage.openLogin() }.buttonStyle(VisorButtonStyle(kind: .primary))
+                        Button("Войти") { center.loginForClaudeUsage() }.buttonStyle(VisorButtonStyle(kind: .primary))
+                            .hint("Войти в claude", "Откроется Терминал и браузер. Лимиты появятся сами, как только вход пройдёт.")
                         Button("Проверить") { center.refreshClaudeUsage() }.buttonStyle(VisorButtonStyle())
                     } else {
                         Button("Брать у Anthropic") { center.setClaudeUsage(true) }.buttonStyle(VisorButtonStyle(kind: .primary))
@@ -202,6 +203,11 @@ struct LimitsCard: View {
                         HStack(spacing: 6) {
                             Circle().fill(agent.color).frame(width: 7, height: 7)
                             Text(agent.name).font(.system(size: 12, weight: .medium))
+                            Spacer(minLength: 4)
+                            // Старые цифры подписаны: по ним видно, что они могли уже измениться.
+                            if let updated = center.usage[agent]?.updated, let age = Self.ageText(updated: updated) {
+                                Text(age).font(.system(size: 10)).foregroundStyle(Palette.muted)
+                            }
                         }
                         if let window = center.usage[agent]?.fiveHour { LimitRow(title: "5 часов", window: window) }
                         if let window = center.usage[agent]?.sevenDay { LimitRow(title: "Неделя", window: window) }
@@ -210,6 +216,9 @@ struct LimitsCard: View {
                 if let error = center.claudeUsageError {
                     Text(error).font(.system(size: 10.5)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
+                    // Вход claude живёт 8 часов: когда он устарел, войти заново можно прямо отсюда.
+                    Button("Войти заново") { center.loginForClaudeUsage() }.buttonStyle(VisorButtonStyle())
+                        .hint("Войти в claude", "Лимиты обновятся сами, как только вход пройдёт.")
                 }
             }
         }
@@ -222,6 +231,16 @@ struct LimitsCard: View {
 }
 
 extension LimitsCard {
+    /// «обновлено 25 мин назад» для цифр старше 10 минут. Свежие не подписываются, чтобы не шуметь.
+    nonisolated static func ageText(updated: Date, now: Date = Date()) -> String? {
+        let minutes = Int(now.timeIntervalSince(updated) / 60)
+        guard minutes >= 10 else { return nil }
+        if minutes < 60 { return "\(minutes) мин назад" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours) ч назад" }
+        return "\(hours / 24) д назад"
+    }
+
     /// Честно говорит, откуда возьмутся лимиты: приложение Claude строку состояния не вызывает.
     func emptyText(_ center: AgentCenter) -> String {
         if center.claudeUsageOn { return center.claudeUsageError ?? "Спрашиваю у Anthropic…" }

@@ -1607,7 +1607,12 @@ enum Snapshot {
         let lists = PlaylistLibrary.parseSpotify(Data(#"{"items":[{"id":"a","name":"Дорога","items":{"total":21},"owner":{"display_name":"Я"}},{"id":"b","name":"Старый","tracks":{"total":3}},{"name":"без id"}]}"#.utf8))
         let listsOK = lists.count == 2 && PlaylistsScreen.detail(lists[0]) == "21 песня · Я" && PlaylistsScreen.detail(lists[1]) == "3 песни"
             && PlaylistsScreen.songs(11) == "песен" && PlaylistLibrary.parseAppleNames("Рок\n\n Джаз \n").map(\.name) == ["Рок", "Джаз"]
-        return claudeOK && milliseconds && codexOK && expired && oauthOK && credsOK && devicesOK && listsOK
+        let now = Date()
+        let ageOK = LimitsCard.ageText(updated: now.addingTimeInterval(-5 * 60), now: now) == nil
+            && LimitsCard.ageText(updated: now.addingTimeInterval(-25 * 60), now: now) == "25 мин назад"
+            && LimitsCard.ageText(updated: now.addingTimeInterval(-3 * 3600), now: now) == "3 ч назад"
+            && LimitsCard.ageText(updated: now.addingTimeInterval(-50 * 3600), now: now) == "2 д назад"
+        return claudeOK && milliseconds && codexOK && expired && oauthOK && credsOK && devicesOK && listsOK && ageOK
     }
 
     /// Настоящий скрипт-ретранслятор против настоящего сервера на сокете, без агентов.
