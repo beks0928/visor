@@ -116,8 +116,35 @@ struct PlayerPanel: View {
         model?.mediaSub = .web
     }
 
+    /// Подсказка для открытого приложения: нет доступа или ничего не играет. Показывается над списком сервисов.
+    @ViewBuilder
+    private var appStatus: some View {
+        if let denied = player.deniedApp {
+            VStack(spacing: 6) {
+                Text("Visor не видит \(denied.name)").font(.system(size: 14, weight: .semibold))
+                Text("macOS не разрешила Visor читать, что играет. Откройте «Автоматизация», найдите Visor и включите «\(denied.name == "Apple Music" ? "Музыка" : denied.name)». Если Visor там нет, закройте и снова откройте \(denied.name).")
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 460)
+                Button("Открыть «Автоматизацию»") { PlayerController.openAutomationSettings() }
+                    .buttonStyle(VisorButtonStyle(kind: .primary))
+                    .hint("Системные настройки", "Конфиденциальность и безопасность → Автоматизация → Visor.")
+            }
+            .padding(12).frame(maxWidth: 520).background(RoundedRectangle(cornerRadius: 12).fill(Palette.card))
+        } else if let idle = player.idleApps.first {
+            VStack(spacing: 6) {
+                Text("\(idle.name) открыта, но ничего не играет").font(.system(size: 14, weight: .semibold))
+                Text("Включите песню в \(idle.name) или нажмите кнопку ниже: трек, обложка и кнопки появятся здесь сами.")
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 460)
+                Button("Включить музыку") { Task { await player.startPlaying(idle) } }
+                    .buttonStyle(VisorButtonStyle(kind: .primary))
+                    .hint("Включить музыку", "Заиграет то, что играло последним, или ваша медиатека.", keys: ["Пробел"])
+            }
+            .padding(12).frame(maxWidth: 520).background(RoundedRectangle(cornerRadius: 12).fill(Palette.card))
+        }
+    }
+
     private var sources: some View {
         VStack(spacing: 10) {
+            appStatus
             Text(player.nowPlaying == nil ? "Ничего не играет" : "Выберите, откуда играть").font(.system(size: 17, weight: .semibold))
             Text("Visor показывает трек из запущенного приложения. Поддерживаются эти сервисы: откройте любой и включите музыку.")
                 .font(.system(size: 12.5)).foregroundStyle(Palette.muted)
@@ -139,7 +166,7 @@ struct PlayerPanel: View {
             if player.nowPlaying != nil {
                 Button("Назад к плееру") { player.showSources = false }.font(.system(size: 12))
             }
-            if let failure = player.failure, player.nowPlaying == nil {
+            if let failure = player.failure, player.nowPlaying == nil, player.deniedApp == nil {
                 Text(failure).font(.system(size: 11.5)).foregroundStyle(AgentState.waiting.color)
             }
         }
@@ -269,17 +296,18 @@ struct PlayerPanel: View {
                 if let device = track.device { deviceRow(device) } else if track.source.id == MediaSource.spotify.id { syncRow }
                 // Итог лайка или добавления в плейлист: гаснет сам.
                 if let note = TrackActions.shared.message, !TrackActions.shared.needsLogin {
-                    Text(note).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1).padding(.top, 6)
+                    Text(note).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
                 }
                 Spacer(minLength: 12)
                 if track.canSeek {
                     SeekBar(track: track) { seconds in player.seek(to: seconds) }
                 }
-                controls(track.source, isPlaying: track.isPlaying)
+                controls(track.source, isPlaying: track.isPlaying, controllable: track.controllable)
                     .frame(maxWidth: .infinity)
                     .padding(.top, track.canSeek ? 6 : 0)
-                if !track.source.canSeek {
-                    Text("Название взято из вкладки или приложения. Играть и ставить на паузу нужно там: Visor их не трогает.")
+                if !track.controllable {
+                    Text("Название взято из заголовка вкладки. Кнопки появятся, когда песня заиграет: тогда её видит macOS.")
                         .font(.system(size: 11)).foregroundStyle(Palette.muted).padding(.top, 6)
                 }
                 if let failure = player.failure {
@@ -371,10 +399,10 @@ struct PlayerPanel: View {
         .padding(.top, 8)
     }
 
-    private func controls(_ source: MediaSource?, isPlaying: Bool?) -> some View {
+    private func controls(_ source: MediaSource?, isPlaying: Bool?, controllable: Bool) -> some View {
         HStack(spacing: 16) {
-            // Кнопки управления только у Spotify и Музыки: другим плеерам команд Visor не шлёт.
-            if source?.canSeek == true {
+            // Spotify и Музыка через AppleScript, окно Visor напрямую, вкладки браузера и прочие приложения через «Сейчас играет» macOS.
+            if controllable {
                 RoundIconButton(symbol: "backward.fill", size: 38) { Task { await player.send(.previous) } }
                     .hint("Предыдущая песня", nil, keys: ["P", "⌘←"])
                 RoundIconButton(symbol: isPlaying == true ? "pause.fill" : "play.fill",

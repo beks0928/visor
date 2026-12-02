@@ -53,6 +53,39 @@ struct HotProcess: Identifiable, Equatable, Sendable {
 
 /// Запуск системной утилиты с чтением всего вывода. Работает вне главного потока.
 enum Shell {
+    /// AppleScript с ограничением по времени и с текстом ошибки. Если приложение не ответило за `timeout` секунд,
+    /// запрос снимается: зависшая или занятая программа не копит очередь запросов Visor и не подвисает ещё сильнее.
+    struct ScriptResult: Sendable {
+        let output: String
+        let error: String
+        let timedOut: Bool
+    }
+
+    static func osascript(_ script: String, timeout: TimeInterval = 4) async -> ScriptResult? {
+        await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", script]
+            let out = Pipe(), err = Pipe()
+            process.standardOutput = out
+            process.standardError = err
+            do { try process.run() } catch { return nil }
+            let deadline = Date().addingTimeInterval(timeout)
+            while process.isRunning, Date() < deadline { usleep(50_000) }
+            let timedOut = process.isRunning
+            if timedOut { process.terminate() }
+            let output = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let error = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            return ScriptResult(output: output, error: error, timedOut: timedOut)
+        }.value
+    }
+
+    /// Нет разрешения на управление приложением (Автоматизация): -1743.
+    nonisolated static func isAutomationDenied(_ error: String) -> Bool {
+        error.contains("-1743") || error.lowercased().contains("not authorized") || error.contains("Нет разрешения")
+    }
+
     static func run(_ path: String, _ arguments: [String]) async -> String? {
         await Task.detached {
             let process = Process()

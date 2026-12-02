@@ -335,9 +335,23 @@ final class SpotifyConnect {
     }
 
     /// Песня аккаунта, где бы она ни играла (в том числе на телефоне). Запрос не чаще раза в 4 секунды.
+    /// Не ждёт сеть: отдаёт последнее известное и обновляет его в фоне. Ответ Spotify иногда идёт до 10 секунд,
+    /// и прежде весь опрос плеера стоял всё это время, отчего плеер переключался между сервисами с большой задержкой.
     func remoteTrack() async -> NowPlaying? {
         guard signedIn else { return nil }
-        if let cache = remoteCache, Date().timeIntervalSince(cache.at) < 4 { return cache.track }
+        if remoteCache.map({ Date().timeIntervalSince($0.at) >= 4 }) ?? true, !remoteFetching {
+            remoteFetching = true
+            Task { [weak self] in
+                _ = await self?.fetchRemoteTrack()
+                self?.remoteFetching = false
+            }
+        }
+        return remoteCache?.track
+    }
+
+    @ObservationIgnored private var remoteFetching = false
+
+    private func fetchRemoteTrack() async -> NowPlaying? {
         var track: NowPlaying?
         do {
             let (code, data) = try await call("GET", "/me/player")
@@ -361,7 +375,8 @@ final class SpotifyConnect {
         case .previous: request = ("POST", "/me/player/previous")
         }
         _ = try? await call(request.method, request.path)
-        remoteCache = nil
+        // После команды состояние нужно сразу: здесь сеть дожидаемся.
+        _ = await fetchRemoteTrack()
     }
 
     func seek(to seconds: Double) async {

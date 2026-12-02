@@ -526,7 +526,72 @@ enum Snapshot {
                && PlayerController.parseNative("stopped", source: .spotify) == nil)
         let web = PlayerController.parseWeb("https://music.yandex.ru/album/1\tКак дела — Мот — слушать онлайн на Яндекс Музыке\n")
         expect("Яндекс Музыка во вкладке", web?.source.id == "web-yandex" && web?.title == "Как дела" && web?.artist == "Мот" && web?.isPlaying == nil
-               && PlayerController.parseWeb("https://example.com\tHello\n") == nil)
+               && PlayerController.parseWeb("https://example.com\tHello\n") == nil
+               && PlayerController.parseWeb("https://music.yandex.kz/\tЯндекс Музыка — собираем музыку и подкасты для вас\n") == nil)
+        do {
+            // Каждый с каждым: показывается тот, кто заиграл последним; пауза уступает живому.
+            func np(_ source: MediaSource, _ title: String, _ playing: Bool?) -> NowPlaying {
+                NowPlaying(source: source, title: title, artist: "a", album: "", duration: nil, position: nil, artworkURL: nil, isPlaying: playing, fetchedAt: Date())
+            }
+            let yt = WebService.all.first { $0.source.id == "web-ytmusic" }!.source
+            let ya = WebService.all.first { $0.source.id == "web-yandex" }!.source
+            var arb = SourceArbiter()
+            let t = Date()
+            arb.update([np(.spotify, "s", false), np(.appleMusic, "m", true)], webPolled: false, now: t)
+            let first = arb.pick([np(.spotify, "s", false), np(.appleMusic, "m", true)])?.source.id == "music"
+            // Вкладки опрошены впервые: не «заиграли», ничего не ставится на паузу.
+            let quiet = arb.update([np(.spotify, "s", false), np(.appleMusic, "m", true), np(yt, "y", nil)], now: t + 5).isEmpty
+            // Spotify включили: он новее Музыки.
+            let s1 = [np(.spotify, "s", true), np(.appleMusic, "m", true), np(yt, "y", nil)]
+            let startedS = arb.update(s1, now: t + 10) == ["spotify"]
+            let spotifyWins = arb.pick(s1)?.source.id == "spotify"
+            // Вкладка с неизвестным состоянием сменила заголовок: это не повод отнимать плеер у играющего Spotify.
+            let s2 = [np(.spotify, "s", true), np(yt, "y2", nil)]
+            let unknownQuiet = arb.update(s2, now: t + 20).isEmpty && arb.pick(s2)?.source.id == "spotify"
+            // macOS сообщила, что заиграл Яндекс в браузере: он, и Spotify ставится на паузу.
+            let s3 = [np(.spotify, "s", true), np(yt, "y2", nil), np(ya, "z", true)]
+            let startedY = arb.update(s3, now: t + 30) == ["web-yandex"]
+            let yaWins = arb.pick(s3)?.source.id == "web-yandex"
+            // Один сорвавшийся опрос: Яндекс пропал и вернулся, но «заново заигравшим» не считается.
+            arb.update([np(.spotify, "s", true)], now: t + 35)
+            let noFlap = arb.update(s3, now: t + 40).isEmpty
+            // Ничего не играет: показывается то, что macOS держит в «Сейчас играет», а не случайный.
+            let idle = [np(.spotify, "s", false), np(ya, "z", false), np(yt, "y2", nil)]
+            let currentWins = arb.pick(idle, current: "web-yandex")?.source.id == "web-yandex"
+            // Spotify на паузе уступает играющему.
+            let pausedLoses = arb.pick([np(.spotify, "s", false), np(ya, "z", true)])?.source.id == "web-yandex"
+            expect("кто заиграл последним", first && quiet && startedS && spotifyWins && unknownQuiet && startedY && yaWins && noFlap && currentWins && pausedLoses)
+            let sys = SystemNowPlaying.parse(#"{"bundle":"com.google.Chrome","pid":662,"title":"Can't Tell Me Nothing","artist":"Kanye West","duration":247.6,"elapsed":10,"rate":1,"timestamp":1000}"#,
+                                             now: Date(timeIntervalSince1970: 1005))
+            let sysOK = sys?.bundleID == "com.google.Chrome" && sys?.playing == true && sys?.title == "Can't Tell Me Nothing"
+                && SystemNowPlaying.parse(#"{"pid":0}"#) == nil
+                && SystemNowPlaying.parse(#"{"title":"x","rate":0}"#)?.playing == false
+            let yaTab = WebService.all.first { $0.source.id == "web-yandex" }!.source
+            let tabs: [(source: MediaSource?, title: String)] = [(nil, "Learn 95% of Hermes Agent - YouTube"), (yaTab, "Яндекс Музыка — собираем музыку и подкасты для вас")]
+            let tabOK = PlayerController.tabSource(tabs, title: "Can't Tell Me Nothing")?.id == "web-yandex"
+                && PlayerController.tabSource(tabs, title: "Learn 95% of Hermes Agent") == nil
+                && PlayerController.tabSource(tabs + [(yt, "Other - YouTube Music")], title: "Song") == nil
+            var viaSystem = np(yaTab, "z", true)
+            let plainTab = viaSystem.controllable == false && viaSystem.canSeek == false
+            viaSystem = NowPlaying(source: yaTab, title: "z", artist: "a", album: "", duration: 200, position: 10, artworkURL: nil,
+                                   isPlaying: true, fetchedAt: Date(), viaSystem: true)
+            let buttons = plainTab && viaSystem.controllable && viaSystem.canSeek
+            expect("«Сейчас играет» macOS", sysOK && tabOK && buttons)
+            // Лайки и плейлисты сайтов: разбор ответа страницы и экранирование скрипта.
+            let lists = WebMusic.parsePlaylists(["items": [["id": "1005", "name": "C", "count": 19, "contains": true, "editable": true],
+                                                           ["id": "VLLM", "name": "Понравившиеся", "editable": false], ["name": "без номера"]]])
+            let decodedOK: Bool = {
+                if case .success = WebMusic.decode(#"{"ok":true,"r":{"liked":true}}"#),
+                   case .failure(let f) = WebMusic.decode(#"{"ok":false,"e":"Войдите"}"#), f == .site("Войдите"),
+                   case .failure = WebMusic.decode("") { return true }
+                return false
+            }()
+            let webOK = lists.count == 2 && lists[0].contains == true && lists[0].count == 19 && lists[1].editable == false
+                && decodedOK && WebMusic.jsString("a\"b\n") == #""a\"b\n""#
+                && WebMusic.service(yaTab) == .yandex && WebMusic.service(.spotify) == nil
+                && TrackActions.shared.supports(viaSystem)
+            expect("лайки и плейлисты сайтов", webOK)
+        }
         let t0 = Date()
         let running = NowPlaying(source: .spotify, title: "t", artist: "a", album: "", duration: 100, position: 10, artworkURL: nil, isPlaying: true, fetchedAt: t0)
         expect("позиция идёт сама", running.position(at: t0.addingTimeInterval(5)) == 15 && running.position(at: t0.addingTimeInterval(500)) == 100)
@@ -1612,7 +1677,25 @@ enum Snapshot {
             && LimitsCard.ageText(updated: now.addingTimeInterval(-25 * 60), now: now) == "25 мин назад"
             && LimitsCard.ageText(updated: now.addingTimeInterval(-3 * 3600), now: now) == "3 ч назад"
             && LimitsCard.ageText(updated: now.addingTimeInterval(-50 * 3600), now: now) == "2 д назад"
-        return claudeOK && milliseconds && codexOK && expired && oauthOK && credsOK && devicesOK && listsOK && ageOK
+        // Ползунки Awake: срок с шагом 5 минут и «пока не выключу» в конце, пороги с шагом 2 %.
+        let sliderOK = LidPmset.title(seconds: LidPmset.seconds(step: 17)) == "1 ч 25 мин"
+            && LidPmset.seconds(step: LidPmset.lastStep) == 0 && LidPmset.step(seconds: 0) == LidPmset.lastStep
+            && LidPmset.normalized(seconds: 7200) == 7200 && LidPmset.normalized(seconds: 100_000) == 12 * 3600
+            && LidPmset.title(seconds: 300) == "5 мин" && LidAwake.normalizedFloor(11) == 10
+            && PowerSaverPolicy.normalizedLevel(33) == 32 && PowerSaverPolicy.normalizedLevel(500) == 80
+        // Вход в сервисы: страницы входа уходят в большое окно, вход виден по cookie сессии.
+        func page(_ text: String) -> Bool { WebService2.isLoginPage(URL(string: text)!) }
+        let loginOK = page("https://accounts.google.com/ServiceLogin?service=youtube") && page("https://accounts.spotify.com/ru/login")
+            && page("https://passport.yandex.ru/auth") && page("https://soundcloud.com/signin") && !page("https://music.youtube.com/")
+            && !page("https://open.spotify.com/") && !page("https://soundcloud.com/discover")
+            && WebService2.signedIn(cookies: [("open.spotify.com", "sp_dc")], service: .spotify)
+            && WebService2.signedIn(cookies: [("youtube.com", "__Secure-3PAPISID")], service: .ytmusic)
+            && !WebService2.signedIn(cookies: [("youtube.com", "VISITOR_INFO1_LIVE")], service: .ytmusic)
+            && !WebService2.signedIn(cookies: [("notyandex.ru", "Session_id")], service: .yandex)
+        // Нет доступа к Музыке: osascript пишет -1743 в поток ошибок.
+        let deniedOK = Shell.isAutomationDenied("execution error: Not authorized to send Apple events to Music. (-1743)")
+            && !Shell.isAutomationDenied("execution error: Music got an error: Can’t get name of current track. (-1728)")
+        return claudeOK && milliseconds && codexOK && expired && oauthOK && credsOK && devicesOK && listsOK && ageOK && sliderOK && loginOK && deniedOK
     }
 
     /// Настоящий скрипт-ретранслятор против настоящего сервера на сокете, без агентов.

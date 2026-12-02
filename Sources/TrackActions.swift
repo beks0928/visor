@@ -35,8 +35,8 @@ final class TrackActions {
 
     /// Песня уже лежит в этом плейлисте.
     func contains(_ track: NowPlaying, in playlist: PlaylistRef) -> Bool {
-        guard let id = track.trackID else { return false }
-        return membership[playlist.id]?.contains(id) == true
+        // У сайтов (Яндекс, YouTube Music, SoundCloud) номера песни нет: состав отмечается по названию и артисту.
+        membership[playlist.id]?.contains(track.trackID ?? track.trackKey) == true
     }
 
     /// Песня есть хотя бы в одном плейлисте.
@@ -86,6 +86,7 @@ final class TrackActions {
     /// Сколько секунд висит сообщение: итог удачного действия коротко, ошибка дольше, чтобы её успели прочитать.
     nonisolated static func lifetime(of message: String?) -> Double {
         let done = ["Добавлено", "Убрано", "Ссылка на песню", "Вход выполнен", "Играет на"]
+        if message?.contains("Apple Events") == true { return 20 }
         return done.contains { message?.hasPrefix($0) == true } ? 1 : 6
     }
 
@@ -104,9 +105,13 @@ final class TrackActions {
 
     private func isSpotify(_ track: NowPlaying) -> Bool { track.source.id == MediaSource.spotify.id }
     private func isApple(_ track: NowPlaying) -> Bool { track.source.id == MediaSource.appleMusic.id }
+    /// Яндекс Музыка, YouTube Music или SoundCloud: в окне Visor или во вкладке браузера.
+    private func web(_ track: NowPlaying) -> WebMusic.Service? { WebMusic.service(track.source) }
 
     /// Действия доступны для Spotify (песня с номером) и Музыки.
-    func supports(_ track: NowPlaying) -> Bool { (isSpotify(track) && track.trackID != nil) || isApple(track) }
+    func supports(_ track: NowPlaying) -> Bool { (isSpotify(track) && track.trackID != nil) || isApple(track) || web(track) != nil }
+    /// Песню можно убрать из плейлиста прямо из Visor.
+    func canRemove(_ track: NowPlaying) -> Bool { isSpotify(track) || web(track)?.canRemove == true }
     func canLink(_ track: NowPlaying) -> Bool { isSpotify(track) && track.trackID != nil }
 
     // MARK: Помощники
@@ -171,6 +176,11 @@ final class TrackActions {
         } else if isApple(track) {
             liked = await osascript("Music", "return favorited of current track") == "true"
             shuffling = await osascript("Music", "return shuffle enabled") == "true"
+        } else if web(track) != nil {
+            switch await WebMusic.state(track) {
+            case .success(let value): liked = value
+            case .failure(let failure): if case .browserSetting = failure { message = failure.text }
+            }
         }
     }
 
@@ -198,6 +208,14 @@ final class TrackActions {
                 message = want ? "Добавлено в «Любимые»." : "Убрано из любимых."
             } else {
                 message = "Музыка не приняла лайк. Для песен вне вашей медиатеки сначала добавьте песню в медиатеку."
+            }
+        } else if let service = web(track) {
+            switch await WebMusic.setLike(track, want) {
+            case .success(let now):
+                liked = now
+                message = now ? "Добавлено в «Мне нравится» (\(service.title))." : "Убрано из «Мне нравится»."
+            case .failure(let failure):
+                message = failure.text
             }
         }
     }
@@ -233,6 +251,15 @@ final class TrackActions {
             let output = await Shell.run("/usr/bin/osascript", ["-e", script]) ?? ""
             playlists = output.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }.map { PlaylistRef(id: $0, name: $0) }
+        } else if web(track) != nil {
+            switch await WebMusic.playlists(track, withTrack: true) {
+            case .success(let lists):
+                let editable = lists.filter(\.editable)
+                playlists = editable.map { PlaylistRef(id: $0.id, name: $0.name) }
+                for list in editable { membership[list.id] = list.contains == true ? [track.trackKey] : [] }
+            case .failure(let failure):
+                message = failure.text
+            }
         }
     }
 
@@ -256,11 +283,33 @@ final class TrackActions {
             let output = await Shell.run("/usr/bin/osascript", ["-e", script])
             message = output?.contains("ok") == true ? "Добавлено в «\(playlist.name)»."
                 : "Не получилось добавить: песня должна быть в вашей медиатеке Музыки."
+        } else if web(track) != nil {
+            switch await WebMusic.add(track, to: playlist.id) {
+            case .success:
+                membership[playlist.id, default: []].insert(track.trackKey)
+                message = "Добавлено в «\(playlist.name)»."
+            case .failure(let failure):
+                message = failure.text
+            }
         }
     }
 
     /// Убирает песню из плейлиста (Spotify). Остальные песни и сам плейлист не меняются.
     func remove(_ track: NowPlaying, from playlist: PlaylistRef) async {
+        if web(track) != nil {
+            guard !busy else { return }
+            busy = true
+            defer { busy = false }
+            message = nil
+            switch await WebMusic.remove(track, from: playlist.id) {
+            case .success:
+                membership[playlist.id]?.remove(track.trackKey)
+                message = "Убрано из «\(playlist.name)»."
+            case .failure(let failure):
+                message = failure.text
+            }
+            return
+        }
         guard isSpotify(track), let id = track.trackID, !busy else { return }
         busy = true
         defer { busy = false }

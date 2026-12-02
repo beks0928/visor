@@ -5,7 +5,9 @@ import SwiftUI
 enum PowerSaverPolicy {
     enum Action: Equatable { case enable, disable, none }
 
-    static let levelOptions = [0, 20, 30, 40, 50]
+    /// Порог энергосбережения: 0 (выкл) или от 2 до 80 % с шагом 2.
+    static let levelRange = 0...80
+    static func normalizedLevel(_ value: Int) -> Int { min(levelRange.upperBound, max(0, value / 2 * 2)) }
     /// Запас, чтобы режим не мигал на границе: выключается, когда заряд выше порога на столько процентов.
     static let hysteresis = 5
 
@@ -42,7 +44,7 @@ final class PowerSaver {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let saved = defaults.integer(forKey: "visor.saver.level")
-        level = PowerSaverPolicy.levelOptions.contains(saved) ? saved : 0
+        level = PowerSaverPolicy.normalizedLevel(saved) == saved ? saved : 0
         owned = defaults.bool(forKey: "visor.saver.owned")
     }
 
@@ -250,7 +252,9 @@ struct PowerExtrasSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingRow(title: "Энергосбережение ниже") {
-                ChoiceChips(options: PowerSaverPolicy.levelOptions.map { ($0, $0 == 0 ? "Выкл" : "\($0) %") }, selection: saver.level) { saver.level = $0 }
+                StepSlider(value: saver.level, range: PowerSaverPolicy.levelRange, step: 2,
+                           label: { $0 == 0 ? "Выкл" : "\($0) %" }) { saver.level = $0 }
+                .hint("Порог энергосбережения", "Шаг 2 %. В самом начале — «Выкл».")
             }
             if saver.level > 0, saver.ruleReady == false {
                 SettingRow(title: "Разрешение", subtitle: "macOS спросит пароль один раз") {

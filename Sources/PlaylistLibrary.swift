@@ -55,16 +55,27 @@ final class PlaylistLibrary {
             let output = await Shell.run("/usr/bin/osascript", ["-e", script]) ?? ""
             items = Self.parseAppleNames(output)
             if items.isEmpty { message = "В Музыке нет своих плейлистов, или Visor не получил доступ к Музыке." }
+        } else if let track = PlayerController.shared.nowPlaying, track.source.id == sourceID, WebMusic.service(track.source) != nil {
+            switch await WebMusic.playlists(track, withTrack: false) {
+            case .success(let lists):
+                items = lists.map { Item(id: $0.id, name: $0.name, tracks: $0.count, owner: nil) }
+                if items.isEmpty { message = "Плейлистов пока нет." }
+            case .failure(let failure):
+                items = []
+                message = failure.text
+            }
         } else {
             items = []
-            message = "Плейлисты включаются только для Spotify и Музыки."
+            message = "Плейлисты включаются для Spotify, Музыки, Яндекс Музыки, YouTube Music и SoundCloud."
         }
         loaded = (sourceID, Date())
     }
 
     func play(_ item: Item, sourceID: String) async {
         message = nil
-        if sourceID == MediaSource.spotify.id {
+        if let track = PlayerController.shared.nowPlaying, track.source.id == sourceID, WebMusic.service(track.source) != nil {
+            if case .failure(let failure) = await WebMusic.play(track, playlist: item.id) { message = failure.text; return }
+        } else if sourceID == MediaSource.spotify.id {
             await MusicSearchModel.launchInBackground(MediaSource.spotify.bundleID)
             let uri = "spotify:playlist:\(item.id)"
             _ = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"Spotify\" to play track \(MusicSearchModel.quoted(uri))"])
@@ -193,6 +204,7 @@ struct PlaylistsScreen: View {
     private func songToggle(_ item: PlaylistLibrary.Item) -> some View {
         if let track, let ref = actions.playlists.first(where: { $0.id == item.id }) {
             let inside = actions.contains(track, in: ref)
+            let removable = actions.canRemove(track)
             Button {
                 Task {
                     if inside { await actions.remove(track, from: ref) } else { await actions.add(track, to: ref) }
@@ -205,7 +217,7 @@ struct PlaylistsScreen: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .disabled(actions.busy)
+            .disabled(actions.busy || (inside && !removable))
             .hint(inside ? "Убрать песню" : "Добавить песню",
                   inside ? "«\(track.title)» уже в «\(item.name)». Нажмите, чтобы убрать." : "Добавить «\(track.title)» в «\(item.name)».")
         }

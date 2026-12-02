@@ -65,7 +65,7 @@ final class WebPlayer: NSObject {
     @ObservationIgnored private var loadedService: WebService2?
     @ObservationIgnored private let defaults = UserDefaults.standard
 
-    private static let safariAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+    static let safariAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
     override init() {
         service = WebService2(rawValue: UserDefaults.standard.string(forKey: "web.service") ?? "") ?? .spotify
@@ -79,6 +79,42 @@ final class WebPlayer: NSObject {
         webView.pageZoom = 0.6
         super.init()
         webView.uiDelegate = self
+        webView.navigationDelegate = self
+    }
+
+    /// Сайт хотел перекинуть на страницу входа, а мы её не открыли: панель показывает «Войти».
+    private(set) var needsSignIn = false
+
+    /// Остров закрыли: если в окне ничего не играет, страница выгружается. Тяжёлые сайты (Яндекс Музыка)
+    /// в скрытом окне грузили процессор на 100 % и вместе с этим всю систему.
+    func islandClosed() {
+        guard started, track?.isPlaying != true else { return }
+        webView.load(URLRequest(url: URL(string: "about:blank")!))
+        loadedService = nil
+        track = nil
+    }
+
+    /// Вход в сервис есть (по cookie входа). nil: ещё не проверяли.
+    private(set) var signedIn: [WebService2: Bool] = [:]
+
+    func refreshSignedIn() async {
+        let all = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+        let pairs = all.map { (domain: $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")), name: $0.name) }
+        for item in WebService2.allCases { signedIn[item] = WebService2.signedIn(cookies: pairs, service: item) }
+    }
+
+    /// Вход прошёл: сервис открывается в острове заново, уже с данными входа.
+    /// Окно закрыли без входа: ничего не перезагружается и остров сам не открывается.
+    func reloadAfterSignIn(_ service: WebService2, signedIn: Bool) {
+        Task { await refreshSignedIn() }
+        guard signedIn else { return }
+        needsSignIn = false
+        loadedService = nil
+        open(service)
+        Task { await refreshSignedIn() }
+        IslandController.shared.open(userInitiated: true)
+        IslandController.shared.model.select(.media)
+        IslandController.shared.model.mediaSub = .web
     }
 
     // MARK: Открытие
@@ -91,6 +127,7 @@ final class WebPlayer: NSObject {
         start()
         if loadedService != service {
             loadedService = service
+            needsSignIn = false
             webView.load(URLRequest(url: service.url))
         }
     }
@@ -112,6 +149,7 @@ final class WebPlayer: NSObject {
         track = nil
         loadedService = nil
         open()
+        await refreshSignedIn()
     }
 
     // MARK: Опрос и команды
@@ -175,14 +213,37 @@ final class WebPlayer: NSObject {
     }
 }
 
-extension WebPlayer: WKUIDelegate {
-    /// Окна входа (Google, Apple, VK) открываются в том же окне, а не пропадают.
+extension WebPlayer: WKUIDelegate, WKNavigationDelegate {
+    /// Всплывающие окна: вход (Google, Apple, VK) уходит в большое окно входа, остальное открывается в том же окне.
     nonisolated func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                              for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            Task { @MainActor in webView.load(URLRequest(url: url)) }
+            Task { @MainActor in
+                if WebService2.isLoginPage(url) {
+                    SignInWindow.shared.show(WebPlayer.shared.service, url: url)
+                } else {
+                    webView.load(URLRequest(url: url))
+                }
+            }
         }
         return nil
+    }
+
+    /// Страница входа в низком окне острова неудобна: она открывается в большом окне, а остров остаётся на сайте сервиса.
+    /// Окно входа открывается только по нажатию человека. Если сайт сам перекинул на вход (так делает Яндекс без
+    /// аккаунта), остров не открывает окно, а показывает кнопку «Войти»: иначе окно и остров перебрасывали бы друг друга по кругу.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        // Переходы, которые сайт делает сам (Яндекс так обновляет сессию через passport), не трогаем:
+        // перехватываем только вход, на который нажал человек.
+        let byUser = navigationAction.navigationType == .linkActivated || navigationAction.navigationType == .formSubmitted
+        guard byUser, navigationAction.targetFrame?.isMainFrame != false, let url = navigationAction.request.url,
+              WebService2.isLoginPage(url) else {
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(.cancel)
+        SignInWindow.shared.show(service, url: url)
     }
 }
 
@@ -219,10 +280,20 @@ struct WebPlayerPanel: View {
                 Spacer()
                 Text(player.track.map { "Visor видит: \($0.title)" } ?? "Трек не определён: включите песню в окне")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
-                Button("Выйти из аккаунта") { Task { await player.signOut() } }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Palette.muted)
+                Button("В браузере") { NSWorkspace.shared.open(player.service.url) }
+                    .buttonStyle(VisorButtonStyle())
+                    .hint("Слушать в своём браузере", "Откроется ваш браузер, вход там ваш обычный. Visor покажет трек и кнопки из вкладки браузера.")
+                if player.signedIn[player.service] == true {
+                    Button("Выйти из аккаунта") { Task { await player.signOut() } }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Palette.muted)
+                        .hint("Выйти из \(player.service.title)", "Стираются данные входа этого сервиса в Visor.")
+                } else {
+                    Button("Войти") { SignInWindow.shared.show(player.service) }
+                        .buttonStyle(VisorButtonStyle(kind: .primary))
+                        .hint("Войти в \(player.service.title)", "Откроется большое окно. После входа оно закроется само, а сервис здесь будет уже в вашем аккаунте.")
+                }
             }
             if player.started {
                 WebPlayerHost(player: player)
@@ -232,7 +303,7 @@ struct WebPlayerPanel: View {
                 VStack(spacing: 8) {
                     Text("Слушайте прямо в Visor, без приложений")
                         .font(.system(size: 15, weight: .semibold))
-                    Text("Выберите сервис и войдите в свой аккаунт в окне ниже. С подпиской реклама не включится. Название трека, текст песни и кнопки будут во вкладке «Плеер».")
+                    Text("Выберите сервис и нажмите «Войти»: вход откроется в большом окне, а потом сервис заиграет здесь. С подпиской реклама не включится. Название трека, текст песни и кнопки будут во вкладке «Плеер».")
                         .font(.system(size: 12.5)).foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.center).frame(maxWidth: 420)
                     Button("Открыть \(player.service.title)") { player.open() }
@@ -240,6 +311,7 @@ struct WebPlayerPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .task(id: player.service) { await player.refreshSignedIn() }
         .onAppear {
             if player.started { player.open() }
             IslandController.shared.focusForTyping()

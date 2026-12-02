@@ -133,7 +133,12 @@ enum IslandKeys {
         let player = PlayerController.shared
         switch key {
         case Code.space:
-            Task { await player.send(.playPause) }
+            // Музыка открыта, но молчит: пробел её включает.
+            if player.nowPlaying == nil, let idle = player.idleApps.first {
+                Task { await player.startPlaying(idle) }
+            } else {
+                Task { await player.send(.playPause) }
+            }
         case Code.n where !command, Code.right where command:
             Task { await player.send(.next) }
         case Code.p where !command, Code.left where command:

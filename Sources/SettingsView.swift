@@ -37,6 +37,44 @@ struct SettingsPage: View {
 // MARK: Основные
 
 /// Ряд вариантов: выбранный подсвечен, нажимается вся плашка.
+/// Ползунок с шагом и подписью значения справа. Значение сохраняется, когда ползунок отпустили:
+/// иначе каждое деление по пути перезапускало бы таймер и писало настройки.
+struct StepSlider: View {
+    let value: Int
+    let range: ClosedRange<Int>
+    var step: Int = 1
+    let label: (Int) -> String
+    let commit: (Int) -> Void
+    @State private var draft: Double?
+
+    init(value: Int, range: ClosedRange<Int>, step: Int = 1, label: @escaping (Int) -> String, commit: @escaping (Int) -> Void) {
+        self.value = value
+        self.range = range
+        self.step = step
+        self.label = label
+        self.commit = commit
+    }
+
+    var body: some View {
+        let shown = Int((draft ?? Double(value)).rounded())
+        HStack(spacing: 12) {
+            Slider(value: Binding(get: { draft ?? Double(value) }, set: { draft = $0 }),
+                   in: Double(range.lowerBound)...Double(range.upperBound), step: Double(step)) { editing in
+                if !editing, let draft {
+                    commit(Int(draft.rounded()))
+                    self.draft = nil
+                }
+            }
+            .controlSize(.small)
+            .tint(Palette.accent)
+            .frame(width: 240)
+            Text(label(shown))
+                .font(.system(size: 12.5, weight: .medium).monospacedDigit())
+                .frame(width: 118, alignment: .trailing)
+        }
+    }
+}
+
 struct ChoiceChips<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
     let selection: Value

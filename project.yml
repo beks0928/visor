@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.5"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "0.1.6"
+    CURRENT_PROJECT_VERSION: "7"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
 targets:
   Visor:
@@ -37,6 +37,20 @@ targets:
         NSLocationUsageDescription: "Visor ищет сеть хотспота iPhone по названию, когда пропадает Wi-Fi. Где вы находитесь, Visor не читает."
         NSLocationAlwaysUsageDescription: "Visor ищет сеть хотспота iPhone по названию, когда пропадает Wi-Fi. Где вы находитесь, Visor не читает."
         NSAppleEventsUsageDescription: "Visor показывает, что играет в Музыке и Spotify, и переключает треки."
+    # Помощник для системного «Сейчас играет» (Helpers/NowPlaying.m): библиотека для /usr/bin/perl, кладётся в Resources.
+    postCompileScripts:
+      - name: Now Playing helper
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/Helpers/NowPlaying.m
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/visor-nowplaying.dylib
+        script: |
+          set -e
+          OUT="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/visor-nowplaying.dylib"
+          mkdir -p "$(dirname "$OUT")"
+          xcrun clang -dynamiclib -fobjc-arc -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=15.0 \
+            -framework AppKit -framework Foundation "${SRCROOT}/Helpers/NowPlaying.m" -o "$OUT"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.beksultan.visor

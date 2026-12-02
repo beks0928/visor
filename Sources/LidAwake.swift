@@ -89,6 +89,31 @@ enum LidPmset {
     static let durations: [(seconds: Int, title: String)] = [
         (1800, "30 мин"), (3600, "1 ч"), (7200, "2 ч"), (14400, "4 ч"), (28800, "8 ч"), (0, "Пока не выключу"),
     ]
+
+    /// Ползунок срока: от 5 минут до 12 часов с шагом 5 минут, последнее деление — «пока не выключу».
+    static let stepMinutes = 5
+    static let maxMinutes = 12 * 60
+    static var lastStep: Int { maxMinutes / stepMinutes + 1 }
+
+    static func seconds(step: Int) -> Int {
+        step >= lastStep ? 0 : max(1, step) * stepMinutes * 60
+    }
+
+    static func step(seconds: Int) -> Int {
+        seconds <= 0 ? lastStep : min(lastStep - 1, max(1, Int((Double(seconds) / 60 / Double(stepMinutes)).rounded())))
+    }
+
+    /// «1 ч 25 мин», «45 мин», «Пока не выключу».
+    static func title(seconds: Int) -> String {
+        guard seconds > 0 else { return "Пока не выключу" }
+        let minutes = seconds / 60
+        let hours = minutes / 60, rest = minutes % 60
+        if hours == 0 { return "\(rest) мин" }
+        return rest == 0 ? "\(hours) ч" : "\(hours) ч \(rest) мин"
+    }
+
+    /// Срок из настроек: кратный 5 минутам, не больше 12 часов. 0 — без срока.
+    static func normalized(seconds: Int) -> Int { Self.seconds(step: step(seconds: seconds)) }
 }
 
 /// Режим «не засыпать при закрытой крышке». Состояние берётся из `pmset -g`, а не из памяти: если режим включили снаружи
@@ -118,7 +143,9 @@ final class LidAwake {
     /// Ниже этого заряда на батарее режим выключается. 0: не выключать. Работает, пока запущен Visor.
     var batteryFloor: Int { didSet { defaults.set(batteryFloor, forKey: "visor.lid.floor") } }
 
-    static let floorOptions = [0, 10, 20]
+    /// Порог отключения: 0 (никогда) или от 2 до 40 % с шагом 2.
+    static let floorRange = 0...40
+    static func normalizedFloor(_ value: Int) -> Int { min(floorRange.upperBound, max(0, value / 2 * 2)) }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let directory: URL
@@ -132,9 +159,10 @@ final class LidAwake {
         let end = defaults.double(forKey: "visor.lid.endsAt")
         endsAt = end > 0 ? Date(timeIntervalSince1970: end) : nil
         let saved = defaults.object(forKey: "visor.lid.duration") as? Int
-        durationSeconds = saved.flatMap { value in LidPmset.durations.contains { $0.seconds == value } ? value : nil } ?? 7200
+        // Значение не с ползунка (не кратно шагу, вне диапазона) считается мусором: берётся значение по умолчанию.
+        durationSeconds = saved.flatMap { LidPmset.normalized(seconds: $0) == $0 ? $0 : nil } ?? 7200
         let floor = defaults.object(forKey: "visor.lid.floor") as? Int
-        batteryFloor = floor.flatMap { Self.floorOptions.contains($0) ? $0 : nil } ?? 10
+        batteryFloor = floor.flatMap { Self.normalizedFloor($0) == $0 ? $0 : nil } ?? 10
     }
 
     private var sessionFile: URL { directory.appendingPathComponent("lid-session") }
@@ -258,7 +286,7 @@ final class LidAwake {
         clearTimer()
         if ClosedLidActions.shared.closed { lidDidClose() }
         message = seconds > 0
-            ? "Режим включён. Отсчёт \(LidPmset.durations.first { $0.seconds == seconds }?.title ?? "") начнётся, когда вы закроете крышку."
+            ? "Режим включён. Отсчёт \(LidPmset.title(seconds: seconds)) начнётся, когда вы закроете крышку."
             : "Режим включён без срока. Выключится при выходе из Visor или кнопкой."
     }
 
@@ -379,10 +407,16 @@ struct PowerSettings: View {
                 .disabled(lid.busy)
             }
             SettingRow(title: "На сколько включить") {
-                ChoiceChips(options: LidPmset.durations.map { ($0.seconds, $0.title) }, selection: lid.durationSeconds) { lid.durationSeconds = $0 }
+                StepSlider(value: LidPmset.step(seconds: lid.durationSeconds), range: 1...LidPmset.lastStep,
+                           label: { LidPmset.title(seconds: LidPmset.seconds(step: $0)) }) {
+                    lid.durationSeconds = LidPmset.seconds(step: $0)
+                }
+                .hint("Срок", "Шаг 5 минут, до 12 часов. В самом конце — «Пока не выключу».")
             }
             SettingRow(title: "Выключать при заряде ниже", subtitle: "только на батарее, пока запущен Visor") {
-                ChoiceChips(options: LidAwake.floorOptions.map { ($0, $0 == 0 ? "Никогда" : "\($0) %") }, selection: lid.batteryFloor) { lid.batteryFloor = $0 }
+                StepSlider(value: lid.batteryFloor, range: LidAwake.floorRange, step: 2,
+                           label: { $0 == 0 ? "Никогда" : "\($0) %" }) { lid.batteryFloor = $0 }
+                .hint("Порог заряда", "Шаг 2 %. В самом начале — «Никогда».")
             }
             if lid.ruleReady == false {
                 SettingRow(title: "Разрешение", subtitle: "macOS спросит пароль один раз") {

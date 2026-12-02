@@ -351,6 +351,7 @@ final class IslandController {
     }
 
     func close(restoreFocus: Bool = true) {
+        WebPlayer.shared.islandClosed()
         model.isOpen = false
         model.keepOpen = false
         model.lyricsExpanded = false

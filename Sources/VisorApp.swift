@@ -25,6 +25,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        // Проверка плеера из терминала: что видит «Сейчас играет» macOS и что выбрал плеер.
+        if CommandLine.arguments.contains("--now-playing") {
+            Task { @MainActor in
+                let system = await SystemNowPlaying.read()
+                print("helper:", SystemNowPlaying.helperPath ?? "нет", "system:", system.map { "\($0.bundleID ?? "?") \($0.title) playing=\($0.playing)" } ?? "nil")
+                let player = PlayerController()
+                await player.refresh()
+                print("chosen:", player.nowPlaying.map { "\($0.source.id) \($0.title) playing=\(String(describing: $0.isPlaying))" } ?? "nil")
+                print(player.debugSources)
+                var probe = player.nowPlaying
+                if CommandLine.arguments.contains("--yandex-tab"), let source = WebService.all.first(where: { $0.source.id == "web-yandex" })?.source {
+                    probe = NowPlaying(source: source, title: "Last Christmas", artist: "Wham!", album: "", duration: nil, position: nil,
+                                       artworkURL: nil, isPlaying: nil, fetchedAt: Date())
+                }
+                if let track = probe, WebMusic.service(track.source) != nil {
+                    PlayerController.shared.nowPlaying = track
+                    switch await WebMusic.state(track) {
+                    case .success(let liked): print("лайк:", liked)
+                    case .failure(let failure): print("лайк: ошибка —", failure.text)
+                    }
+                    switch await WebMusic.playlists(track, withTrack: true) {
+                    case .success(let lists): print("плейлисты:", lists.count, "с песней:", lists.filter { $0.contains == true }.count)
+                    case .failure(let failure): print("плейлисты: ошибка —", failure.text)
+                    }
+                }
+                fflush(stdout)
+                exit(0)
+            }
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
         SecretStore.delete("medkoalu-link") // связь с MedKoalu убрана: забытый ключ больше не нужен
         UserDefaults.standard.removeObject(forKey: "island.medkoaluTabAdded")
