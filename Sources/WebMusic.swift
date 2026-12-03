@@ -211,11 +211,39 @@ enum WebMusic {
         return .failure(sawTab ? .site("Браузер не выполнил действие.") : .noTab)
     }
 
+    /// Ставит на паузу музыку во вкладках браузеров: всех сервисов, кроме `keep` (той вкладки, что только что заиграла).
+    /// Нажимается кнопка паузы самого сайта, чтобы его плеер знал, что стоит; на уже стоящей вкладке ничего не происходит.
+    /// `keepTitle`: вкладка, чья песня (по `navigator.mediaSession`) так называется, не трогается — это та, что заиграла.
+    static func pauseTabs(keep: String?, keepTitle: String? = nil) async {
+        // `keep`: адреса этого сервиса не трогаются (страница сверяет свой адрес сама).
+        var js = FastTabs.pauseJS(keepTitle: keepTitle)
+        if let keep { js = "(() => { if (location.href.includes(\(jsString(keep)))) return 'keep'; return \(js); })()" }
+        let browsers = PlayerController.browsers.filter { PlayerController.isRunning($0.bundleID) }
+        await FastTabs.pause(browsers: browsers, js: js)
+    }
+
+    nonisolated static let pauseJS = #"""
+    (() => {
+      if (navigator.mediaSession && navigator.mediaSession.playbackState === 'paused') return '0';
+      let done = 0;
+      const sc = document.querySelector('.playControls__play.playing');
+      const labels = ['пауза', 'pause', 'приостановить'];
+      const button = [...document.querySelectorAll('button[aria-label]')].find(b => labels.includes(b.getAttribute('aria-label').trim().toLowerCase()));
+      if (sc) { sc.click(); done++; } else if (button) { button.click(); done++; }
+      document.querySelectorAll('video, audio').forEach(m => { if (!m.paused) { m.pause(); done++; } });
+      return String(done);
+    })()
+    """#
+
     nonisolated private static func osascript(_ script: String, argument: String) async -> Shell.ScriptResult? {
+        await osascript(script, arguments: [argument])
+    }
+
+    nonisolated private static func osascript(_ script: String, arguments: [String]) async -> Shell.ScriptResult? {
         await Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            process.arguments = ["-e", script, argument]
+            process.arguments = ["-e", script] + arguments
             let out = Pipe(), err = Pipe()
             process.standardOutput = out
             process.standardError = err

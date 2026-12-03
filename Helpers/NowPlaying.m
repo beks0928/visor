@@ -1,14 +1,17 @@
 // Системное «Сейчас играет» macOS для Visor.
 // С macOS 15.4 MediaRemote отвечает только программам Apple, поэтому эта библиотека грузится в системный /usr/bin/perl
 // (см. Sources/SystemNowPlaying.swift) и печатает одну строку JSON: какое приложение играет, песню, позицию, скорость.
-// Только чтение: никаких команд воспроизведения отсюда не отправляется.
+// visor_command отправляет команды воспроизведения, visor_watch сообщает о каждой перемене.
 #import <AppKit/AppKit.h>
 #include <dlfcn.h>
 
 typedef void (*GetInfo)(dispatch_queue_t, void (^)(NSDictionary *));
 typedef void (*GetPid)(dispatch_queue_t, void (^)(int));
+typedef Boolean (*SendCommand)(int, NSDictionary *);
+typedef void (*SetElapsed)(double);
+static Boolean run_command(NSString *command);
 
-void visor_now_playing(void *interp, void *cv) {
+static void print_now_playing(void) {
     @autoreleasepool {
         void *lib = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
         GetInfo info = lib ? (GetInfo)dlsym(lib, "MRMediaRemoteGetNowPlayingInfo") : NULL;
@@ -41,27 +44,74 @@ void visor_now_playing(void *interp, void *cv) {
     }
 }
 
+void visor_now_playing(void *interp, void *cv) {
+    print_now_playing();
+}
+
+// Слежение: строка JSON сразу после каждой перемены в «Сейчас играет» (заиграло, пауза, другая песня, другое приложение).
+// Работает, пока открыт stdin: Visor закрылся, значит и этот процесс завершается.
+typedef void (*Register)(dispatch_queue_t);
+
+void visor_watch(void *interp, void *cv) {
+    void *lib = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
+    Register reg = lib ? (Register)dlsym(lib, "MRMediaRemoteRegisterForNowPlayingNotifications") : NULL;
+    if (!reg) { printf("{}\n"); fflush(stdout); return; }
+    reg(dispatch_get_main_queue());
+    __block BOOL pending = NO;
+    void (^changed)(NSNotification *) = ^(NSNotification *note) {
+        // Одна перемена приходит пачкой из нескольких уведомлений: печатается одна строка.
+        if (pending) return;
+        pending = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            pending = NO;
+            print_now_playing();
+        });
+    };
+    NSArray *names = @[ @"kMRMediaRemoteNowPlayingInfoDidChangeNotification",
+                        @"kMRMediaRemoteNowPlayingApplicationIsPlayingDidChangeNotification",
+                        @"kMRMediaRemoteNowPlayingApplicationDidChangeNotification",
+                        @"kMRMediaRemoteNowPlayingPlaybackQueueChangedNotification" ];
+    for (NSString *name in names) {
+        [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:[NSOperationQueue mainQueue] usingBlock:changed];
+    }
+    dispatch_source_t input = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(input, ^{
+        // Строки из stdin это команды (toggle, next, seek:12…): без запуска отдельного процесса они доходят быстрее.
+        char buffer[512];
+        ssize_t count = read(0, buffer, sizeof buffer - 1);
+        if (count <= 0) exit(0);
+        buffer[count] = 0;
+        for (NSString *line in [[NSString stringWithUTF8String:buffer] componentsSeparatedByString:@"\n"]) {
+            if (line.length) run_command(line);
+        }
+    });
+    dispatch_resume(input);
+    print_now_playing();
+    CFRunLoopRun();
+}
+
 // Команда тому, что играет сейчас в macOS (вкладка браузера, приложение): как кнопки в Пункте управления.
 // Что делать, передаётся в переменной VISOR_MR_COMMAND: play, pause, toggle, next, previous или seek:<секунды>.
-typedef Boolean (*SendCommand)(int, NSDictionary *);
-typedef void (*SetElapsed)(double);
+
+static Boolean run_command(NSString *command) {
+    void *lib = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
+    SendCommand send = lib ? (SendCommand)dlsym(lib, "MRMediaRemoteSendCommand") : NULL;
+    SetElapsed seek = lib ? (SetElapsed)dlsym(lib, "MRMediaRemoteSetElapsedTime") : NULL;
+    if (!send) return false;
+    if ([command hasPrefix:@"seek:"]) {
+        if (!seek) return false;
+        seek([[command substringFromIndex:5] doubleValue]);
+        return true;
+    }
+    NSDictionary *codes = @{ @"play": @0, @"pause": @1, @"toggle": @2, @"next": @4, @"previous": @5 };
+    NSNumber *code = codes[command];
+    return code ? send(code.intValue, nil) : false;
+}
 
 void visor_command(void *interp, void *cv) {
     @autoreleasepool {
         const char *raw = getenv("VISOR_MR_COMMAND");
-        void *lib = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
-        SendCommand send = lib ? (SendCommand)dlsym(lib, "MRMediaRemoteSendCommand") : NULL;
-        SetElapsed seek = lib ? (SetElapsed)dlsym(lib, "MRMediaRemoteSetElapsedTime") : NULL;
-        if (!raw || !send) { printf("no\n"); fflush(stdout); return; }
-        NSString *command = [NSString stringWithUTF8String:raw];
-        Boolean ok = false;
-        if ([command hasPrefix:@"seek:"]) {
-            if (seek) { seek([[command substringFromIndex:5] doubleValue]); ok = true; }
-        } else {
-            NSDictionary *codes = @{ @"play": @0, @"pause": @1, @"toggle": @2, @"next": @4, @"previous": @5 };
-            NSNumber *code = codes[command];
-            if (code) ok = send(code.intValue, nil);
-        }
+        Boolean ok = raw ? run_command([NSString stringWithUTF8String:raw]) : false;
         // Команда уходит асинхронно: короткая пауза, чтобы процесс не завершился раньше доставки.
         [NSThread sleepForTimeInterval:0.15];
         printf(ok ? "ok\n" : "no\n");

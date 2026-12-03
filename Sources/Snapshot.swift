@@ -560,7 +560,27 @@ enum Snapshot {
             let currentWins = arb.pick(idle, current: "web-yandex")?.source.id == "web-yandex"
             // Spotify на паузе уступает играющему.
             let pausedLoses = arb.pick([np(.spotify, "s", false), np(ya, "z", true)])?.source.id == "web-yandex"
-            expect("кто заиграл последним", first && quiet && startedS && spotifyWins && unknownQuiet && startedY && yaWins && noFlap && currentWins && pausedLoses)
+            // Всё на паузе: остаётся то, что играло последним (YouTube Music), даже если macOS держит в «Сейчас играет» Spotify.
+            var last = SourceArbiter()
+            let t0 = Date(timeIntervalSince1970: 100)
+            last.update([], now: t0)
+            last.update([np(.spotify, "s", true)], now: t0 + 5)
+            last.update([np(.spotify, "s", false), np(yt, "y", true)], now: t0 + 10)
+            let lastPlayed = last.pick([np(.spotify, "s", false), np(yt, "y", false)], current: MediaSource.spotify.id)?.source.id == yt.id
+            let thisMac = PlayerController.isThisMac("MacBook Pro — Beks", name: "MacBook Pro – Beks") && !PlayerController.isThisMac("iPhone", name: "MacBook Pro – Beks")
+                && !PlayerController.isThisMac(nil, name: "x")
+            expect("Spotify на этом Mac", thisMac)
+            let polled = FastTabs.parse("1\thttps://music.yandex.kz/\tCold Heart\n0\thttps://music.youtube.com/\t\nмусор\n")
+            let fastOK = polled == [FastTabs.Tab(id: "https://music.yandex.kz/", url: "https://music.yandex.kz/", playing: true, song: "Cold Heart"),
+                                    FastTabs.Tab(id: "https://music.youtube.com/", url: "https://music.youtube.com/", playing: false, song: "")]
+                // Первый опрос: уже играющее не начало. Потом: с паузы и новая вкладка считаются, продолжающая играть нет.
+                && FastTabs.started(polled, before: nil) == nil
+                && FastTabs.started(polled, before: ["https://music.yandex.kz/": false, "https://music.youtube.com/": false])?.url == "https://music.yandex.kz/"
+                && FastTabs.started(polled, before: ["https://music.youtube.com/": false])?.url == "https://music.yandex.kz/"
+                && FastTabs.started(polled, before: ["https://music.yandex.kz/": true, "https://music.youtube.com/": false]) == nil
+                && InProcessScripts.literal("a\"b\\c\nd") == "\"a\\\"b\\\\c d\""
+            expect("быстрый опрос вкладок", fastOK)
+            expect("кто заиграл последним", first && quiet && startedS && spotifyWins && unknownQuiet && startedY && yaWins && noFlap && currentWins && pausedLoses && lastPlayed)
             let sys = SystemNowPlaying.parse(#"{"bundle":"com.google.Chrome","pid":662,"title":"Can't Tell Me Nothing","artist":"Kanye West","duration":247.6,"elapsed":10,"rate":1,"timestamp":1000}"#,
                                              now: Date(timeIntervalSince1970: 1005))
             let sysOK = sys?.bundleID == "com.google.Chrome" && sys?.playing == true && sys?.title == "Can't Tell Me Nothing"
@@ -570,7 +590,9 @@ enum Snapshot {
             let tabs: [(source: MediaSource?, title: String)] = [(nil, "Learn 95% of Hermes Agent - YouTube"), (yaTab, "Яндекс Музыка — собираем музыку и подкасты для вас")]
             let tabOK = PlayerController.tabSource(tabs, title: "Can't Tell Me Nothing")?.id == "web-yandex"
                 && PlayerController.tabSource(tabs, title: "Learn 95% of Hermes Agent") == nil
-                && PlayerController.tabSource(tabs + [(yt, "Other - YouTube Music")], title: "Song") == nil
+                // Вкладка YouTube Music показывает другую песню, значит играет Яндекс, где песни в заголовке нет.
+                && PlayerController.tabSource(tabs + [(yt, "Other - Artist - YouTube Music")], title: "Song")?.id == "web-yandex"
+                && PlayerController.tabSource([(yaTab, "Ещё — Кто-то"), (yt, "Other - Artist - YouTube Music")], title: "Song") == nil
             var viaSystem = np(yaTab, "z", true)
             let plainTab = viaSystem.controllable == false && viaSystem.canSeek == false
             viaSystem = NowPlaying(source: yaTab, title: "z", artist: "a", album: "", duration: 200, position: 10, artworkURL: nil,

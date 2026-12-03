@@ -39,12 +39,15 @@ struct SystemNowPlaying: Equatable, Sendable {
     /// Команда тому, что сейчас играет в macOS: play, pause, toggle, next, previous или seek:<секунды>.
     @discardableResult
     static func send(_ command: String) async -> Bool {
-        await run("visor_command", environment: ["VISOR_MR_COMMAND": command])?.contains("ok") == true
+        // Слежение уже запущено: команда уходит в него сразу, без нового процесса.
+        if await SystemWatcher.shared.send(command) { return true }
+        return await run("visor_command", environment: ["VISOR_MR_COMMAND": command])?.contains("ok") == true
     }
+
+    nonisolated static let loader = #"use DynaLoader; my $l = DynaLoader::dl_load_file($ARGV[0], 0) or exit 1; my $s = DynaLoader::dl_find_symbol($l, $ARGV[1]) or exit 1; DynaLoader::dl_install_xsub("main::np", $s); np();"#
 
     private static func run(_ symbol: String, environment: [String: String] = [:]) async -> String? {
         guard let helper = helperPath else { return nil }
-        let loader = #"use DynaLoader; my $l = DynaLoader::dl_load_file($ARGV[0], 0) or exit 1; my $s = DynaLoader::dl_find_symbol($l, $ARGV[1]) or exit 1; DynaLoader::dl_install_xsub("main::np", $s); np();"#
         return await Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
@@ -59,5 +62,71 @@ struct SystemNowPlaying: Equatable, Sendable {
             if process.isRunning { process.terminate(); return nil }
             return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         }.value
+    }
+}
+
+/// Постоянный процесс помощника: строка «Сейчас играет» сразу после каждой перемены, примерно через четверть секунды.
+/// Так Visor узнаёт, что заиграл другой источник, без ожидания очередного опроса.
+/// Если процесс завершился, он запускается заново; при выходе Visor закрывается его stdin, и он завершается сам.
+@MainActor
+final class SystemWatcher {
+    static let shared = SystemWatcher()
+    var onChange: ((SystemNowPlaying) -> Void)?
+    private var process: Process?
+    private var input: Pipe?
+
+    var isRunning: Bool { process?.isRunning == true }
+
+    func send(_ command: String) -> Bool {
+        guard isRunning, let input else { return false }
+        do { try input.fileHandleForWriting.write(contentsOf: Data((command + "\n").utf8)) } catch { return false }
+        return true
+    }
+
+    func start() {
+        guard process == nil, let helper = SystemNowPlaying.helperPath else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        process.arguments = ["-e", SystemNowPlaying.loader, helper, "visor_watch"]
+        let input = Pipe(), output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        let lines = LineBuffer()
+        output.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty { handle.readabilityHandler = nil; return }
+            for line in lines.append(data) {
+                guard let value = SystemNowPlaying.parse(line) else { continue }
+                Task { @MainActor in SystemWatcher.shared.onChange?(value) }
+            }
+        }
+        process.terminationHandler = { _ in
+            Task { @MainActor in
+                SystemWatcher.shared.process = nil
+                try? await Task.sleep(for: .seconds(3))
+                SystemWatcher.shared.start()
+            }
+        }
+        do { try process.run() } catch { return }
+        self.process = process
+        self.input = input
+    }
+}
+
+/// Собирает куски вывода в целые строки.
+private final class LineBuffer: @unchecked Sendable {
+    private var data = Data()
+    private let lock = NSLock()
+
+    func append(_ chunk: Data) -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        data.append(chunk)
+        var lines: [String] = []
+        while let end = data.firstIndex(of: 10) {
+            lines.append(String(decoding: data[data.startIndex..<end], as: UTF8.self))
+            data.removeSubrange(data.startIndex...end)
+        }
+        return lines
     }
 }

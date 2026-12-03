@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 import Observation
 import SwiftUI
 
@@ -62,7 +63,7 @@ struct NowPlaying: Equatable, Sendable {
     var position: Double?
     let artworkURL: URL?
     /// nil: состояние неизвестно (вкладка с музыкой, приложение без скриптов).
-    let isPlaying: Bool?
+    var isPlaying: Bool?
     var fetchedAt: Date
     /// Песня из «Сейчас играет» macOS (вкладка браузера, приложение без скриптов): кнопки и перемотка идут через macOS.
     var viaSystem = false
@@ -163,10 +164,24 @@ final class PlayerController {
     @ObservationIgnored var debugSources = ""
     @ObservationIgnored var webError: String?
     @ObservationIgnored private var lastSystem: (value: SystemNowPlaying?, at: Date)?
+    /// Играл ли источник по последнему событию (macOS, Spotify, Музыка): начало игры отличается от смены песни.
+    @ObservationIgnored private var eventPlaying: [String: Bool] = [:]
+    @ObservationIgnored private var eventAt: [String: Date] = [:]
+    /// Источники, которые Visor только что остановил: пока пауза до них доходит, их «игра» не считается новым началом.
+    @ObservationIgnored private var quietUntil: [String: Date] = [:]
+    @ObservationIgnored private var watching = false
+    /// Быстрый опрос: играла ли вкладка в прошлый раз, по браузерам.
+    @ObservationIgnored private var tabStates: [String: [String: Bool]] = [:]
+    @ObservationIgnored private var tabQuiet: [String: Date] = [:]
+    @ObservationIgnored private var lastEvent: SystemNowPlaying?
+    @ObservationIgnored private var quietTitles: (titles: Set<String>, until: Date) = ([], .distantPast)
+    @ObservationIgnored private var refreshAgain = false
+    /// Окно Visor в событиях macOS: у его звука нет своего приложения.
+    static let embeddedID = "embedded"
     /// Браузер, в котором по данным macOS играет музыка: команды сайту идут в его вкладку.
     var systemBundleID: String? { lastSystem?.value?.bundleID }
     /// Музыкальные вкладки по браузерам: по ним песня из «Сейчас играет» macOS узнаёт свой сервис.
-    @ObservationIgnored private var webTabs: [(browser: String, source: MediaSource?, title: String)] = []
+    @ObservationIgnored private var webTabs: [(browser: String, source: MediaSource?, title: String, song: String)] = []
     /// Вместо трека открыт выбор сервиса.
     var showSources = false
     /// Вместо трека открыт список устройств Spotify (перенос на телефон).
@@ -189,14 +204,26 @@ final class PlayerController {
 
     // MARK: Опрос
 
-    func refresh(includeWeb: Bool = true, background: Bool = false) async {
-        if (!includeWeb || background), panelVisible { return }
+    /// `event`: опрос по событию (что-то заиграло или встало). Идёт и при открытом острове, и без нового чтения «Сейчас играет»:
+    /// событие его уже принесло.
+    func refresh(includeWeb: Bool = true, background: Bool = false, event: Bool = false) async {
+        if (!includeWeb || background), panelVisible, !event { return }
         // Опросы не наслаиваются: пока прежний ждёт ответа приложения, новый не начинается.
-        guard !refreshing else { return }
+        if event {
+            // Событие не теряется: дожидается идущего опроса и сразу показывает своё.
+            var waited = 0
+            while refreshing, waited < 100 { try? await Task.sleep(for: .milliseconds(20)); waited += 1 }
+        }
+        guard !refreshing else { refreshAgain = true; return }
         refreshing = true
-        defer { refreshing = false }
+        defer {
+            refreshing = false
+            // Событие пришло во время опроса: его итог показывается сразу следующим опросом, а не через 5 секунд.
+            if refreshAgain { refreshAgain = false; Task { await refresh(includeWeb: false, event: true) } }
+        }
         // «Сейчас играет» macOS читается параллельно с опросом приложений.
-        async let systemRead = SystemNowPlaying.read()
+        let known = event && SystemWatcher.shared.isRunning ? lastEvent : nil
+        async let systemRead = Self.readSystem(known)
         let t0 = Date()
         var timing: [String] = []
         func mark(_ name: String) { timing.append("\(name) \(String(format: "%.1f", Date().timeIntervalSince(t0)))с") }
@@ -204,12 +231,23 @@ final class PlayerController {
         var denied: String?
         var idle: [MediaSource] = []
         var deniedSource: MediaSource?
-        for source in [MediaSource.spotify, .appleMusic] where Self.isRunning(source.bundleID) {
-            guard let result = await Shell.osascript(Self.script(for: source)), !result.timedOut else { continue }
+        // Spotify и Музыка опрашиваются одновременно.
+        let natives = [MediaSource.spotify, .appleMusic].filter { Self.isRunning($0.bundleID) }
+        let scripts = natives.map { Self.script(for: $0) }
+        let answers = await withTaskGroup(of: (Int, Shell.ScriptResult?).self) { group in
+            for (index, script) in scripts.enumerated() { group.addTask { (index, await Shell.osascript(script)) } }
+            var all = [Shell.ScriptResult?](repeating: nil, count: scripts.count)
+            for await (index, answer) in group { all[index] = answer }
+            return all
+        }
+        for (source, answer) in zip(natives, answers) {
+            guard let result = answer, !result.timedOut else { continue }
             if Shell.isAutomationDenied(result.error) {
                 deniedSource = source
                 denied = "Visor не может читать «\(source.name)»: нет разрешения в «Автоматизации»."
-            } else if let parsed = Self.parseNative(result.output, source: source) {
+            } else if var parsed = Self.parseNative(result.output, source: source) {
+                // Приложение только что сообщило о старте или паузе, а на вопрос ещё отвечает по-старому: верим событию.
+                if let at = eventAt[source.id], Date().timeIntervalSince(at) < 1.5, let playing = eventPlaying[source.id] { parsed.isPlaying = playing }
                 found.append(parsed)
             } else if result.output.trimmingCharacters(in: .whitespacesAndNewlines) == "stopped" {
                 idle.append(source)
@@ -222,9 +260,15 @@ final class PlayerController {
         // Песня, которая играет в аккаунте Spotify на телефоне, показывается, пока на этом Mac Spotify молчит.
         if let remote = await SpotifyConnect.shared.remoteTrack(), remote.device != nil {
             let local = found.first { $0.source.id == MediaSource.spotify.id }
+            // Ответ серверов Spotify отстаёт на секунды. Про этот же Mac приложение знает точнее: иначе после паузы
+            // сервер ещё говорил бы «играет», и Spotify считался бы только что заигравшим.
+            let recentLocal = eventAt[MediaSource.spotify.id].map { Date().timeIntervalSince($0) < 10 } ?? false
+            let stale = local != nil && (Self.isThisMac(remote.device) || recentLocal)
+            if !stale {
             if local?.isPlaying != true, remote.isPlaying == true || local == nil {
                 found.removeAll { $0.source.id == MediaSource.spotify.id }
                 found.append(remote)
+            }
             }
         }
         mark("Spotify Connect")
@@ -238,7 +282,13 @@ final class PlayerController {
         if includeWeb {
             lastWeb = found.filter { $0.source.id.hasPrefix("web-") }
         } else {
-            found += lastWeb
+            // Играет ли вкладка, знает только свежее «Сейчас играет»: прежнее «играет» из кэша не переносится,
+            // иначе остановленная вкладка заслоняла бы только что заигравшее приложение.
+            found += lastWeb.map { old in
+                var track = old
+                if track.viaSystem { track.isPlaying = nil; track.viaSystem = false }
+                return track
+            }
         }
         // Главный источник правды: «Сейчас играет» macOS. Оно знает, какое приложение или вкладка заиграли последними,
         // и точную песню, даже когда заголовок вкладки её не показывает.
@@ -280,6 +330,8 @@ final class PlayerController {
             }
         }
         nowPlaying = applySeekHold(to: chosen ?? arbiter.pick(found, current: current))
+        let summary = found.map { "\($0.source.id)=\(String(describing: $0.isPlaying))@\(Int(arbiter.active($0.source.id).timeIntervalSince1970) % 1000)" }.joined(separator: " ")
+        Self.trace.debug("pick \(self.nowPlaying?.source.id ?? "-", privacy: .public) from \(summary, privacy: .public) current=\(current ?? "-", privacy: .public) preferred=\(self.preferredApp ?? "-", privacy: .public) web=\(includeWeb) event=\(event)")
         if let track = nowPlaying, track.isPlaying != false, track.trackKey != lastRecordedKey {
             lastRecordedKey = track.trackKey
             ListeningHistory.shared.record(track)
@@ -289,9 +341,9 @@ final class PlayerController {
         artTask = Task { await loadArt(for: nowPlaying) }
     }
 
-    /// Заиграл новый источник: все прочие, которые сейчас играют на этом Mac (Spotify, Музыка, окно Visor), ставятся на паузу.
-    /// Новым может быть и вкладка браузера, а вот её саму Visor не останавливает: у сайтов нет безопасной команды паузы.
-    /// Возвращает номера источников, которые остановлены.
+    /// Заиграл новый источник: все прочие, которые сейчас играют на этом Mac (Spotify, Музыка, окно Visor, вкладки браузеров), ставятся на паузу.
+    /// Играет ли вкладка, macOS говорит только про последнюю, поэтому остальным музыкальным вкладкам нажимается их собственная пауза.
+    /// Возвращает номера источников, которые остановлены (без вкладок: их состояние и так неизвестно).
     private func pauseSupplanted(_ found: [NowPlaying], started: Set<String>) async -> Set<String> {
         guard !started.isEmpty else { return [] }
         // Песня на телефоне сюда не входит: Mac ей не управляет через AppleScript.
@@ -306,12 +358,222 @@ final class PlayerController {
                 _ = await Shell.osascript("tell application \"\(name)\" to pause")
             }
         }
+        if Self.browsers.contains(where: { Self.isRunning($0.bundleID) }) {
+            let keep = started.compactMap { id in WebService.all.first { $0.source.id == id }?.match }
+            // Две вкладки разом заиграть не могут; если всё же так, их не трогаем.
+            // Вкладка с песней из «Сейчас играет» не трогается, даже если сервис по заголовкам определился неверно.
+            let playingTitle = lastSystem?.value.flatMap { $0.playing ? $0.title : nil }
+            if keep.count <= 1 { await WebMusic.pauseTabs(keep: keep.first, keepTitle: playingTitle) }
+        }
         return Set(older.map(\.source.id))
+    }
+
+    /// События вместо ожидания опроса: «Сейчас играет» macOS (вкладки, любые приложения), Spotify и Музыка.
+    /// Как только что-то начало играть, всё остальное встаёт на паузу сразу, без двух играющих песен.
+    private func startWatching() {
+        guard !watching else { return }
+        watching = true
+        SystemWatcher.shared.onChange = { system in
+            Task { await PlayerController.shared.systemChanged(system) }
+        }
+        SystemWatcher.shared.start()
+        startFastTabs()
+        let center = DistributedNotificationCenter.default()
+        for (name, source) in [("com.spotify.client.PlaybackStateChanged", MediaSource.spotify), ("com.apple.Music.playerInfo", MediaSource.appleMusic)] {
+            center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { note in
+                let playing = (note.userInfo?["Player State"] as? String) == "Playing"
+                Task { await PlayerController.shared.sourceEvent(source.id, playing: playing) }
+            }
+        }
+    }
+
+    /// Отладка задержек: `log stream --level debug --predicate 'subsystem == "com.beksultan.visor"'`.
+    nonisolated static let trace = Logger(subsystem: "com.beksultan.visor", category: "switch")
+
+    /// Устройство Spotify Connect с именем этого компьютера.
+    nonisolated static func isThisMac(_ device: String?, name: String? = Host.current().localizedName) -> Bool {
+        guard let device, let name else { return false }
+        func fold(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+        return !fold(device).isEmpty && fold(device) == fold(name)
+    }
+
+    nonisolated private static func readSystem(_ known: SystemNowPlaying?) async -> SystemNowPlaying? {
+        if let known { return known }
+        return await SystemNowPlaying.read()
+    }
+
+    /// Перемена из события показывается сразу, до опроса: кнопка и название не ждут.
+    private func showNow(_ system: SystemNowPlaying) {
+        if var track = nowPlaying, track.viaSystem, track.title == system.title {
+            track.isPlaying = system.playing
+            track.position = system.elapsed
+            track.fetchedAt = system.stamp
+            nowPlaying = applySeekHold(to: track)
+        } else if system.playing, let bundle = system.bundleID, let source = systemSource(bundle: bundle, title: system.title) {
+            nowPlaying = NowPlaying(source: source, title: system.title, artist: system.artist, album: system.album,
+                                    duration: system.duration, position: system.elapsed, artworkURL: nil,
+                                    isPlaying: true, fetchedAt: system.stamp, viaSystem: true)
+        }
+    }
+
+    /// То же для своей команды и событий Spotify и Музыки: состояние меняется на экране сразу.
+    private func showNow(playing: Bool, source id: String? = nil) {
+        guard var track = nowPlaying, id == nil || track.source.id == id, track.isPlaying != nil, track.isPlaying != playing else { return }
+        let now = Date()
+        track.position = track.position.map { _ in track.position(at: now) }
+        track.fetchedAt = now
+        track.isPlaying = playing
+        nowPlaying = track
+    }
+
+    private func systemChanged(_ system: SystemNowPlaying) async {
+        lastSystem = (system, Date())
+        let previous = lastEvent
+        lastEvent = system
+        Self.trace.debug("event \(system.bundleID ?? "-", privacy: .public) playing=\(system.playing) \(system.title, privacy: .public)")
+        if let id = nativeID(for: system) {
+            // Spotify и Музыка сообщают о себе сами и точнее: macOS в момент старта ещё отдаёт прежнее состояние.
+            if id == Self.embeddedID { await sourceEvent(id, playing: system.playing) } else { await refresh(includeWeb: false, event: true) }
+            return
+        }
+        // Вкладка браузера. Какая именно, выяснять некогда: каждая музыкальная вкладка сама сверяет свою песню
+        // (navigator.mediaSession) с той, что заиграла, и чужие встают на паузу. Так обе песни не звучат и полсекунды.
+        let started = system.playing && (previous.map { !$0.playing || $0.bundleID != system.bundleID || $0.title != system.title } ?? true)
+        let echo = quietTitles.until > Date() && quietTitles.titles.contains(system.title)
+        if started, !echo {
+            // Остановленная вкладка может ещё мгновение числиться играющей: это не новое начало.
+            quietTitles = (Set([previous?.title].compactMap { $0 }), Date().addingTimeInterval(1.5))
+            showNow(system)
+            // Пауза остальным и выяснение, чья это вкладка, идут одновременно.
+            async let pausing: Void = pauseAll(except: nil, keepTitle: system.title)
+            await identifyTab(system)
+            await pausing
+            Self.trace.debug("others paused")
+        } else {
+            await identifyTab(system)
+        }
+        await refresh(includeWeb: false, event: true)
+        Self.trace.debug("shown \(self.nowPlaying?.source.id ?? "-", privacy: .public) playing=\(String(describing: self.nowPlaying?.isPlaying), privacy: .public)")
+    }
+
+    /// Песня из события, а вкладка ещё неизвестна (только открыли, сменилась песня): перечитать вкладки и показать сразу.
+    private func identifyTab(_ system: SystemNowPlaying) async {
+        if let bundle = system.bundleID, systemSource(bundle: bundle, title: system.title) == nil {
+            lastWeb = await webTracks()
+        }
+        showNow(system)
+    }
+
+    /// Spotify, Музыка или окно Visor; nil у вкладок браузера.
+    private func nativeID(for system: SystemNowPlaying) -> String? {
+        guard let bundle = system.bundleID, bundle != Bundle.main.bundleIdentifier else {
+            return WebPlayer.shared.started ? Self.embeddedID : nil
+        }
+        return [MediaSource.spotify, .appleMusic].first(where: { $0.bundleID == bundle })?.id
+    }
+
+    private func sourceEvent(_ id: String, playing: Bool) async {
+        let was = eventPlaying[id] ?? false
+        eventPlaying[id] = playing
+        eventAt[id] = Date()
+        Self.trace.debug("source event \(id, privacy: .public) playing=\(playing)")
+        showNow(playing: playing, source: id)
+        if playing, !was, (quietUntil[id] ?? .distantPast) < Date() {
+            await pauseAll(except: id)
+            Self.trace.debug("others paused")
+        }
+        await refresh(includeWeb: false, event: true)
+        Self.trace.debug("shown \(self.nowPlaying?.source.id ?? "-", privacy: .public) playing=\(String(describing: self.nowPlaying?.isPlaying), privacy: .public)")
+    }
+
+    /// Пауза всему, кроме `id`: приложениям, окну Visor и музыкальным вкладкам браузеров, всем сразу.
+    private func pauseAll(except id: String?, keepTitle: String? = nil, tabsDone: Bool = false) async {
+        var paused: [String] = []
+        // Приложение, о котором известно, что оно стоит, не трогается.
+        let natives = [MediaSource.spotify, .appleMusic].filter { $0.id != id && Self.isRunning($0.bundleID) && eventPlaying[$0.id] != false }
+        if id != Self.embeddedID, WebPlayer.shared.started {
+            WebPlayer.shared.pause()
+            paused.append(Self.embeddedID)
+        }
+        let keep = WebService.all.first { $0.source.id == id }?.match
+        // Не по списку вкладок: он обновляется раз в 10 секунд, а вкладку могли открыть только что.
+        let tabs = !tabsDone && Self.browsers.contains { Self.isRunning($0.bundleID) }
+        if tabs, keepTitle == nil { paused += WebService.all.map(\.source.id).filter { $0 != id } }
+        paused += natives.map(\.id)
+        let quiet = Date().addingTimeInterval(1.5)
+        for other in paused {
+            eventPlaying[other] = false
+            eventAt[other] = Date()
+            quietUntil[other] = quiet
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for source in natives {
+                guard let name = source.scriptName else { continue }
+                group.addTask { _ = await InProcessScripts.queue(name).run("with timeout of 2 seconds\ntell application \"\(name)\" to pause\nend timeout") }
+            }
+            if tabs { group.addTask { await WebMusic.pauseTabs(keep: keep, keepTitle: keepTitle) } }
+        }
+    }
+
+    // MARK: Быстрый опрос вкладок
+
+    /// macOS узнаёт о заигравшей вкладке с опозданием в полсекунды и больше. Пока что-то играет, Visor сам спрашивает
+    /// музыкальные вкладки несколько раз в секунду и, едва одна начала играть, сразу ставит на паузу всё остальное.
+    /// Когда ничего не играет, опроса нет: новой песне не с чем звучать одновременно.
+    private func startFastTabs() {
+        Task {
+            while true {
+                let active = await fastPoll()
+                try? await Task.sleep(for: .milliseconds(active ? 60 : 400))
+            }
+        }
+    }
+
+    private func fastPoll() async -> Bool {
+        let browsers = Self.browsers.filter { browser in
+            Self.isRunning(browser.bundleID) && webTabs.contains { $0.browser == browser.bundleID && $0.source != nil }
+        }
+        let playing = nowPlaying?.isPlaying == true || eventPlaying.values.contains(true) || tabStates.values.contains { $0.values.contains(true) }
+        guard playing, !browsers.isEmpty else {
+            tabStates = [:]
+            return false
+        }
+        for browser in browsers {
+            guard let output = await InProcessScripts.queue(browser.bundleID).run(FastTabs.pollScript(browser: browser.name, safari: browser.safari)) else { continue }
+            let tabs = FastTabs.parse(output)
+            let before = tabStates[browser.bundleID]
+            tabStates[browser.bundleID] = Dictionary(tabs.map { ($0.id, $0.playing) }, uniquingKeysWith: { $0 || $1 })
+            guard let tab = FastTabs.started(tabs, before: before),
+                  (tabQuiet[browser.bundleID + tab.id] ?? .distantPast) < Date() else { continue }
+            await tabStarted(tab, in: browser, others: tabs.filter { $0.id != tab.id })
+        }
+        return true
+    }
+
+    private func tabStarted(_ tab: FastTabs.Tab, in browser: (name: String, bundleID: String, safari: Bool), others: [FastTabs.Tab]) async {
+        Self.trace.debug("tab started \(tab.url, privacy: .public) \(tab.song, privacy: .public)")
+        // Остановленная вкладка может ещё мгновение выглядеть играющей: это не её новое начало.
+        let quiet = Date().addingTimeInterval(1.5)
+        for other in others { tabQuiet[browser.bundleID + other.id] = quiet }
+        let source = WebService.all.first { tab.url.contains($0.match) }?.source
+        // Название песни у вкладки уже есть: плеер показывает её сразу, не дожидаясь macOS.
+        if let source, !tab.song.isEmpty, nowPlaying?.source.id != source.id || nowPlaying?.title != tab.song || nowPlaying?.isPlaying != true {
+            nowPlaying = NowPlaying(source: source, title: tab.song, artist: nowPlaying?.title == tab.song ? nowPlaying?.artist ?? "" : "", album: "",
+                                    duration: nil, position: nil, artworkURL: nil, isPlaying: true, fetchedAt: Date(), viaSystem: true)
+        }
+        // Всё разом: вкладки всех браузеров (кроме заигравшей), приложения и окно Visor.
+        let js = FastTabs.pauseJS(keepURL: tab.url)
+        let running = Self.browsers.filter { Self.isRunning($0.bundleID) }
+        async let tabsPaused: Void = FastTabs.pause(browsers: running, js: js)
+        await pauseAll(except: source?.id, tabsDone: true)
+        await tabsPaused
+        Self.trace.debug("others paused (fast)")
     }
 
     /// Название трека для таблетки у выреза, пока вкладка «Плеер» закрыта. Только Музыка и Spotify, раз в 5 секунд,
     /// и только пока хотя бы один из них запущен.
     func startBackgroundPolling() {
+        startWatching()
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
@@ -349,6 +611,8 @@ final class PlayerController {
     /// Системные клавиши мультимедиа Visor не нажимает: они достаются всем играющим программам сразу
     /// (браузерам, роликам, рекламе), и звук включился бы везде.
     func send(_ command: MediaCommand) async {
+        // Кнопка меняется сразу, не дожидаясь ответа плеера.
+        if command == .playPause, let playing = nowPlaying?.isPlaying { showNow(playing: !playing) }
         // Песня играет на телефоне: команды идут через Spotify, а не в приложение на Mac.
         if let remote = nowPlaying, remote.device != nil {
             await SpotifyConnect.shared.control(command, isPlaying: remote.isPlaying)
@@ -360,7 +624,8 @@ final class PlayerController {
         if nowPlaying?.viaSystem == true {
             let name = switch command { case .playPause: "toggle"; case .next: "next"; case .previous: "previous" }
             _ = await SystemNowPlaying.send(name)
-            try? await Task.sleep(for: .milliseconds(450))
+            // Итог приходит событием от macOS; этот опрос только страховка, если события нет.
+            try? await Task.sleep(for: .milliseconds(700))
             await refresh()
             return
         }
@@ -461,19 +726,29 @@ final class PlayerController {
     /// Музыка во всех вкладках всех браузеров, по одной на сервис.
     private func webTracks() async -> [NowPlaying] {
         var tracks: [NowPlaying] = []
-        var tabs: [(browser: String, source: MediaSource?, title: String)] = []
+        var tabs: [(browser: String, source: MediaSource?, title: String, song: String)] = []
+        let music = WebService.all.map { "u contains \"\($0.match)\"" }.joined(separator: " or ")
         defer { webTabs = tabs }
         for browser in Self.browsers where Self.isRunning(browser.bundleID) {
             let titleWord = browser.safari ? "name" : "title"
+            let execute = browser.safari ? "do JavaScript js in t" : "execute t javascript js"
             let script = """
             tell application "\(browser.name)"
                 -- Внутри tell браузера слово tab означает вкладку, а не табуляцию: разделитель задаётся кодом символа.
                 set sep to character id 9
                 set out to ""
+                -- Музыкальная вкладка сама говорит, какая у неё песня: заголовок её часто не показывает.
+                set js to "(navigator.mediaSession && navigator.mediaSession.metadata && navigator.mediaSession.metadata.title) || ''"
                 repeat with w in windows
                     repeat with t in tabs of w
                         set u to URL of t
-                        set out to out & u & sep & (\(titleWord) of t) & (character id 10)
+                        set song to ""
+                        if \(music) then
+                            try
+                                set song to (\(execute)) as text
+                            end try
+                        end if
+                        set out to out & u & sep & (\(titleWord) of t) & sep & song & (character id 10)
                     end repeat
                 end repeat
                 return out
@@ -487,7 +762,7 @@ final class PlayerController {
                 continue
             }
             if !result.error.isEmpty { webError = "\(browser.name): \(result.error.trimmingCharacters(in: .whitespacesAndNewlines))" }
-            tabs += Self.browserTabs(result.output).map { (browser.bundleID, $0.source, $0.title) }
+            tabs += Self.browserTabs(result.output).map { (browser.bundleID, $0.source, $0.title, $0.song) }
             for track in Self.parseWebAll(result.output) where !tracks.contains(where: { $0.source.id == track.source.id }) {
                 tracks.append(track)
             }
@@ -496,11 +771,11 @@ final class PlayerController {
     }
 
     /// Все вкладки браузера: у музыкальных указан сервис. Остальные нужны, чтобы ролик YouTube не приняли за музыку.
-    nonisolated static func browserTabs(_ output: String) -> [(source: MediaSource?, title: String)] {
+    nonisolated static func browserTabs(_ output: String) -> [(source: MediaSource?, title: String, song: String)] {
         output.split(separator: "\n").compactMap { line in
-            let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { return nil }
-            return (WebService.all.first { parts[0].contains($0.match) }?.source, parts[1])
+            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count >= 2 else { return nil }
+            return (WebService.all.first { parts[0].contains($0.match) }?.source, parts[1], parts.count > 2 ? parts[2] : "")
         }
     }
 
@@ -509,7 +784,10 @@ final class PlayerController {
     private func systemSource(bundle: String, title: String) -> MediaSource? {
         let lower = bundle.lowercased()
         if lower.contains("yandex"), lower.contains("music") { return .yandexApp }
-        return Self.tabSource(webTabs.filter { $0.browser == bundle }.map { ($0.source, $0.title) }, title: title)
+        let tabs = webTabs.filter { $0.browser == bundle }
+        // Точный ответ: вкладка, которая сама назвала эту песню.
+        if let own = tabs.first(where: { $0.source != nil && $0.song == title }) { return own.source }
+        return Self.tabSource(tabs.map { ($0.source, $0.title) }, title: title)
     }
 
     /// Вкладка с этой песней в заголовке решает сразу: музыкальная, значит её сервис, иная (ролик) значит не музыка.
@@ -517,9 +795,14 @@ final class PlayerController {
     nonisolated static func tabSource(_ tabs: [(source: MediaSource?, title: String)], title: String) -> MediaSource? {
         if let tab = tabs.first(where: { $0.source != nil && $0.title.localizedCaseInsensitiveContains(title) })
             ?? tabs.first(where: { $0.title.localizedCaseInsensitiveContains(title) }) { return tab.source }
-        let services = tabs.compactMap(\.source)
-        guard let first = services.first, services.allSatisfy({ $0.id == first.id }) else { return nil }
-        return first
+        func single(_ list: [(source: MediaSource?, title: String)]) -> MediaSource? {
+            let services = list.compactMap(\.source)
+            guard let first = services.first, services.allSatisfy({ $0.id == first.id }) else { return nil }
+            return first
+        }
+        if let only = single(tabs) { return only }
+        // Несколько сервисов: вкладка, где в заголовке другая песня, играет не эту. Остаётся та, что песню не показывает.
+        return single(tabs.filter { $0.source != nil && (isIdleTitle($0.title) || splitTitle($0.title) == nil) })
     }
 
     nonisolated static func parseWeb(_ output: String, now: Date = Date()) -> NowPlaying? {
@@ -530,8 +813,8 @@ final class PlayerController {
     nonisolated static func parseWebAll(_ output: String, now: Date = Date()) -> [NowPlaying] {
         var tracks: [NowPlaying] = []
         for line in output.split(separator: "\n") {
-            let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
-            guard parts.count == 2, let service = WebService.all.first(where: { parts[0].contains($0.match) }),
+            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count >= 2, let service = WebService.all.first(where: { parts[0].contains($0.match) }),
                   !tracks.contains(where: { $0.source.id == service.source.id }),
                   !isIdleTitle(parts[1]), let split = splitTitle(parts[1]) else { continue }
             tracks.append(NowPlaying(source: service.source, title: split.title, artist: split.artist, album: "", duration: nil,
