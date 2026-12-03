@@ -25,6 +25,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        // Проверка «Инструментов» из терминала: файл со строками запросов, на каждую печатается ответ или «—».
+        if let flag = CommandLine.arguments.firstIndex(of: "--tools-eval"), flag + 1 < CommandLine.arguments.count {
+            let lines = (try? String(contentsOfFile: CommandLine.arguments[flag + 1], encoding: .utf8))?.split(separator: "\n") ?? []
+            for line in lines {
+                let result = ToolsEngine.evaluate(String(line), rates: .builtIn, defaultCurrency: "KZT")
+                print("\(line)\t=>\t\(result?.headline ?? "—")")
+            }
+            fflush(stdout)
+            exit(0)
+        }
         // Проверка плеера из терминала: что видит «Сейчас играет» macOS и что выбрал плеер.
         if CommandLine.arguments.contains("--now-playing") {
             Task { @MainActor in
