@@ -265,7 +265,9 @@ final class PlayerController {
             let recentLocal = eventAt[MediaSource.spotify.id].map { Date().timeIntervalSince($0) < 10 } ?? false
             let stale = local != nil && (Self.isThisMac(remote.device) || recentLocal)
             if !stale {
-            if local?.isPlaying != true, remote.isPlaying == true || local == nil {
+            // Пока Spotify на этом Mac молчит, верна песня аккаунта, даже на паузе: это последняя, что звучала
+            // на телефоне. Приложение на Mac после сна помнит ту, что играла до него.
+            if local?.isPlaying != true {
                 found.removeAll { $0.source.id == MediaSource.spotify.id }
                 found.append(remote)
             }
@@ -329,7 +331,9 @@ final class PlayerController {
                 if chosen?.isPlaying == false, found.contains(where: { $0.isPlaying == true }) { chosen = nil }
             }
         }
-        nowPlaying = applySeekHold(to: chosen ?? arbiter.pick(found, current: current))
+        // После перезапуска Visor свежих отметок нет: тогда последним считается сервис последней песни из истории прослушивания.
+        let last = ListeningHistory.shared.entries.first?.sourceID
+        nowPlaying = applySeekHold(to: chosen ?? arbiter.pick(found, current: current, last: last))
         let summary = found.map { "\($0.source.id)=\(String(describing: $0.isPlaying))@\(Int(arbiter.active($0.source.id).timeIntervalSince1970) % 1000)" }.joined(separator: " ")
         Self.trace.debug("pick \(self.nowPlaying?.source.id ?? "-", privacy: .public) from \(summary, privacy: .public) current=\(current ?? "-", privacy: .public) preferred=\(self.preferredApp ?? "-", privacy: .public) web=\(includeWeb) event=\(event)")
         if let track = nowPlaying, track.isPlaying != false, track.trackKey != lastRecordedKey {
@@ -738,7 +742,8 @@ final class PlayerController {
                 set sep to character id 9
                 set out to ""
                 -- Музыкальная вкладка сама говорит, какая у неё песня: заголовок её часто не показывает.
-                set js to "(navigator.mediaSession && navigator.mediaSession.metadata && navigator.mediaSession.metadata.title) || ''"
+                -- Песня, артист и состояние через символ 31: на паузе заголовок вкладки часто показывает главную страницу, а песню знает только сама вкладка.
+                set js to "(function(){var m=navigator.mediaSession,d=m&&m.metadata;if(!d||!d.title)return '';var s=String.fromCharCode(31);return d.title+s+(d.artist||'')+s+(m.playbackState||'')})()"
                 repeat with w in windows
                     repeat with t in tabs of w
                         set u to URL of t
@@ -775,7 +780,7 @@ final class PlayerController {
         output.split(separator: "\n").compactMap { line in
             let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
             guard parts.count >= 2 else { return nil }
-            return (WebService.all.first { parts[0].contains($0.match) }?.source, parts[1], parts.count > 2 ? parts[2] : "")
+            return (WebService.all.first { parts[0].contains($0.match) }?.source, parts[1], parts.count > 2 ? songParts(parts[2]).title : "")
         }
     }
 
@@ -815,12 +820,25 @@ final class PlayerController {
         for line in output.split(separator: "\n") {
             let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
             guard parts.count >= 2, let service = WebService.all.first(where: { parts[0].contains($0.match) }),
-                  !tracks.contains(where: { $0.source.id == service.source.id }),
-                  !isIdleTitle(parts[1]), let split = splitTitle(parts[1]) else { continue }
+                  !tracks.contains(where: { $0.source.id == service.source.id }) else { continue }
+            // Песня от самой вкладки точнее заголовка и есть даже на паузе, когда заголовок показывает главную страницу.
+            let song = parts.count > 2 ? songParts(parts[2]) : (title: "", artist: "", paused: false)
+            if !song.title.isEmpty {
+                tracks.append(NowPlaying(source: service.source, title: song.title, artist: song.artist, album: "", duration: nil,
+                                         position: nil, artworkURL: nil, isPlaying: song.paused ? false : nil, fetchedAt: now))
+                continue
+            }
+            guard !isIdleTitle(parts[1]), let split = splitTitle(parts[1]) else { continue }
             tracks.append(NowPlaying(source: service.source, title: split.title, artist: split.artist, album: "", duration: nil,
                                      position: nil, artworkURL: nil, isPlaying: nil, fetchedAt: now))
         }
         return tracks
+    }
+
+    /// Ответ вкладки «песня, артист, состояние» (через символ 31). Старый ответ из одного названия тоже понимается.
+    nonisolated static func songParts(_ raw: String) -> (title: String, artist: String, paused: Bool) {
+        let parts = raw.split(separator: "\u{1F}", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return (parts.first ?? "", parts.count > 1 ? parts[1] : "", parts.count > 2 && parts[2] == "paused")
     }
 
     /// Заголовок вкладки без песни: главная страница сервиса.

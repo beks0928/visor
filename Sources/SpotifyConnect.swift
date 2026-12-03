@@ -339,6 +339,17 @@ final class SpotifyConnect {
     /// и прежде весь опрос плеера стоял всё это время, отчего плеер переключался между сервисами с большой задержкой.
     func remoteTrack() async -> NowPlaying? {
         guard signedIn else { return nil }
+        // После сна или выключения Mac прежний ответ устарел на часы: он не показывается, сразу берётся свежий.
+        // Иначе плеер сначала показал бы песню, что играла до сна, и только потом ту, что в аккаунте сейчас.
+        if Self.cacheExpired(remoteCache?.at) {
+            remoteCache = nil
+            if !remoteFetching {
+                remoteFetching = true
+                defer { remoteFetching = false }
+                return await fetchRemoteTrack()
+            }
+            return nil
+        }
         if remoteCache.map({ Date().timeIntervalSince($0.at) >= 4 }) ?? true, !remoteFetching {
             remoteFetching = true
             Task { [weak self] in
@@ -349,7 +360,13 @@ final class SpotifyConnect {
         return remoteCache?.track
     }
 
+    /// Ответ старше минуты уже не «последнее известное»: за это время Mac спал или был без сети.
+    nonisolated static func cacheExpired(_ at: Date?, now: Date = Date()) -> Bool {
+        at.map { now.timeIntervalSince($0) > 60 } ?? false
+    }
+
     @ObservationIgnored private var remoteFetching = false
+    @ObservationIgnored private var lastPlayerLine = ""
 
     private func fetchRemoteTrack() async -> NowPlaying? {
         var track: NowPlaying?
@@ -362,6 +379,9 @@ final class SpotifyConnect {
         } catch {
             syncStatus = "Нет связи со Spotify."
         }
+        // В журнал попадает только перемена: видно, слышит ли Visor телефон и что именно там играет.
+        let line = "player: \(track.map { "\($0.device ?? "?") \($0.isPlaying == true ? "играет" : "пауза") «\($0.title)»" } ?? "ничего") \(syncStatus ?? "")"
+        if line != lastPlayerLine { lastPlayerLine = line; Self.log(line) }
         remoteCache = (track, Date())
         return track
     }

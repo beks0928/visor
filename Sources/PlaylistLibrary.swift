@@ -13,6 +13,19 @@ final class PlaylistLibrary {
         let owner: String?
     }
 
+    /// Песня внутри открытого плейлиста. `index`: её место в плейлисте, с единицы.
+    struct Song: Identifiable, Equatable {
+        let id: String
+        let title: String
+        let artist: String
+        let index: Int
+    }
+
+    /// Плейлист, раскрытый до песен. nil: виден список плейлистов.
+    private(set) var opened: Item?
+    private(set) var songs: [Song] = []
+    private(set) var songsLoading = false
+
     private(set) var items: [Item] = []
     private(set) var loading = false
     private(set) var message: String?
@@ -87,6 +100,97 @@ final class PlaylistLibrary {
         playingID = item.id
     }
 
+    func close() {
+        opened = nil
+        songs = []
+        message = nil
+    }
+
+    /// Раскрывает плейлист до песен, чтобы включить любую из них.
+    func open(_ item: Item, sourceID: String) async {
+        opened = item
+        songs = []
+        message = nil
+        songsLoading = true
+        defer { songsLoading = false }
+        var found: [(id: String, title: String, artist: String)] = []
+        if let track = PlayerController.shared.nowPlaying, track.source.id == sourceID, WebMusic.service(track.source) != nil {
+            switch await WebMusic.tracks(track, playlist: item.id) {
+            case .success(let list): found = list
+            case .failure(let failure): message = failure.text
+            }
+        } else if sourceID == MediaSource.spotify.id {
+            var offset = 0
+            // До 500 песен, по 50 за запрос.
+            while offset < 500 {
+                guard let (code, data) = try? await SpotifyConnect.shared.call("GET", "/playlists/\(item.id)/items?limit=50&offset=\(offset)", body: nil),
+                      code == 200, let page = Self.parseSpotifySongs(data) else {
+                    if found.isEmpty { message = "Spotify не отдал песни плейлиста. Попробуйте ещё раз." }
+                    break
+                }
+                found += page.songs
+                if !page.hasNext { break }
+                offset += 50
+            }
+        } else if sourceID == MediaSource.appleMusic.id {
+            let script = """
+            tell application "Music"
+                set p to playlist \(MusicSearchModel.quoted(item.name))
+                set AppleScript's text item delimiters to linefeed
+                return ((name of tracks of p) as text) & linefeed & (character id 31) & linefeed & ((artist of tracks of p) as text)
+            end tell
+            """
+            found = Self.parseAppleSongs(await Shell.run("/usr/bin/osascript", ["-e", script]) ?? "")
+        }
+        // Пока шла загрузка, могли открыть другой плейлист или вернуться к списку.
+        guard opened == item else { return }
+        songs = found.enumerated().map { Song(id: $1.id, title: $1.title, artist: $1.artist, index: $0 + 1) }
+        if songs.isEmpty, message == nil { message = "В плейлисте нет песен, или сервис их не отдал." }
+    }
+
+    /// Включает выбранную песню. Плейлист остаётся очередью: после неё идут его следующие песни.
+    func play(_ song: Song, in item: Item, sourceID: String) async {
+        message = nil
+        if let track = PlayerController.shared.nowPlaying, track.source.id == sourceID, WebMusic.service(track.source) != nil {
+            if case .failure(let failure) = await WebMusic.play(track, playlist: item.id, song: song.id) { message = failure.text; return }
+        } else if sourceID == MediaSource.spotify.id {
+            await MusicSearchModel.launchInBackground(MediaSource.spotify.bundleID)
+            let script = "tell application \"Spotify\" to play track \(MusicSearchModel.quoted("spotify:track:\(song.id)")) in context \(MusicSearchModel.quoted("spotify:playlist:\(item.id)"))"
+            _ = await Shell.run("/usr/bin/osascript", ["-e", script])
+        } else {
+            await MusicSearchModel.launchInBackground(MediaSource.appleMusic.bundleID)
+            let result = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"Music\" to play track \(song.index) of playlist \(MusicSearchModel.quoted(item.name))\nreturn \"ok\""])
+            if result?.contains("ok") != true { message = "Музыка не включила «\(song.title)»."; return }
+        }
+        playingID = item.id
+    }
+
+    /// Песни из ответа `GET /playlists/{id}/items`. Подкасты и удалённые песни без номера пропускаются.
+    nonisolated static func parseSpotifySongs(_ data: Data) -> (songs: [(id: String, title: String, artist: String)], hasNext: Bool)? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = object["items"] as? [[String: Any]] else { return nil }
+        let songs = items.compactMap { entry -> (id: String, title: String, artist: String)? in
+            guard let item = (entry["item"] ?? entry["track"]) as? [String: Any], let id = item["id"] as? String,
+                  let title = item["name"] as? String, !title.isEmpty, (item["type"] as? String ?? "track") == "track" else { return nil }
+            let artist = (item["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String }.joined(separator: ", ") ?? ""
+            return (id, title, artist)
+        }
+        return (songs, object["next"] is String)
+    }
+
+    /// Ответ Музыки: названия построчно, строка с символом 31, артисты построчно. Номер песни у Музыки это её место в плейлисте.
+    nonisolated static func parseAppleSongs(_ text: String) -> [(id: String, title: String, artist: String)] {
+        let halves = text.components(separatedBy: "\n\u{1F}\n")
+        guard let first = halves.first else { return [] }
+        let names = first.components(separatedBy: "\n")
+        let artists = halves.count > 1 ? halves[1].components(separatedBy: "\n") : []
+        return names.enumerated().compactMap { index, name in
+            let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { return nil }
+            return (String(index + 1), title, index < artists.count ? artists[index].trimmingCharacters(in: .whitespacesAndNewlines) : "")
+        }
+    }
+
     /// Ответ `/me/playlists`. Число песен Spotify отдаёт в `items.total` (раньше в `tracks.total`).
     nonisolated static func parseSpotify(_ data: Data) -> [Item] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -121,9 +225,22 @@ struct PlaylistsScreen: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Плейлисты").font(.system(size: 15, weight: .semibold))
-                if let track {
-                    Text(summary(track)).font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                if let opened = library.opened {
+                    Button { library.close() } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
+                            .background(Palette.hover, in: Circle()).contentShape(Circle())
+                    }
+                    .buttonStyle(PressStyle())
+                    .hint("К плейлистам", nil)
+                    Text(opened.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    if !library.songs.isEmpty {
+                        Text("\(library.songs.count) \(Self.songs(library.songs.count))").font(.system(size: 11.5)).foregroundStyle(Palette.muted)
+                    }
+                } else {
+                    Text("Плейлисты").font(.system(size: 15, weight: .semibold))
+                    if let track {
+                        Text(summary(track)).font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                    }
                 }
                 Spacer()
                 Button("Обновить") {
@@ -133,15 +250,33 @@ struct PlaylistsScreen: View {
                     }
                 }
                 .font(.system(size: 12)).disabled(library.loading)
+                .opacity(library.opened == nil ? 1 : 0).allowsHitTesting(library.opened == nil)
                 .hint("Обновить список", "Перечитать плейлисты и то, в каких из них есть песня.")
-                Button { player.showPlaylists = false } label: {
+                Button {
+                    library.close()
+                    player.showPlaylists = false
+                } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
                         .background(Palette.hover, in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
                 .hint("Назад к плееру", nil, keys: ["Esc"])
             }
-            if library.loading && library.items.isEmpty {
+            if let opened = library.opened {
+                if library.songsLoading {
+                    ProgressView().controlSize(.small).frame(maxHeight: .infinity)
+                } else if library.songs.isEmpty {
+                    Text(library.message ?? "Песен нет.")
+                        .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                        .frame(maxWidth: 420, maxHeight: .infinity)
+                } else {
+                    VScroll {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                            ForEach(library.songs) { songRow($0, in: opened) }
+                        }
+                    }
+                }
+            } else if library.loading && library.items.isEmpty {
                 ProgressView().controlSize(.small).frame(maxHeight: .infinity)
             } else if library.items.isEmpty {
                 Text(library.message ?? "Плейлистов нет.")
@@ -154,7 +289,7 @@ struct PlaylistsScreen: View {
                     }
                 }
             }
-            if let message = library.message ?? actions.message, !library.items.isEmpty {
+            if let message = library.message ?? actions.message, !library.items.isEmpty, library.opened == nil || !library.songs.isEmpty {
                 Text(message).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(2)
             }
         }
@@ -194,9 +329,55 @@ struct PlaylistsScreen: View {
             }
             .buttonStyle(PressStyle())
             .hint("Включить «\(item.name)»", "Плейлист заиграет с начала.")
+            Button {
+                Task { await library.open(item, sourceID: sourceID) }
+            } label: {
+                Image(systemName: "list.bullet").font(.system(size: 13)).foregroundStyle(Palette.muted)
+                    .frame(width: 34, height: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .hint("Песни плейлиста", "Открыть «\(item.name)» и включить любую песню из него.")
             songToggle(item)
         }
         .background(RoundedRectangle(cornerRadius: 10).fill(Palette.card))
+    }
+
+    /// Строка песни в раскрытом плейлисте: нажатие включает именно её.
+    private func songRow(_ song: PlaylistLibrary.Song, in item: PlaylistLibrary.Item) -> some View {
+        let current = player.nowPlaying?.title == song.title && player.nowPlaying?.source.id == sourceID
+        return Button {
+            Task {
+                await library.play(song, in: item, sourceID: sourceID)
+                if library.message == nil {
+                    library.close()
+                    player.showPlaylists = false
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Group {
+                    if current {
+                        Image(systemName: "speaker.wave.2.fill").font(.system(size: 11)).foregroundStyle(Palette.good)
+                    } else {
+                        Text("\(song.index)").font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.muted)
+                    }
+                }
+                .frame(width: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(song.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                    if !song.artist.isEmpty {
+                        Text(song.artist).font(.system(size: 10.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Palette.card))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .hint("Включить «\(song.title)»", "Дальше пойдут следующие песни плейлиста.")
     }
 
     /// Добавить или убрать играющую песню. Только в своих и общих плейлистах: в чужие Spotify писать не даёт.

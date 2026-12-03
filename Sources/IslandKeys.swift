@@ -27,7 +27,7 @@ enum IslandKeys {
             if model.page != nil {
                 model.page = nil
             } else if model.tab == .media, PlayerController.shared.showPlaylists {
-                PlayerController.shared.showPlaylists = false
+                if PlaylistLibrary.shared.opened != nil { PlaylistLibrary.shared.close() } else { PlayerController.shared.showPlaylists = false }
             } else if model.tab == .media, MusicSearchModel.shared.isOpen {
                 MusicSearchModel.shared.clear()
             } else if model.tab == .media, PlayerController.shared.showCover {

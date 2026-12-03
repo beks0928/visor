@@ -107,6 +107,36 @@ enum WebMusic {
         return .failure(.site("Плейлист открылся, но не заиграл: нажмите «Играть» на странице."))
     }
 
+    /// Песни плейлиста: номер на сайте, название, артист.
+    static func tracks(_ track: NowPlaying, playlist id: String) async -> Result<[(id: String, title: String, artist: String)], Failure> {
+        await run(track, "tracks", ["playlist": id]).map(parseTracks)
+    }
+
+    nonisolated static func parseTracks(_ value: Any) -> [(id: String, title: String, artist: String)] {
+        ((value as? [String: Any])?["items"] as? [[String: Any]] ?? []).compactMap { item in
+            guard let id = (item["id"] as? String) ?? (item["id"] as? Int).map(String.init), let title = item["title"] as? String, !title.isEmpty else { return nil }
+            return (id, title, item["artist"] as? String ?? "")
+        }
+    }
+
+    /// Включает одну песню плейлиста: страница уходит на неё, остальные песни плейлиста идут следом.
+    static func play(_ track: NowPlaying, playlist id: String, song: String) async -> Result<Void, Failure> {
+        guard let service = service(track.source) else { return .failure(.noTab) }
+        let opened = await run(track, "openTrack", ["playlist": id, "song": song])
+        guard case .success(let value) = opened, let url = (value as? [String: Any])?["url"] as? String else {
+            return opened.map { _ in () }
+        }
+        if case .failure(let failure) = await navigate(track, to: url) { return .failure(failure) }
+        for _ in 0..<16 {
+            try? await Task.sleep(for: .seconds(1))
+            if case .success(let value) = await run(track, "startTrack", ["playlist": id, "song": song], service: service),
+               (value as? [String: Any])?["started"] as? Bool == true {
+                return .success(())
+            }
+        }
+        return .failure(.site("Плейлист открылся, но песня не заиграла: нажмите на неё на странице."))
+    }
+
     nonisolated static func parsePlaylists(_ value: Any) -> [Playlist] {
         ((value as? [String: Any])?["items"] as? [[String: Any]] ?? []).compactMap { item in
             guard let id = (item["id"] as? String) ?? (item["id"] as? Int).map(String.init), let name = item["name"] as? String else { return nil }
@@ -266,7 +296,7 @@ enum WebMusic {
 
     // MARK: Скрипты сервисов
 
-    /// `async (op, arg) => результат`. Операции: state, like, unlike, playlists, add, remove, open, start.
+    /// `async (op, arg) => результат`. Операции: state, like, unlike, playlists, add, remove, open, start, tracks, openTrack, startTrack.
     nonisolated static func adapter(_ service: Service) -> String {
         switch service {
         case .yandex: yandexJS
@@ -336,6 +366,35 @@ enum WebMusic {
       if (op === 'open') {
         const full = await playlist(arg.playlist);
         return { url: origin + '/playlists/' + full.playlistUuid };
+      }
+      if (op === 'tracks') {
+        const full = await playlist(arg.playlist);
+        return { items: (full.tracks || []).map(x => x.track).filter(Boolean).map(t => ({ id: String(t.id),
+          title: t.title + (t.version ? ' (' + t.version + ')' : ''), artist: (t.artists || []).map(a => a.name).join(', ') })) };
+      }
+      if (op === 'openTrack') {
+        const full = await playlist(arg.playlist);
+        return { url: origin + '/playlists/' + full.playlistUuid };
+      }
+      if (op === 'startTrack') {
+        if (!location.pathname.startsWith('/playlists/')) return { started: false };
+        const main = document.querySelector('main') || document.body;
+        const own = a => (a.getAttribute('href') || '').split('?')[0].endsWith('/track/' + arg.song);
+        const link = [...main.querySelectorAll('a[href*="/track/"]')].find(own);
+        if (!link) {
+          // Длинный список рисуется по мере прокрутки: строка появится на следующей попытке.
+          const rows = main.querySelectorAll('a[href*="/track/"]');
+          if (rows.length) rows[rows.length - 1].scrollIntoView({ block: 'center' });
+          return { started: false };
+        }
+        // Строка песни: самый большой блок вокруг ссылки, в котором нет ссылок на другие песни.
+        let row = link.parentElement;
+        while (row.parentElement && row.parentElement !== main && [...row.parentElement.querySelectorAll('a[href*="/track/"]')].every(own)) row = row.parentElement;
+        row.scrollIntoView({ block: 'center' });
+        const labels = ['Воспроизведение', 'Play', 'Слушать', 'Включить'];
+        const button = [...row.querySelectorAll('button')].find(b => labels.some(l => (b.getAttribute('aria-label') || '').includes(l))) || row.querySelector('button');
+        if (button) button.click(); else row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        return { started: true };
       }
       if (op === 'start') {
         if (!location.pathname.startsWith('/playlists/')) return { started: false };
@@ -408,6 +467,26 @@ enum WebMusic {
       }
       if (op === 'remove') throw new Error('Убрать песню из плейлиста YouTube Music можно только на его странице.');
       if (op === 'open') return { url: 'https://music.youtube.com/watch?list=' + arg.playlist.replace(/^VL/, '') };
+      if (op === 'tracks') {
+        const data = await call('browse', { browseId: arg.playlist });
+        const items = [];
+        const text = column => ((column && column.musicResponsiveListItemFlexColumnRenderer && column.musicResponsiveListItemFlexColumnRenderer.text && column.musicResponsiveListItemFlexColumnRenderer.text.runs) || []).map(r => r.text).join('');
+        const walk = node => {
+          if (!node || typeof node !== 'object') return;
+          const item = node.musicResponsiveListItemRenderer;
+          if (item) {
+            const id = item.playlistItemData && item.playlistItemData.videoId;
+            const columns = item.flexColumns || [];
+            if (id && text(columns[0])) items.push({ id, title: text(columns[0]), artist: text(columns[1]) });
+            return;
+          }
+          for (const key in node) walk(node[key]);
+        };
+        walk(data);
+        return { items };
+      }
+      if (op === 'openTrack') return { url: 'https://music.youtube.com/watch?v=' + encodeURIComponent(arg.song) + '&list=' + arg.playlist.replace(/^VL/, '') };
+      if (op === 'startTrack') return { started: location.pathname === '/watch' };
       if (op === 'start') return { started: location.pathname === '/watch' };
       throw new Error('Неизвестное действие.');
     })
@@ -465,8 +544,25 @@ enum WebMusic {
         await call('/playlists/' + arg.playlist, 'PUT', { playlist: { tracks: next } });
         return { done: true };
       }
+      if (op === 'tracks') {
+        const list = (await call('/playlists/' + arg.playlist)).tracks || [];
+        // Полностью SoundCloud отдаёт только первые песни, у остальных лишь номер: они дочитываются пачками.
+        const known = {};
+        list.filter(t => t.title).forEach(t => { known[t.id] = t; });
+        const missing = list.filter(t => !t.title).map(t => t.id);
+        for (let i = 0; i < missing.length && i < 450; i += 50) {
+          const more = await call('/tracks?ids=' + missing.slice(i, i + 50).join(','));
+          (Array.isArray(more) ? more : []).forEach(t => { known[t.id] = t; });
+        }
+        return { items: list.map(t => known[t.id]).filter(Boolean).map(t => ({ id: String(t.id), title: t.title, artist: (t.user && t.user.username) || '' })) };
+      }
+      if (op === 'openTrack') {
+        const list = await call('/playlists/' + arg.playlist);
+        const song = await call('/tracks/' + arg.song);
+        return { url: song.permalink_url + '?in=' + new URL(list.permalink_url).pathname.slice(1) };
+      }
       if (op === 'open') return { url: (await call('/playlists/' + arg.playlist)).permalink_url };
-      if (op === 'start') {
+      if (op === 'start' || op === 'startTrack') {
         const button = [...document.querySelectorAll('.sc-button-play')].find(b => !b.closest('.playControls'));
         if (!button) return { started: false };
         if (!button.classList.contains('sc-button-pause')) button.click();

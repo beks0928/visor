@@ -583,6 +583,22 @@ enum Snapshot {
             last.update([np(.spotify, "s", true)], now: t0 + 5)
             last.update([np(.spotify, "s", false), np(yt, "y", true)], now: t0 + 10)
             let lastPlayed = last.pick([np(.spotify, "s", false), np(yt, "y", false)], current: MediaSource.spotify.id)?.source.id == yt.id
+            // Вкладка на паузе с заголовком главной страницы не пропадает: песню называет сама вкладка.
+            let pausedTab = PlayerController.parseWebAll("https://music.yandex.kz/\tЯндекс Музыка — собираем музыку и подкасты для вас\tUptown Funk\u{1F}Mark Ronson\u{1F}paused\n")
+            let pausedTabKept = pausedTab.first.map { $0.source.id == "web-yandex" && $0.title == "Uptown Funk" && $0.artist == "Mark Ronson" && $0.isPlaying == false } ?? false
+            // После перезапуска отметок нет: выигрывает сервис последней песни из истории, а не Spotify.
+            let fresh = SourceArbiter()
+            let fromHistory = fresh.pick([np(.spotify, "s", false), np(ya, "z", false)], last: ya.id)?.source.id == ya.id
+            expect("на паузе остаётся последний сервис", lastPlayed && pausedTabKept && fromHistory)
+            // Песни плейлиста: Spotify (подкаст пропускается), Музыка (номер это место в плейлисте), сайты.
+            let spotifySongs = PlaylistLibrary.parseSpotifySongs(Data(#"{"items":[{"item":{"id":"a1","name":"Chicago","type":"track","artists":[{"name":"Michael Jackson"}]}},{"track":{"id":"e1","name":"Выпуск","type":"episode"}},{"item":null}],"next":"https://x"}"#.utf8))
+            let appleSongs = PlaylistLibrary.parseAppleSongs("Cold Heart\nUptown Funk\n\u{1F}\nElton John\nMark Ronson\n")
+            let webSongs = WebMusic.parseTracks(["items": [["id": 7, "title": "Chicago", "artist": "MJ"], ["id": "x", "title": ""]]])
+            expect("песни плейлиста", spotifySongs?.hasNext == true && spotifySongs?.songs.count == 1 && spotifySongs?.songs.first?.artist == "Michael Jackson"
+                   && appleSongs.count == 2 && appleSongs[1].id == "2" && appleSongs[1].artist == "Mark Ronson"
+                   && webSongs.count == 1 && webSongs[0].id == "7")
+            expect("после сна берётся свежий ответ Spotify", SpotifyConnect.cacheExpired(Date().addingTimeInterval(-3600))
+                   && !SpotifyConnect.cacheExpired(Date().addingTimeInterval(-5)) && !SpotifyConnect.cacheExpired(nil))
             let thisMac = PlayerController.isThisMac("MacBook Pro — Beks", name: "MacBook Pro – Beks") && !PlayerController.isThisMac("iPhone", name: "MacBook Pro – Beks")
                 && !PlayerController.isThisMac(nil, name: "x")
             expect("Spotify на этом Mac", thisMac)

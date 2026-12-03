@@ -73,7 +73,8 @@ struct SourceArbiter: Sendable {
 
     /// Играющие первыми, среди них заигравший последним; при равенстве тот, кого macOS держит в «Сейчас играет» (`current`).
     /// Если ничего не играет: заигравший последним, при равенстве `current`, затем вкладки с неизвестным состоянием, затем стоящие на паузе.
-    func pick(_ found: [NowPlaying], current: String? = nil) -> NowPlaying? {
+    /// `last`: сервис последней песни из истории прослушивания, на случай когда отметок ещё нет (Visor только что запущен).
+    func pick(_ found: [NowPlaying], current: String? = nil, last: String? = nil) -> NowPlaying? {
         func rank(_ track: NowPlaying) -> Int {
             switch track.isPlaying {
             case true: 2
@@ -93,6 +94,7 @@ struct SourceArbiter: Sendable {
         return found.max { a, b in
             let timeA = active(a.source.id), timeB = active(b.source.id)
             if timeA != timeB { return timeA < timeB }
+            if (a.source.id == last) != (b.source.id == last) { return b.source.id == last }
             if (a.source.id == current) != (b.source.id == current) { return b.source.id == current }
             return rank(a) < rank(b)
         }
