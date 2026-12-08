@@ -252,18 +252,44 @@ enum WebMusic {
         await FastTabs.pause(browsers: browsers, js: js)
     }
 
-    nonisolated static let pauseJS = #"""
-    (() => {
-      if (navigator.mediaSession && navigator.mediaSession.playbackState === 'paused') return '0';
-      let done = 0;
+    nonisolated static let pauseJS = fadeThen(#"""
       const sc = document.querySelector('.playControls__play.playing');
       const labels = ['пауза', 'pause', 'приостановить'];
       const button = [...document.querySelectorAll('button[aria-label]')].find(b => labels.includes(b.getAttribute('aria-label').trim().toLowerCase()));
-      if (sc) { sc.click(); done++; } else if (button) { button.click(); done++; }
-      document.querySelectorAll('video, audio').forEach(m => { if (!m.paused) { m.pause(); done++; } });
-      return String(done);
-    })()
-    """#
+      if (sc) sc.click(); else if (button) button.click();
+      document.querySelectorAll('video, audio').forEach(m => { if (!m.paused) m.pause(); });
+    """#)
+
+    /// Сколько длится затухание перед паузой, как в приложениях Spotify и Яндекс Музыки.
+    nonisolated static let fadeMilliseconds = 800
+
+    /// Музыка не обрывается, а за `fadeMilliseconds` плавно стихает, затем выполняется `stop` (пауза),
+    /// и громкость возвращается прежней, чтобы следующее включение звучало как раньше.
+    /// Ответ сразу: число играющих элементов (или '0', если страница уже стоит).
+    nonisolated static func fadeThen(_ stop: String) -> String {
+        """
+        (() => {
+          if (navigator.mediaSession && navigator.mediaSession.playbackState === 'paused') return '0';
+          const stop = () => { try { \(stop) } catch (e) {} };
+          const media = [...document.querySelectorAll('video, audio')].filter(m => !m.paused);
+          if (window.__visorFade) return String(media.length || 1);
+          const loud = media.filter(m => !m.muted && m.volume > 0);
+          if (!loud.length) { stop(); return String(media.length); }
+          window.__visorFade = true;
+          const start = loud.map(m => m.volume), t0 = Date.now(), ms = \(fadeMilliseconds);
+          const restore = () => { loud.forEach((m, i) => { try { m.volume = start[i]; } catch (e) {} }); window.__visorFade = false; };
+          const step = () => {
+            const k = Math.min(1, (Date.now() - t0) / ms);
+            loud.forEach((m, i) => { try { m.volume = start[i] * (1 - k) * (1 - k); } catch (e) {} });
+            if (k < 1) { setTimeout(step, 30); return; }
+            stop();
+            setTimeout(restore, 300);
+          };
+          step();
+          return String(media.length);
+        })()
+        """
+    }
 
     nonisolated private static func osascript(_ script: String, argument: String) async -> Shell.ScriptResult? {
         await osascript(script, arguments: [argument])

@@ -359,7 +359,7 @@ final class PlayerController {
             if track.source.embedded {
                 WebPlayer.shared.pause()
             } else if let name = track.source.scriptName {
-                _ = await Shell.osascript("tell application \"\(name)\" to pause")
+                _ = await InProcessScripts.queue(name).run(Self.fadePauseScript(name))
             }
         }
         if Self.browsers.contains(where: { Self.isRunning($0.bundleID) }) {
@@ -490,6 +490,26 @@ final class PlayerController {
         Self.trace.debug("shown \(self.nowPlaying?.source.id ?? "-", privacy: .public) playing=\(String(describing: self.nowPlaying?.isPlaying), privacy: .public)")
     }
 
+    /// Пауза Spotify или Музыки с затуханием: громкость за 0,8 секунды плавно уходит в ноль, потом пауза,
+    /// и громкость возвращается прежней. Стоящее приложение не трогается.
+    nonisolated static func fadePauseScript(_ name: String) -> String {
+        """
+        with timeout of 4 seconds
+            tell application "\(name)"
+                if player state is not playing then return
+                set v to sound volume
+                repeat with i from 1 to 8
+                    set sound volume to (v * (8 - i) * (8 - i) div 64)
+                    delay 0.1
+                end repeat
+                pause
+                delay 0.2
+                set sound volume to v
+            end tell
+        end timeout
+        """
+    }
+
     /// Пауза всему, кроме `id`: приложениям, окну Visor и музыкальным вкладкам браузеров, всем сразу.
     private func pauseAll(except id: String?, keepTitle: String? = nil, tabsDone: Bool = false) async {
         var paused: [String] = []
@@ -504,7 +524,8 @@ final class PlayerController {
         let tabs = !tabsDone && Self.browsers.contains { Self.isRunning($0.bundleID) }
         if tabs, keepTitle == nil { paused += WebService.all.map(\.source.id).filter { $0 != id } }
         paused += natives.map(\.id)
-        let quiet = Date().addingTimeInterval(1.5)
+        // Затухание длится почти секунду: всё это время источник ещё «играет», но заигравшим заново не считается.
+        let quiet = Date().addingTimeInterval(2.5)
         for other in paused {
             eventPlaying[other] = false
             eventAt[other] = Date()
@@ -513,7 +534,7 @@ final class PlayerController {
         await withTaskGroup(of: Void.self) { group in
             for source in natives {
                 guard let name = source.scriptName else { continue }
-                group.addTask { _ = await InProcessScripts.queue(name).run("with timeout of 2 seconds\ntell application \"\(name)\" to pause\nend timeout") }
+                group.addTask { _ = await InProcessScripts.queue(name).run(Self.fadePauseScript(name)) }
             }
             if tabs { group.addTask { await WebMusic.pauseTabs(keep: keep, keepTitle: keepTitle) } }
         }
@@ -557,7 +578,7 @@ final class PlayerController {
     private func tabStarted(_ tab: FastTabs.Tab, in browser: (name: String, bundleID: String, safari: Bool), others: [FastTabs.Tab]) async {
         Self.trace.debug("tab started \(tab.url, privacy: .public) \(tab.song, privacy: .public)")
         // Остановленная вкладка может ещё мгновение выглядеть играющей: это не её новое начало.
-        let quiet = Date().addingTimeInterval(1.5)
+        let quiet = Date().addingTimeInterval(2.5)
         for other in others { tabQuiet[browser.bundleID + other.id] = quiet }
         let source = WebService.all.first { tab.url.contains($0.match) }?.source
         // Название песни у вкладки уже есть: плеер показывает её сразу, не дожидаясь macOS.

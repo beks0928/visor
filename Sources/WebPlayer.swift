@@ -200,7 +200,7 @@ final class WebPlayer: NSObject {
 
     /// Только пауза, без переключения: если сайт уже остановил трек, ничего не запустится.
     func pause() {
-        webView.evaluateJavaScript("[...document.querySelectorAll('audio,video')].forEach(e => e.pause())", completionHandler: nil)
+        webView.evaluateJavaScript(WebMusic.fadeThen("document.querySelectorAll('audio,video').forEach(e => e.pause());"), completionHandler: nil)
     }
 
     func seek(to seconds: Double) {

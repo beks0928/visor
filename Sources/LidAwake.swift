@@ -151,6 +151,9 @@ final class LidAwake {
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var started = false
+    /// Растёт при каждом включении и выключении. Чтение `pmset -g`, начатое до перемены, после неё устарело и не применяется:
+    /// иначе позднее «сон не отключён» стирало владение, таймер и страховку, а сон оставался отключённым на сутки.
+    @ObservationIgnored private var changes = 0
 
     init(defaults: UserDefaults = .standard, directory: URL = VisorPaths.supportDir) {
         self.defaults = defaults
@@ -233,7 +236,9 @@ final class LidAwake {
     }
 
     func refresh() async {
+        let generation = changes
         let reading = await Self.run(LidPmset.pmset, ["-g"])
+        guard generation == changes, !busy else { return }
         if let disabled = LidPmset.readSleepDisabled(reading.output) { active = disabled }
         if !active, owned { clearOwnership() }
         await checkRule()
@@ -259,7 +264,8 @@ final class LidAwake {
     func enable(seconds: Int) async {
         guard !busy else { return }
         busy = true
-        defer { busy = false }
+        changes += 1
+        defer { busy = false; changes += 1 }
         message = nil
         await checkRule()
         guard ruleReady == true else {
@@ -319,7 +325,8 @@ final class LidAwake {
     func stop(reason: String? = nil) async {
         if busy, reason == nil { return }
         busy = true
-        defer { busy = false }
+        changes += 1
+        defer { busy = false; changes += 1 }
         let result = await Self.run(LidPmset.sudo, LidPmset.arguments(disabled: false))
         let reading = await Self.run(LidPmset.pmset, ["-g"])
         if let disabled = LidPmset.readSleepDisabled(reading.output) { active = disabled }
@@ -436,7 +443,7 @@ struct PowerSettings: View {
         if lid.active {
             if let remaining = lid.remaining { return "включён, осталось \(LidPmset.remaining(remaining))" }
             if lid.owned, lid.durationSeconds > 0 { return "включён, отсчёт начнётся, когда закроете крышку" }
-            return lid.owned ? "включён, без срока" : "включён (не из Visor, например Insomnia)"
+            return lid.owned ? "включён, без срока" : "включён"
         }
         return "выключен: при закрытии крышки Mac засыпает"
     }
