@@ -258,6 +258,9 @@ final class AgentCenter {
     }
 
     func setUsage(_ agent: AgentKind, _ value: PlanUsage) {
+        var value = value
+        // Строка состояния Claude Code про модели не знает: лимит Fable из прежнего ответа Anthropic остаётся.
+        if value.models == nil { value.models = usage[agent]?.models }
         usage[agent] = value
         if agent == .claude, let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: Self.usageKey)

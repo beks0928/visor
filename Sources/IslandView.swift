@@ -550,6 +550,7 @@ struct LimitsCapsule: View {
         if let usage = AgentCenter.shared.usage[agent] {
             let parts = [usage.fiveHour.map { "5ч \(Int($0.effectivePct().rounded()))%" },
                          usage.sevenDay.map { "н \(Int($0.effectivePct().rounded()))%" }].compactMap { $0 }
+                + (usage.models ?? []).map { "\($0.name) \(Int($0.window.effectivePct().rounded()))%" }
             HStack(spacing: 5) {
                 Circle().fill(agent.color).frame(width: 5, height: 5)
                 Text(parts.joined(separator: " · "))

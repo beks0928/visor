@@ -44,7 +44,28 @@ enum ClaudeUsage {
         let five = window(root["five_hour"], now: now)
         let seven = window(root["seven_day"], now: now)
         guard five != nil || seven != nil else { return nil }
-        return PlanUsage(fiveHour: five, sevenDay: seven, updated: now)
+        var usage = PlanUsage(fiveHour: five, sevenDay: seven, updated: now)
+        usage.models = models(root, now: now)
+        return usage
+    }
+
+    /// Недельные лимиты отдельных моделей: `limits` с `kind: weekly_scoped` (там Fable и другие),
+    /// а у старых ответов поля `seven_day_opus` и `seven_day_sonnet`. Пустой список: отдельных лимитов нет.
+    nonisolated static func models(_ root: [String: Any], now: Date) -> [ModelLimit] {
+        var result: [ModelLimit] = []
+        for item in root["limits"] as? [[String: Any]] ?? [] where item["kind"] as? String == "weekly_scoped" {
+            let scope = item["scope"] as? [String: Any]
+            let model = scope?["model"] as? [String: Any]
+            guard let name = (model?["display_name"] as? String) ?? (model?["id"] as? String), !name.isEmpty,
+                  let pct = (item["percent_precise"] as? Double) ?? (item["percent"] as? Double) ?? (item["percent"] as? Int).map(Double.init),
+                  pct >= 0, pct <= 200 else { continue }
+            let resets = (item["resets_at"] as? String).flatMap(date) ?? now.addingTimeInterval(7 * 86400)
+            result.append(ModelLimit(name: name, window: PlanWindow(usedPct: min(100, pct), resetsAt: resets)))
+        }
+        for (key, name) in [("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")] where !result.contains(where: { $0.name == name }) {
+            if let window = window(root[key], now: now) { result.append(ModelLimit(name: name, window: window)) }
+        }
+        return result
     }
 
     private nonisolated static func window(_ raw: Any?, now: Date) -> PlanWindow? {

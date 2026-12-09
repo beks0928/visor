@@ -311,11 +311,21 @@ final class SpotifyConnect {
         let cover = (album?["images"] as? [[String: Any]])?.first?["url"] as? String
         let length = (item["duration_ms"] as? Double).map { $0 / 1000 }
         let progress = (object["progress_ms"] as? Double).map { $0 / 1000 }
-        return NowPlaying(source: .spotify, title: title, artist: artists, album: album?["name"] as? String ?? "",
+        let device = object["device"] as? [String: Any]
+        var track = NowPlaying(source: .spotify, title: title, artist: artists, album: album?["name"] as? String ?? "",
                           duration: length.flatMap { $0 > 0 ? $0 : nil }, position: progress,
                           artworkURL: cover.flatMap(URL.init(string:)), isPlaying: object["is_playing"] as? Bool ?? false,
-                          fetchedAt: now, device: (object["device"] as? [String: Any])?["name"] as? String,
+                          fetchedAt: now, device: device?["name"] as? String,
                           trackID: item["id"] as? String)
+        if device?["supports_volume"] as? Bool == true { track.deviceVolume = device?["volume_percent"] as? Int }
+        return track
+    }
+
+    /// Громкость устройства, на котором играет песня аккаунта (телефон). Только если Spotify это разрешает.
+    func setVolume(_ percent: Int) async {
+        let value = min(100, max(0, percent))
+        if var cached = remoteCache?.track { cached.deviceVolume = value; remoteCache?.track = cached }
+        _ = try? await call("PUT", "/me/player/volume?volume_percent=\(value)")
     }
 
     @ObservationIgnored private var remoteCache: (track: NowPlaying?, at: Date)?
@@ -380,7 +390,7 @@ final class SpotifyConnect {
             syncStatus = "Нет связи со Spotify."
         }
         // В журнал попадает только перемена: видно, слышит ли Visor телефон и что именно там играет.
-        let line = "player: \(track.map { "\($0.device ?? "?") \($0.isPlaying == true ? "играет" : "пауза") «\($0.title)»" } ?? "ничего") \(syncStatus ?? "")"
+        let line = "player: \(track.map { "\($0.device ?? "?") \($0.isPlaying == true ? "играет" : "пауза") «\($0.title)» громкость \($0.deviceVolume.map { "\($0)" } ?? "недоступна")" } ?? "ничего") \(syncStatus ?? "")"
         if line != lastPlayerLine { lastPlayerLine = line; Self.log(line) }
         remoteCache = (track, Date())
         return track

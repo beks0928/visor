@@ -69,6 +69,8 @@ struct NowPlaying: Equatable, Sendable {
     var viaSystem = false
     /// Устройство, на котором песня играет сейчас, если это не этот Mac (телефон в Spotify).
     var device: String? = nil
+    /// Громкость этого устройства в Spotify, 0–100. nil: Spotify не даёт менять её отсюда (часто так у iPhone).
+    var deviceVolume: Int? = nil
     /// Номер песни в Spotify (для лайка, плейлистов и ссылки).
     var trackID: String? = nil
 
@@ -505,6 +507,8 @@ final class PlayerController {
                 pause
                 delay 0.2
                 set sound volume to v
+                -- Spotify округляет громкость вниз (96 читается как 95): без поправки она таяла бы с каждой паузой.
+                if sound volume < v then set sound volume to v + 1
             end tell
         end timeout
         """
@@ -645,6 +649,16 @@ final class PlayerController {
             await refresh(includeWeb: false)
             return
         }
+        let pausing = command == .playPause && nowPlaying?.isPlaying == true
+        // Пауза на музыкальной вкладке плавная: громкость страницы стихает, потом нажимается пауза самого сайта.
+        if pausing, nowPlaying?.viaSystem == true, let id = nowPlaying?.source.id,
+           let match = WebService.all.first(where: { $0.source.id == id })?.match {
+            let js = "(() => { if (!location.href.includes(\(WebMusic.jsString(match)))) return 'keep'; return \(WebMusic.pauseJS); })()"
+            await FastTabs.pause(browsers: Self.browsers.filter { Self.isRunning($0.bundleID) }, js: js)
+            try? await Task.sleep(for: .milliseconds(WebMusic.fadeMilliseconds + 300))
+            await refresh()
+            return
+        }
         // Вкладка браузера или приложение без скриптов: команда идёт через macOS, как кнопки Пункта управления.
         if nowPlaying?.viaSystem == true {
             let name = switch command { case .playPause: "toggle"; case .next: "next"; case .previous: "previous" }
@@ -655,14 +669,19 @@ final class PlayerController {
             return
         }
         if nowPlaying?.source.embedded == true {
-            WebPlayer.shared.send(command)
+            if pausing { WebPlayer.shared.pause() } else { WebPlayer.shared.send(command) }
             try? await Task.sleep(for: .milliseconds(300))
             await WebPlayer.shared.poll()
             await refresh(includeWeb: false)
             return
         }
         guard let source = nowPlaying?.source, let name = source.scriptName, Self.isRunning(source.bundleID) else { return }
-        _ = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"\(name)\" to \(command.rawValue)"])
+        if pausing {
+            // Как в самих приложениях: музыка стихает за 0,8 секунды, а не обрывается.
+            _ = await InProcessScripts.queue(name).run(Self.fadePauseScript(name))
+        } else {
+            _ = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"\(name)\" to \(command.rawValue)"])
+        }
         try? await Task.sleep(for: .milliseconds(300))
         await refresh()
     }

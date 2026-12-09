@@ -217,7 +217,8 @@ struct PlayerPanel: View {
                 CoverArt(image: player.cover, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    Text(track.artist).font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                    Text(track.device.map { "\(track.artist) · на «\($0)»" } ?? track.artist)
+                        .font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
                 }
                 Spacer()
                 Button { IslandController.shared.setLyricsExpanded(!(model?.lyricsExpanded ?? false)) } label: {
@@ -320,7 +321,7 @@ struct PlayerPanel: View {
     }
 
     /// Песня играет на другом устройстве аккаунта (телефон): её можно перенести на этот Mac с того же места.
-    private func deviceRow(_ device: String) -> some View {
+    @ViewBuilder private func deviceRow(_ device: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "iphone").font(.system(size: 11)).foregroundStyle(MediaSource.spotify.color)
             Text("Играет на «\(device)»").font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
@@ -338,6 +339,12 @@ struct PlayerPanel: View {
             .disabled(SpotifyConnect.shared.busy)
         }
         .padding(.top, 8)
+        if let volume = player.nowPlaying?.deviceVolume {
+            DeviceVolume(percent: volume).padding(.top, 6)
+        } else {
+            // Клавиши громкости меняют звук Mac, а не телефона; Spotify не даёт менять громкость iPhone издалека.
+            Text("Громкость меняется на самом «\(device)»").font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1).padding(.top, 4)
+        }
     }
 
     /// Песня на Mac, а Spotify не отдаёт плеер аккаунта: пишем, почему телефон не виден, и даём войти заново.
@@ -788,5 +795,28 @@ struct LyricsView: View {
             }
             .padding(.vertical, 4)
         }
+    }
+}
+
+/// Громкость устройства Spotify (телефона, колонки): меняется через Spotify, когда отпускаете ползунок.
+struct DeviceVolume: View {
+    let percent: Int
+    @State private var value: Double?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.fill").font(.system(size: 10)).foregroundStyle(Palette.muted)
+            Slider(value: Binding(get: { value ?? Double(percent) }, set: { value = $0 }), in: 0...100) { editing in
+                guard !editing, let chosen = value else { return }
+                Task {
+                    await SpotifyConnect.shared.setVolume(Int(chosen.rounded()))
+                    value = nil
+                }
+            }
+            .controlSize(.mini)
+            .frame(width: 150)
+            Image(systemName: "speaker.wave.3.fill").font(.system(size: 10)).foregroundStyle(Palette.muted)
+        }
+        .hint("Громкость на телефоне")
     }
 }

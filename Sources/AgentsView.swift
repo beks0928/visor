@@ -118,11 +118,26 @@ struct SessionRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
+            // Справа: сколько агент работает над текущим заданием, секунды идут сами.
+            if session.state == .working, let since = session.workingSince {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(Self.runTime(since: since, at: context.date))
+                        .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(Palette.text)
+                }
+            }
             Text(session.agent.name).font(.system(size: 11)).foregroundStyle(Palette.muted)
         }
         .padding(.horizontal, 12)
         .frame(height: 44)
         .listRow()
+    }
+
+    /// «4:07», «1:02:15».
+    static func runTime(since: Date, at date: Date) -> String {
+        let seconds = max(0, Int(date.timeIntervalSince(since)))
+        return seconds >= 3600 ? String(format: "%d:%02d:%02d", seconds / 3600, seconds % 3600 / 60, seconds % 60)
+            : String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     private var detail: String {
@@ -211,6 +226,9 @@ struct LimitsCard: View {
                         }
                         if let window = center.usage[agent]?.fiveHour { LimitRow(title: "5 часов", window: window) }
                         if let window = center.usage[agent]?.sevenDay { LimitRow(title: "Неделя", window: window) }
+                        ForEach(center.usage[agent]?.models ?? [], id: \.name) { model in
+                            LimitRow(title: model.name, window: model.window)
+                        }
                     }
                 }
                 if let error = center.claudeUsageError {

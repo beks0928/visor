@@ -21,7 +21,7 @@ enum SoundEvent: String, CaseIterable, Identifiable {
         case .finish: "Колокольчик"
         case .approval: "Два тона"
         case .error: "Низкий"
-        case .timer: "Три удара"
+        case .timer: "Арфа"
         }
     }
 }
@@ -133,10 +133,8 @@ final class SoundEngine {
         case .approval: // два одинаковых тона
             return wav(notes: [Note(frequency: 783.99, duration: 0.3, start: 0),
                                Note(frequency: 783.99, duration: 0.4, start: 0.18)], triangle: false)
-        case .timer: // три удара, последний выше
-            return wav(notes: [Note(frequency: 880.0, duration: 0.3, start: 0),
-                               Note(frequency: 880.0, duration: 0.3, start: 0.22),
-                               Note(frequency: 1174.66, duration: 0.7, start: 0.44)], triangle: false)
+        case .timer: // арфа: ре-фа♯-ля-ре щипками, последняя нота звенит дольше
+            return harp()
         case .error: // нисходящий низкий
             return wav(notes: [Note(frequency: 246.94, duration: 0.4, start: 0),
                                Note(frequency: 185.0, duration: 0.7, start: 0.22)], triangle: true)
@@ -165,9 +163,55 @@ final class SoundEngine {
             }
         }
         let peak = max(samples.map { abs($0) }.max() ?? 1, 0.0001)
+        return encode(samples.map { $0 / peak * 0.8 }, rate: rate)
+    }
+
+    /// Звук таймера «Арфа»: четыре щипка струны (алгоритм Карплуса–Стронга). Громкость выровнена не по пику,
+    /// а по самым громким 300 мс (−10 дБ): короткие писки прежнего звука при том же пике казались тихими.
+    nonisolated static func harp() -> Data {
+        let rate = 44100.0
+        let notes: [(frequency: Double, start: Double, duration: Double)] =
+            [(587.33, 0, 1.6), (739.99, 0.11, 1.6), (880.0, 0.22, 1.6), (1174.66, 0.33, 2.0)]
+        var samples = [Double](repeating: 0, count: Int(2.3 * rate))
+        for (index, note) in notes.enumerated() {
+            let period = Int(rate / note.frequency)
+            // Начальный шум струны: свой для каждой ноты, но одинаковый от запуска к запуску.
+            var seed = UInt64(index + 1) &* 0x9E3779B97F4A7C15
+            var buffer = (0..<period).map { _ -> Double in
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return Double(seed >> 11) / Double(1 << 53) * 2 - 1
+            }
+            let begin = Int(note.start * rate)
+            for i in 0..<Int(note.duration * rate) where begin + i < samples.count {
+                let j = i % period
+                let attack = min(1, Double(i) / rate / 0.002)
+                samples[begin + i] += buffer[j] * attack
+                buffer[j] = 0.996 * 0.5 * (buffer[j] + buffer[(j + 1) % period])
+            }
+        }
+        let mean = samples.reduce(0, +) / Double(samples.count)
+        samples = samples.map { $0 - mean }
+        let tail = Int(0.08 * rate)
+        for i in 0..<tail { samples[samples.count - tail + i] *= 1 - Double(i) / Double(tail) }
+        // Громкость по самому громкому окну 300 мс и мягкое скругление пиков (tanh) не выше −1 дБ.
+        let window = Int(0.3 * rate), target = pow(10, -10.0 / 20), ceiling = pow(10, -1.0 / 20)
+        func loudest(_ x: [Double]) -> Double {
+            stride(from: 0, to: x.count - window, by: window / 4).map { start in
+                (x[start..<start + window].reduce(0) { $0 + $1 * $1 } / Double(window)).squareRoot()
+            }.max() ?? 1
+        }
+        for _ in 0..<4 {
+            let gain = target / max(loudest(samples), 0.0001)
+            samples = samples.map { ceiling * tanh($0 * gain / ceiling) }
+        }
+        return encode(samples, rate: rate)
+    }
+
+    /// 16-битный моно WAV из отсчётов в диапазоне −1…1.
+    private nonisolated static func encode(_ samples: [Double], rate: Double) -> Data {
         var pcm = Data()
         for sample in samples {
-            let value = Int16(max(-1, min(1, sample / peak * 0.8)) * Double(Int16.max))
+            let value = Int16(max(-1, min(1, sample)) * Double(Int16.max))
             withUnsafeBytes(of: value.littleEndian) { pcm.append(contentsOf: $0) }
         }
 

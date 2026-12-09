@@ -115,6 +115,17 @@ enum Snapshot {
             let player = try? AVAudioPlayer(data: SoundEngine.synthesize(event))
             print("sound \(event.rawValue): \(player.map { String(format: "%.2f с", $0.duration) } ?? "ошибка")")
         }
+        // Звук таймера: громкость самых громких 300 мс около −10 дБ, пик не выше −1 дБ.
+        let harp = SoundEngine.harp().dropFirst(44)
+        let values = stride(from: harp.startIndex, to: harp.endIndex - 1, by: 2).map { i in
+            Double(Int16(bitPattern: UInt16(harp[i]) | UInt16(harp[i + 1]) << 8)) / Double(Int16.max)
+        }
+        let window = 13230
+        let loudest = stride(from: 0, to: values.count - window, by: window / 4).map { start in
+            (values[start..<start + window].reduce(0) { $0 + $1 * $1 } / Double(window)).squareRoot()
+        }.max() ?? 0
+        let rms = 20 * log10(max(loudest, 1e-9)), peak = 20 * log10(max(values.map(abs).max() ?? 0, 1e-9))
+        print(String(format: "sound timer loudness: %@ (%.1f дБ, пик %.1f дБ)", (abs(rms + 10) < 1.5 && peak <= -0.9) ? "OK" : "FAIL", rms, peak))
     }
 
     /// Полка во временной папке: копии, выбор, удаление, сохранение и слежение за скриншотами.
@@ -987,6 +998,10 @@ enum Snapshot {
                && phoneTrack?.position == 42 && phoneTrack?.duration == 211 && phoneTrack?.isPlaying == true
                && phoneTrack?.trackID == "6rqhFgbbKwnb9MLmUQDhG6"
                && SpotifyConnect.parsePlayback(Data(#"{"currently_playing_type":"ad","item":{"name":"x"}}"#.utf8)) == nil)
+        // Громкость устройства: только когда Spotify её разрешает.
+        let loud = SpotifyConnect.parsePlayback(Data(#"{"device":{"name":"Колонка","supports_volume":true,"volume_percent":35},"item":{"name":"a"}}"#.utf8))
+        let locked = SpotifyConnect.parsePlayback(Data(#"{"device":{"name":"iPhone","supports_volume":false,"volume_percent":100},"item":{"name":"a"}}"#.utf8))
+        expect("телефон: громкость устройства", loud?.deviceVolume == 35 && locked?.deviceVolume == nil && phoneTrack?.deviceVolume == nil)
         expect("телефон: почему плеер аккаунта не виден",
                SpotifyConnect.syncStatus(code: 200, data: Data()) == nil && SpotifyConnect.syncStatus(code: 204, data: Data()) == nil
                && SpotifyConnect.syncStatus(code: 401, data: Data())?.contains("устарел") == true
@@ -1707,6 +1722,11 @@ enum Snapshot {
         // Ответ /api/oauth/usage: проценты, ISO-время с микросекундами, пустое окно без сброса.
         let oauth = ClaudeUsage.parse(Data(#"{"five_hour":{"utilization":37.0,"resets_at":"2099-01-01T10:00:00.123456+00:00"},"seven_day":{"utilization":5,"resets_at":null},"seven_day_opus":null}"#.utf8))
         let oauthOK = oauth?.fiveHour?.usedPct == 37 && oauth?.fiveHour.map { $0.resetsAt > Date() } == true && oauth?.sevenDay?.usedPct == 5
+        // Лимиты моделей: Fable из `limits`, ChatGPT-модель из `rateLimitsByLimitId` Codex (общий «codex» не в счёт).
+        let scoped = ClaudeUsage.parse(Data(#"{"five_hour":{"utilization":7,"resets_at":"2099-01-01T10:00:00+00:00"},"limits":[{"kind":"weekly_all","percent":19},{"kind":"weekly_scoped","percent":30,"percent_precise":29.8,"resets_at":"2099-01-01T10:00:00.216930+00:00","scope":{"model":{"id":null,"display_name":"Fable"}}}],"seven_day_opus":{"utilization":12,"resets_at":null}}"#.utf8))
+        let codexModels = PlanParser.codex(result: json(#"{"rateLimits":{"primary":{"usedPercent":5,"resetsAt":\#(future),"windowDurationMins":300}},"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":5,"resetsAt":\#(future)}},"astra":{"limitId":"astra","limitName":"Astra","primary":{"usedPercent":10,"resetsAt":\#(future)},"secondary":{"usedPercent":44,"resetsAt":\#(future)}}}}"#))
+        let modelsOK = scoped?.models?.map(\.name) == ["Fable", "Opus"] && scoped?.models?.first?.window.usedPct == 29.8
+            && codexModels?.models?.count == 1 && codexModels?.models?.first?.name == "Astra" && codexModels?.models?.first?.window.usedPct == 44
         let creds = ClaudeUsage.parseCredentials(Data(#"{"claudeAiOauth":{"accessToken":"t","expiresAt":4102444800000}}"#.utf8))
         let credsOK = creds?.token == "t" && ClaudeUsage.parseCredentials(Data(#"{"mcpOAuth":{}}"#.utf8)) == nil
         // Севшие наушники: сообщение на 20 % и ещё раз на 10 %, кейс не в счёт, отключённые забываются.
@@ -1749,7 +1769,7 @@ enum Snapshot {
         // Нет доступа к Музыке: osascript пишет -1743 в поток ошибок.
         let deniedOK = Shell.isAutomationDenied("execution error: Not authorized to send Apple events to Music. (-1743)")
             && !Shell.isAutomationDenied("execution error: Music got an error: Can’t get name of current track. (-1728)")
-        return claudeOK && milliseconds && codexOK && expired && oauthOK && credsOK && devicesOK && listsOK && ageOK && sliderOK && loginOK && deniedOK
+        return claudeOK && milliseconds && codexOK && expired && oauthOK && modelsOK && credsOK && devicesOK && listsOK && ageOK && sliderOK && loginOK && deniedOK
     }
 
     /// Настоящий скрипт-ретранслятор против настоящего сервера на сокете, без агентов.

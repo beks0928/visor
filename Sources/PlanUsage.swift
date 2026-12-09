@@ -11,11 +11,19 @@ struct PlanWindow: Codable, Equatable, Sendable {
     }
 }
 
-/// Лимиты плана агента: окно 5 часов и недельное.
+/// Отдельный лимит одной модели: недельный лимит Fable у Claude, модели ChatGPT у Codex.
+struct ModelLimit: Codable, Equatable, Sendable {
+    var name: String
+    var window: PlanWindow
+}
+
+/// Лимиты плана агента: окно 5 часов, недельное и отдельные лимиты моделей.
 struct PlanUsage: Codable, Equatable, Sendable {
     var fiveHour: PlanWindow?
     var sevenDay: PlanWindow?
     var updated: Date
+    /// nil: источник про модели ничего не сообщает (строка состояния Claude Code).
+    var models: [ModelLimit]? = nil
 
     /// Большая из двух долей. nil, если окон нет.
     func dominantPct(at now: Date = Date()) -> Double? {
@@ -61,7 +69,25 @@ enum PlanParser {
                 usage.sevenDay = value
             }
         }
-        return usage.fiveHour != nil || usage.sevenDay != nil ? usage : nil
+        // Отдельные лимиты моделей: `rateLimitsByLimitId`, у каждого своё имя и свои окна. Общий лимит Codex там же, его пропускаем.
+        if let byID = result["rateLimitsByLimitId"] as? [String: Any] {
+            var models: [ModelLimit] = []
+            for (id, raw) in byID.sorted(by: { $0.key < $1.key }) {
+                guard let snapshot = raw as? [String: Any], id != "codex" else { continue }
+                let windows = ["primary", "secondary"].compactMap { key -> PlanWindow? in
+                    guard let window = snapshot[key] as? [String: Any],
+                          let pct = (window["usedPercent"] as? Double) ?? (window["usedPercent"] as? Int).map(Double.init),
+                          let resets = (window["resetsAt"] as? Double) ?? (window["resetsAt"] as? Int).map(Double.init) else { return nil }
+                    return PlanWindow(usedPct: min(100, max(0, pct)), resetsAt: Date(timeIntervalSince1970: resets))
+                }
+                // Из двух окон показывается более израсходованное: именно оно остановит модель первым.
+                guard let worst = windows.max(by: { $0.usedPct < $1.usedPct }) else { continue }
+                let name = (snapshot["limitName"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
+                models.append(ModelLimit(name: name, window: worst))
+            }
+            if !models.isEmpty { usage.models = models }
+        }
+        return usage.fiveHour != nil || usage.sevenDay != nil || usage.models != nil ? usage : nil
     }
 }
 

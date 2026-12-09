@@ -1,0 +1,99 @@
+<title>Отметка агента в Visor</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Макет строк сессий Visor: тёмная карточка, справа время работы; 10 способов показать агента */
+:root {
+  --bg: #101012; --card: #232326; --text: #f2f2f4; --muted: #8c8c93;
+  --working: #7aa7ff; --done: #6fcf97;
+  --claude: #d97757; --codex: #9fa8b8; --ag: #6f8cff;
+  --f: "Inter", -apple-system, system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--text); font-family: var(--f); margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 48px; }
+main { max-width: 1180px; margin: 0 auto; display: grid; gap: 28px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; text-wrap: balance; }
+.lead { color: var(--muted); margin: 6px 0 0; max-width: 70ch; line-height: 1.5; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 22px; }
+.variant { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.variant h2 { font-size: 14px; font-weight: 600; margin: 0; display: flex; gap: 8px; align-items: baseline; }
+.variant h2 b { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.variant p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.rows { display: grid; gap: 8px; }
+.row { background: var(--card); border-radius: 16px; height: 54px; padding: 0 16px; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.w { background: var(--working); } .d { background: var(--done); }
+.txt { min-width: 0; flex: 1; display: grid; gap: 1px; }
+.name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.time { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text); flex: none; }
+.time.off { color: var(--muted); font-weight: 400; }
+.claude { --a: var(--claude); } .codex { --a: var(--codex); } .ag { --a: var(--ag); }
+.v1 .dot { background: var(--a); }
+.v1 .dot.w { outline: 2px solid color-mix(in srgb, var(--a) 45%, transparent); outline-offset: 2px; }
+.glyph { width: 22px; height: 22px; flex: none; display: grid; place-items: center; color: var(--a); font-size: 15px; }
+.v2 .time { color: var(--working); } .v2 .time.off { color: var(--done); }
+.mono { width: 26px; height: 26px; border-radius: 8px; flex: none; display: grid; place-items: center; font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
+  background: color-mix(in srgb, var(--a) 22%, transparent); color: var(--a); }
+.v4 .row { box-shadow: inset 3px 0 0 var(--a); }
+.eyebrow { font-size: 10.5px; color: var(--a); letter-spacing: .04em; text-transform: uppercase; font-weight: 600; }
+.chip { font-size: 10.5px; font-weight: 500; padding: 1px 7px; border-radius: 99px; margin-left: 6px; vertical-align: 1px;
+  background: color-mix(in srgb, var(--a) 20%, transparent); color: var(--a); }
+.v7 .row { background: color-mix(in srgb, var(--a) 10%, var(--card)); }
+.group { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 -2px 4px; display: flex; align-items: center; gap: 6px; }
+.group i { width: 6px; height: 6px; border-radius: 50%; background: var(--a); display: inline-block; }
+.by { color: var(--a); }
+.badge { position: relative; width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--a) 22%, transparent); color: var(--a); font-size: 11px; font-weight: 600; }
+.badge::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--card); background: var(--st); }
+.badge.w { --st: var(--working); } .badge.d { --st: var(--done); }
+.pick { color: var(--muted); font-size: 12.5px; margin: 0; }
+</style>
+
+<main>
+  <header>
+    <h1>Как отмечать агента в списке сессий</h1>
+    <p class="lead">Справа теперь время работы. Ниже 10 способов показать, какой агент ведёт сессию, на трёх примерах: Claude Code, Codex и Antigravity. Цвета агентов условные, их можно поменять.</p>
+  </header>
+  <section class="grid" id="grid"></section>
+  <p class="pick">Напишите номер варианта (или два, чтобы смешать), и я сделаю его в Visor.</p>
+</main>
+
+<script>
+const S = [
+  { a: "claude", n: "Claude Code", s: "CC", g: "✳", name: "visor project", sub: "Bash · sed -n 200,225p Sources/AgentsView.swift", st: "w", t: "4:07" },
+  { a: "codex", n: "Codex", s: "CX", g: "◎", name: "игра для Roblox", sub: "apply_patch · src/server/Round.luau", st: "w", t: "12:41" },
+  { a: "ag", n: "Antigravity", s: "AG", g: "▲", name: "3D макет юрты", sub: "готово", st: "d", t: "" },
+];
+const short = r => r.n.split(" ")[0];
+const time = r => r.t ? `<span class="time">${r.t}</span>` : `<span class="time off">готово</span>`;
+const txt = (r, nameExtra = "", sub = r.sub) =>
+  `<div class="txt"><div class="name">${r.name}${nameExtra}</div><div class="sub">${sub}</div></div>`;
+const V = [
+  { t: "Цвет точки", d: "Точка слева в цвете агента, «работает» показывает кольцо вокруг неё. Ничего лишнего, но цвета надо запомнить.",
+    row: r => `<div class="dot ${r.st}"></div>${txt(r)}${time(r)}` },
+  { t: "Значок агента", d: "Вместо точки простой знак агента в его цвете, а состояние уходит в цвет времени справа.",
+    row: r => `<span class="glyph">${r.g}</span>${txt(r)}${time(r)}` },
+  { t: "Монограмма", d: "Плашка с двумя буквами: CC, CX, AG. Читается без запоминания цветов.",
+    row: r => `<div class="dot ${r.st}"></div><span class="mono">${r.s}</span>${txt(r)}${time(r)}` },
+  { t: "Полоса у края", d: "Тонкая полоса цвета агента по левому краю карточки. Видно издалека, строка остаётся прежней.",
+    row: r => `<div class="dot ${r.st}"></div>${txt(r)}${time(r)}` },
+  { t: "Надпись над названием", d: "Имя агента мелко капсом над названием проекта вместо строки действия.",
+    row: r => `<div class="dot ${r.st}"></div><div class="txt"><div class="eyebrow">${r.n}</div><div class="name">${r.name}</div></div>${time(r)}` },
+  { t: "Чип после названия", d: "Короткий тег рядом с названием проекта.",
+    row: r => `<div class="dot ${r.st}"></div>${txt(r, `<span class="chip">${short(r)}</span>`)}${time(r)}` },
+  { t: "Оттенок карточки", d: "Фон карточки чуть окрашен в цвет агента. Тихо, но различимо, когда сессий много.",
+    row: r => `<div class="dot ${r.st}"></div>${txt(r)}${time(r)}` },
+  { t: "Группы по агентам", d: "Сессии собраны под заголовками агентов, в самой строке агент не повторяется.", grouped: true,
+    row: r => `<div class="dot ${r.st}"></div>${txt(r)}${time(r)}` },
+  { t: "Агент в строке действия", d: "Имя агента первым словом во второй строке: «Claude · Bash · …».",
+    row: r => `<div class="dot ${r.st}"></div>${txt(r, "", `<span class="by">${short(r)}</span> · ${r.sub}`)}${time(r)}` },
+  { t: "Буква с точкой состояния", d: "Кружок с первой буквой агента, состояние маленькой точкой в углу, как статус в мессенджере.",
+    row: r => `<span class="badge ${r.st}">${r.n[0]}</span>${txt(r)}${time(r)}` },
+];
+document.getElementById("grid").innerHTML = V.map((v, i) => {
+  const rows = S.map(r => (v.grouped ? `<div class="group ${r.a}"><i></i>${r.n}</div>` : "") + `<div class="row ${r.a}">${v.row(r)}</div>`).join("");
+  return `<article class="variant v${i + 1}"><h2><b>${i + 1}</b>${v.t}</h2><p>${v.d}</p><div class="rows">${rows}</div></article>`;
+}).join("");
+</script>
