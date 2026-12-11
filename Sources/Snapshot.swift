@@ -2071,6 +2071,17 @@ enum Snapshot {
                && !TerminalJump.looksLikeAgent(.custom, name: "claude", arguments: "")
                && TerminalJump.title(for: "dev.warp.Warp-Stable") == "Warp" && TerminalJump.title(for: nil) == "окно агента")
 
+        // 4. Перевод из основной строки «Инструментов».
+        expect("перевод из строки", LineTranslation.request("перевод hello") == "hello" && LineTranslation.request("  Translate  привет мир ") == "привет мир"
+               && LineTranslation.request("переведи: good morning") == "good morning" && LineTranslation.request("перевести кошка") == "кошка"
+               && LineTranslation.request("перевод") == nil && LineTranslation.request("перевод   ") == nil
+               && LineTranslation.request("переводчик hello") == nil && LineTranslation.request("5 миль в км") == nil
+               && LineTranslation.request("translate") == nil
+               && LineTranslation.autoTarget(for: "привет") == "en" && LineTranslation.autoTarget(for: "hello") == "ru")
+        // Расчёты из строки остаются расчётами: перевод включается, только когда строка ничего не посчитала.
+        expect("расчёт важнее перевода", ToolsEngine.evaluate("15% от 84 000", rates: RateTable.builtIn, defaultCurrency: "KZT") != nil
+               && ToolsEngine.evaluate("перевод hello", rates: RateTable.builtIn, defaultCurrency: "KZT") == nil)
+
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
             let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())

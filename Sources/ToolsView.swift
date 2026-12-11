@@ -19,6 +19,7 @@ struct ToolsPage: View {
     @State private var input = ""
     @State private var copied = false
     @State private var translate = TranslateModel()
+    @State private var lineTranslation = LineTranslation()
     @FocusState private var focused: Bool
 
     init(model: IslandModel, rates: RatesStore = .shared, settings: ToolsSettings = .shared, translate openTranslate: Bool = false) {
@@ -29,7 +30,8 @@ struct ToolsPage: View {
     }
 
     private static let examples = ["310$ в тенге", "100 долларов", "5000 тг в евро", "€50 to usd", "2.5к фунтов в рубли",
-                                   "15% от 84 000", "84000 + 15%", "12*(3+4)", "5 миль в км", "72 f в c", "180 см в футы"]
+                                   "15% от 84 000", "84000 + 15%", "12*(3+4)", "5 миль в км", "72 f в c", "180 см в футы",
+                                   "перевод hello"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -102,6 +104,12 @@ struct ToolsPage: View {
         ToolsEngine.evaluate(input, rates: rates.table, defaultCurrency: settings.defaultCurrency)
     }
 
+    /// «перевод hello», «translate привет»: перевод прямо из основной строки. Расчёт и конвертация важнее:
+    /// если строка уже посчиталась («перевод 5 миль в км»), перевод не запускается.
+    private var translationText: String? {
+        result == nil ? LineTranslation.request(input) : nil
+    }
+
     private var lineTool: some View {
         VScroll {
             VStack(alignment: .leading, spacing: 8) {
@@ -114,6 +122,7 @@ struct ToolsPage: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Palette.card))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? Palette.accent : Palette.cardBorder))
                     .onChange(of: result?.pair?.key) { loadHistory() }
+                    .onChange(of: translationText) { _, text in lineTranslation.update(text) }
                     .onAppear { loadHistory() }
                 resultCard
                 currencyRow
@@ -183,11 +192,49 @@ struct ToolsPage: View {
                     copied = false
                 }
             }
+        } else if translationText != nil {
+            translationCard
         } else {
             Text("Напишите, например: 310$ в тенге, 15% от 84 000, 5 миль в км или 12*(3+4).")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.muted)
                 .padding(.vertical, 6)
+        }
+    }
+
+    /// Перевод из основной строки: тот же Google Переводчик, что на вкладке «Перевод».
+    private var translationCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch lineTranslation.status {
+            case .failed(let message):
+                Text(message).font(.system(size: 12)).foregroundStyle(AgentState.waiting.color)
+            default:
+                Text(lineTranslation.output.isEmpty ? "Перевожу…" : lineTranslation.output)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(lineTranslation.output.isEmpty ? Palette.muted : Palette.text)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Перевод на \(lineTranslation.targetName) · Google Переводчик").font(.system(size: 12)).foregroundStyle(Palette.muted)
+            if !lineTranslation.output.isEmpty {
+                Text(copied ? "Скопировано" : "Нажмите на перевод, чтобы скопировать")
+                    .font(.system(size: 11))
+                    .foregroundStyle(copied ? AgentState.done.color : Palette.muted)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Palette.card))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.cardBorder))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture {
+            guard !lineTranslation.output.isEmpty else { return }
+            ClipboardStore.shared.copyPlain(lineTranslation.output)
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.4))
+                copied = false
+            }
         }
     }
 
@@ -289,6 +336,68 @@ enum TranslateTarget: String, CaseIterable, Identifiable {
         case .spanish: "es"
         case .turkish: "tr"
         case .chinese: "zh-Hans"
+        }
+    }
+}
+
+/// Перевод из основной строки «Инструментов»: «перевод hello», «translate привет». Текст уходит в Google Переводчик.
+@MainActor @Observable
+final class LineTranslation {
+    private(set) var output = ""
+    private(set) var status: TranslateModel.Status = .idle
+    /// Код языка, на который переводим: русский текст на английский, остальное на русский.
+    private(set) var target = "ru"
+    @ObservationIgnored private var pending: Task<Void, Never>?
+
+    /// Слова, с которых начинается просьба перевести. После слова идёт пробел или двоеточие и сам текст.
+    nonisolated static let keywords = ["перевод", "переведи", "перевести", "translate"]
+
+    /// Текст для перевода из строки. nil: это не просьба перевести («переводчик», пустой текст, обычный расчёт).
+    nonisolated static func request(_ input: String) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        for word in keywords where lower.hasPrefix(word) {
+            let rest = trimmed.dropFirst(word.count)
+            guard let first = rest.first, first == " " || first == ":" else { continue }
+            let text = rest.drop { $0 == ":" || $0 == " " }.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : text
+        }
+        return nil
+    }
+
+    /// Кириллица переводится на английский, всё остальное на русский: как «Авто» на вкладке «Перевод».
+    nonisolated static func autoTarget(for text: String) -> String {
+        text.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) } ? "en" : "ru"
+    }
+
+    var targetName: String {
+        Locale(identifier: "ru").localizedString(forLanguageCode: target) ?? target
+    }
+
+    /// Перевод запускается через 0,6 секунды после последней буквы. Устаревший ответ отбрасывается.
+    func update(_ text: String?) {
+        pending?.cancel()
+        output = ""
+        status = .idle
+        guard let text else { return }
+        target = Self.autoTarget(for: text)
+        let code = target
+        pending = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            status = .working
+            do {
+                let result = try await GoogleTranslate.translate(text, to: code)
+                guard !Task.isCancelled else { return }
+                output = result.text
+                status = .idle
+            } catch GoogleTranslate.Failure.format {
+                guard !Task.isCancelled else { return }
+                status = .failed("Google ответил не так, как ожидалось. Возможно, он изменил адрес перевода.")
+            } catch {
+                guard !Task.isCancelled else { return }
+                status = .failed("Нет связи с Google. Проверьте интернет.")
+            }
         }
     }
 }
