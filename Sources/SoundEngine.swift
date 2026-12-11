@@ -43,6 +43,8 @@ final class SoundEngine {
     private(set) var quietStart: Int
     private(set) var quietEnd: Int
     private(set) var skipWhenTerminalFocused: Bool
+    /// Отклик трекпада, когда агент просит разрешение. По умолчанию выключен.
+    private(set) var hapticOnPermission: Bool
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private var live: [AVAudioPlayer] = []
@@ -53,6 +55,7 @@ final class SoundEngine {
         static let quietStart = "sound.quiet.start"
         static let quietEnd = "sound.quiet.end"
         static let skipFocused = "sound.skipTerminalFocused"
+        static let haptic = "sound.hapticOnPermission"
     }
 
     /// Окна, в которых вы и так смотрите на агента.
@@ -68,6 +71,7 @@ final class SoundEngine {
         quietStart = d.object(forKey: Key.quietStart) as? Int ?? 8 * 60
         quietEnd = d.object(forKey: Key.quietEnd) as? Int ?? 15 * 60
         skipWhenTerminalFocused = d.bool(forKey: Key.skipFocused)
+        hapticOnPermission = d.bool(forKey: Key.haptic)
     }
 
     func setVolume(_ value: Double) { volume = value; defaults.set(value, forKey: Key.volume) }
@@ -75,6 +79,22 @@ final class SoundEngine {
     func setQuietStart(_ minutes: Int) { quietStart = minutes; defaults.set(minutes, forKey: Key.quietStart) }
     func setQuietEnd(_ minutes: Int) { quietEnd = minutes; defaults.set(minutes, forKey: Key.quietEnd) }
     func setSkipWhenTerminalFocused(_ on: Bool) { skipWhenTerminalFocused = on; defaults.set(on, forKey: Key.skipFocused) }
+    func setHapticOnPermission(_ on: Bool) {
+        hapticOnPermission = on
+        defaults.set(on, forKey: Key.haptic)
+        if on { permissionHaptic() } // включили: сразу понятно, как это ощущается
+    }
+
+    /// Когда давать отклик трекпада: настройка включена и сейчас не тихие часы. Кнопка «без звука» на него не действует.
+    nonisolated static func shouldTap(enabled: Bool, quietHours: Bool, quietNow: Bool) -> Bool {
+        enabled && !(quietHours && quietNow)
+    }
+
+    /// Короткий щелчок трекпада: агент просит разрешение. Ощущается, только если палец лежит на трекпаде Force Touch.
+    func permissionHaptic() {
+        guard Self.shouldTap(enabled: hapticOnPermission, quietHours: quietHoursEnabled, quietNow: isQuietNow()) else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    }
 
     // MARK: Воспроизведение
 

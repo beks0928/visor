@@ -2104,6 +2104,13 @@ enum Snapshot {
         }
         print("ux: Bluetooth-выходы звука сейчас: \(HeadphonesWatch.bluetoothOutputs().count)")
 
+        // 7. Отклик трекпада на запрос разрешения: выключен по умолчанию, молчит в тихие часы.
+        expect("отклик трекпада", !SoundEngine.shouldTap(enabled: false, quietHours: false, quietNow: false)
+               && SoundEngine.shouldTap(enabled: true, quietHours: false, quietNow: true)
+               && SoundEngine.shouldTap(enabled: true, quietHours: true, quietNow: false)
+               && !SoundEngine.shouldTap(enabled: true, quietHours: true, quietNow: true)
+               && UserDefaults(suiteName: "visor-ux-none-\(UUID().uuidString)")?.bool(forKey: "sound.hapticOnPermission") == false)
+
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
             let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())

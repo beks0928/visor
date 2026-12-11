@@ -457,6 +457,7 @@ final class AgentCenter {
         }
         permissions.append(permission)
         onNeedsAnswer?()
+        SoundEngine.shared.permissionHaptic()
 
         let id = permission.id
         Task { [weak self] in

@@ -386,6 +386,8 @@ struct SoundSettings: View {
                 }
                 SettingRow(title: "Не играть, если терминал в фокусе", toggle: Binding(
                         get: { engine.skipWhenTerminalFocused }, set: { engine.setSkipWhenTerminalFocused($0) }))
+                SettingRow(title: "Отклик трекпада, когда агент просит разрешение", toggle: Binding(
+                        get: { engine.hapticOnPermission }, set: { engine.setHapticOnPermission($0) }))
                 SettingRow(title: "Тихие часы", toggle: Binding(get: { engine.quietHoursEnabled }, set: { engine.setQuietHours($0) })) {
                     if engine.quietHoursEnabled {
                         DatePicker("С", selection: Binding(get: { date(from: engine.quietStart) },
