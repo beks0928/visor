@@ -106,7 +106,21 @@ public sealed class SoundSettings
         QuietStart = _d.Int("sound.quiet.start") ?? 8 * 60;
         QuietEnd = _d.Int("sound.quiet.end") ?? 15 * 60;
         Muted = _d.Bool("island.muted") ?? false;
+        SkipWhenTerminalFocused = _d.Bool("sound.skipTerminalFocused") ?? false;
     }
+
+    /// <summary>Не играть звуки агентов, пока на переднем плане терминал: вы и так смотрите на агента.</summary>
+    public bool SkipWhenTerminalFocused { get; private set; }
+
+    public void SetSkipWhenTerminalFocused(bool on) { SkipWhenTerminalFocused = on; _d.Set("sound.skipTerminalFocused", on); Changed?.Invoke(); }
+
+    /// <summary>Программы-терминалы Windows по имени процесса.</summary>
+    public static readonly HashSet<string> Terminals = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "WindowsTerminal", "cmd", "powershell", "pwsh", "conhost", "OpenConsole", "wezterm-gui", "alacritty", "mintty", "Hyper", "Tabby", "warp",
+    };
+
+    public static bool IsTerminal(string? processName) => processName != null && Terminals.Contains(processName);
 
     public double Volume { get; private set; }
     public bool QuietHoursEnabled { get; private set; }
@@ -127,10 +141,11 @@ public sealed class SoundSettings
         start <= end ? nowMinutes >= start && nowMinutes < end : nowMinutes >= start || nowMinutes < end;
 
     /// <summary>preview — кнопка «Проверить»: играет всегда, кроме выключенного звука.</summary>
-    public bool ShouldPlay(DateTime localNow, bool preview)
+    public bool ShouldPlay(DateTime localNow, bool preview, bool terminalFocused = false)
     {
         if (Muted) return false;
         if (preview) return true;
+        if (SkipWhenTerminalFocused && terminalFocused) return false;
         return !(QuietHoursEnabled && IsQuiet(localNow.Hour * 60 + localNow.Minute, QuietStart, QuietEnd));
     }
 }

@@ -40,11 +40,10 @@ internal sealed class PlansPage(IslandWindow window) : Page
         Refresh();
     }
 
-    public override bool Key(Key key)
+    public override bool Run(IslandCommand command)
     {
-        if (key is not (System.Windows.Input.Key.Up or System.Windows.Input.Key.Down)) return false;
-        var i = Array.IndexOf(PlanHorizons.All, _horizon);
-        _horizon = PlanHorizons.All[(i + (key == System.Windows.Input.Key.Down ? 1 : 2)) % 3];
+        if (command is not (IslandCommand.SubPrev or IslandCommand.SubNext)) return false;
+        _horizon = KeyRouter.Cycle(PlanHorizons.All, _horizon, command == IslandCommand.SubNext ? 1 : -1);
         Refresh();
         return true;
     }
@@ -124,7 +123,7 @@ internal sealed class PlansPage(IslandWindow window) : Page
         if (S.Calendar.Subscriptions.Count == 0 && _horizon == PlanHorizon.Day)
             list.Children.Add(U.Card(U.V(6, U.T("Подключите календарь", 13, weight: FontWeights.SemiBold),
                 U.Muted("Google, Outlook и iCloud подключаются ссылкой .ics, события со временем из строки выше ложатся в календарь Visor.", 12, wrap: true),
-                U.Btn("Календари", () => window.OpenSettings(SettingsTab.Calendars), "Primary").Also(b => b.HorizontalAlignment = HorizontalAlignment.Left)), 12));
+                U.Btn("Календари", () => window.OpenSettings(SettingsTab.Calendars), "Primary", "Откроются «Настройки → Календари»: подписка на Google, Outlook или iCloud по ссылке .ics.").Also(b => b.HorizontalAlignment = HorizontalAlignment.Left)), 12));
         if (S.Calendar.Error != null) list.Children.Add(U.T(S.Calendar.Error, 11.5, U.Res("Waiting"), wrap: true).Margin(0, 6, 0, 0));
         switch (_horizon)
         {
@@ -228,7 +227,7 @@ internal sealed class PlansPage(IslandWindow window) : Page
         var minutes = (int)Math.Ceiling((e.Start - now).TotalMinutes);
         var text = U.V(2, U.Muted("Ближайшая встреча", 11), U.T(e.Title, 14, weight: FontWeights.SemiBold),
             U.Muted(started ? $"идёт сейчас · до {Hhmm(e.End)}" : $"через {Human(minutes)} · в {Hhmm(e.Start)}", 12));
-        return U.Card(U.Row(text, e.Url != null ? U.Btn("Подключиться", () => U.Open(e.Url), "Primary") : null), 12, border: U.Hex("#33FFFFFF"));
+        return U.Card(U.Row(text, e.Url != null ? U.Btn("Подключиться", () => U.Open(e.Url), "Primary", "Открыть ссылку встречи в браузере или программе для звонков.") : null), 12, border: U.Hex("#33FFFFFF"));
     }
 
     private static UIElement EventRow(CalendarEvent e)
@@ -236,7 +235,7 @@ internal sealed class PlansPage(IslandWindow window) : Page
         var range = U.T(e.AllDay ? "весь день" : $"{Hhmm(e.Start)}–{Hhmm(e.End)}", 11.5, U.Res("Muted")).Width(96);
         var del = e.Calendar == "Visor" ? U.IconBtn("", () => S.Calendar.RemoveOwn(e.Id), "Удалить событие", size: 24).Also(b => b.FontSize = 10) : null;
         var row = U.ListRow(U.Row(U.H(10, range, U.T(e.Title, 13)), U.Muted(e.Calendar, 11),
-            e.Url != null ? U.Btn("Подключиться", () => U.Open(e.Url), "Primary") : null, del), 38);
+            e.Url != null ? U.Btn("Подключиться", () => U.Open(e.Url), "Primary", "Открыть ссылку встречи в браузере или программе для звонков.") : null, del), 38);
         row.Padding = new Thickness(12, 0, 8, 0);
         row.Margin = new Thickness(0, 2, 0, 2);
         return row;

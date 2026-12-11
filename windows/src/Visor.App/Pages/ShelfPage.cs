@@ -15,19 +15,22 @@ internal sealed class ShelfPage : Page
     private readonly Dictionary<Guid, ImageSource?> _thumbs = new();
     private Point _dragStart;
 
-    public override bool Key(Key key)
+    public override bool Run(IslandCommand command)
     {
-        if (key == System.Windows.Input.Key.Delete)
+        switch (command)
         {
-            S.Shelf.RemoveSelected();
-            return true;
+            case IslandCommand.ShelfRemove:
+                S.Shelf.RemoveSelected();
+                return true;
+            case IslandCommand.ShelfSelectAll:
+                S.Shelf.SelectAll();
+                return true;
+            case IslandCommand.ShelfOpen:
+                if (S.Shelf.Items.FirstOrDefault(i => S.Shelf.Selection.Contains(i.Id)) is { } item) U.Open(S.Shelf.PathOf(item));
+                return true;
+            default:
+                return false;
         }
-        if (key == System.Windows.Input.Key.A && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            S.Shelf.SelectAll();
-            return true;
-        }
-        return false;
     }
 
     public override void Refresh()
@@ -36,7 +39,7 @@ internal sealed class ShelfPage : Page
         var n = shelf.Items.Count;
         var head = U.Row(U.T("Полка", 15, weight: FontWeights.SemiBold),
             U.Muted($"{n} {Text.Plural(n, "файл", "файла", "файлов")}" + (S.Prefs.WatchScreenshots ? " · снимки экрана попадают сюда сами и не удаляются" : " · файлы не удаляются сами"), 11),
-            U.Btn("Добавить файлы", AddFiles));
+            U.Btn("Добавить файлы", AddFiles, tip: "Выбрать файлы в окне Windows. Их можно и просто перетащить на остров."));
         UIElement? bar = null;
         if (shelf.Selection.Count > 0)
             bar = new Border
@@ -44,7 +47,8 @@ internal sealed class ShelfPage : Page
                 Height = 38, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(12), Background = U.Res("Selected"),
                 BorderBrush = Brushes.White, BorderThickness = new Thickness(1),
                 Child = U.Row(U.T($"Выбрано {shelf.Selection.Count}. Перетащите любую выбранную карточку", 12),
-                    U.Btn("Удалить выбранные", shelf.RemoveSelected, "Danger"), U.Btn("Снять", () => { shelf.Selection.Clear(); Refresh(); })),
+                    U.Btn("Удалить выбранные", shelf.RemoveSelected, "Danger", "Убрать выбранные файлы с полки. Оригиналы остаются на месте.", "Delete"),
+                    U.Btn("Снять", () => { shelf.Selection.Clear(); Refresh(); }, tip: "Снять выделение.")),
             };
         else if (n > 0)
             bar = U.Muted("Клик выбирает карточку, двойной клик открывает, Shift+клик добавляет к выбору. Крестик на карточке удаляет её.", 11.5, wrap: true);
@@ -95,11 +99,12 @@ internal sealed class ShelfPage : Page
         name.Margin = new Thickness(0, 5, 0, 0);
         var remove = new Button
         {
-            Width = 20, Height = 20, Cursor = Cursors.Hand, ToolTip = "Убрать с полки", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Width = 20, Height = 20, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 4, 4, 0), Background = U.Hex("#BF000000"), Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(
                 "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" TargetType=\"Button\"><Grid><Ellipse Fill=\"{TemplateBinding Background}\"/><ContentPresenter HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\"/></Grid></ControlTemplate>"),
             Content = U.Icon("\uE711", 8, Brushes.White),
         };
+        remove.Hint("Убрать с полки", "Файл удаляется с полки, оригинал остаётся на месте.");
         remove.Click += (_, e) =>
         {
             e.Handled = true;
@@ -112,8 +117,9 @@ internal sealed class ShelfPage : Page
         {
             Child = grid, Width = 120, Height = 100, Padding = new Thickness(6), Margin = new Thickness(0, 0, 8, 8), CornerRadius = new CornerRadius(12),
             Background = U.Res("Card"), BorderBrush = selected ? Brushes.White : U.Res("CardBorder"), BorderThickness = new Thickness(selected ? 2 : 1),
-            Cursor = Cursors.Hand, ToolTip = item.Name,
+            Cursor = Cursors.Hand,
         };
+        tile.Hint(item.Name, "Щелчок выбирает, двойной открывает, перетаскивание отдаёт файл другой программе.", "Enter", "Delete");
         tile.MouseLeftButtonDown += (_, e) =>
         {
             _dragStart = e.GetPosition(null);

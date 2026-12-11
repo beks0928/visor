@@ -548,6 +548,52 @@ public sealed class RateHistory
     }
 }
 
+/// <summary>Геометрия графика курса (RateChart на Mac): поля сверху и снизу, точки линии, ближайшая точка под курсором.</summary>
+public static class RateChartMath
+{
+    public sealed record Layout(double Low, double High, IReadOnlyList<(double X, double Y)> Points);
+
+    /// <summary>Точки линии в прямоугольнике width×height. Сверху и снизу поле 15 % размаха, чтобы линия не липла к краям.</summary>
+    public static Layout Build(IReadOnlyList<double> values, double width, double height)
+    {
+        if (values.Count == 0) return new Layout(0, 1, []);
+        double low = values.Min(), high = values.Max();
+        var pad = Math.Max((high - low) * 0.15, Math.Abs(high) * 0.002);
+        if (pad <= 0) pad = 1;
+        double bottom = low - pad, top = high + pad;
+        var points = new List<(double, double)>(values.Count);
+        for (var i = 0; i < values.Count; i++)
+        {
+            var x = values.Count == 1 ? width / 2 : i * width / (values.Count - 1);
+            points.Add((x, height - (values[i] - bottom) / (top - bottom) * height));
+        }
+        return new Layout(bottom, top, points);
+    }
+
+    /// <summary>Номер точки, ближайшей к курсору по горизонтали.</summary>
+    public static int Nearest(int count, double width, double x)
+    {
+        if (count <= 1 || width <= 0) return 0;
+        return Math.Clamp((int)Math.Round(x / width * (count - 1)), 0, count - 1);
+    }
+
+    /// <summary>Изменение за период: «+1,2 %» или «−0,4 %».</summary>
+    public static string Change(double first, double last)
+    {
+        if (first <= 0) return "0 %";
+        var change = (last / first - 1) * 100;
+        return (change >= 0 ? "+" : "−") + Num.Ru(Math.Abs(change), 1) + " %";
+    }
+
+    /// <summary>Значение с четырьмя значащими цифрами: 0,0021 · 5,432 · 512,3 · 12 345.</summary>
+    public static string Value(double value)
+    {
+        var abs = Math.Abs(value);
+        var digits = abs >= 1000 ? 0 : abs >= 100 ? 1 : abs >= 10 ? 2 : abs >= 1 ? 3 : abs >= 0.01 ? 4 : 6;
+        return Num.Ru(value, digits);
+    }
+}
+
 /// <summary>Перевод через публичный веб-адрес Google Переводчика (без ключа, нужна сеть).</summary>
 public static class GoogleTranslate
 {

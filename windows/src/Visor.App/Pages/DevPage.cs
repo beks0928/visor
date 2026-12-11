@@ -1,12 +1,12 @@
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using Visor.Core;
 
 namespace Visor.App;
 
-/// <summary>Вкладка «Dev»: нагрузка компьютера и что греет, локальные серверы на портах, PR с проверками CI на GitHub, деплои Vercel.</summary>
+/// <summary>Вкладка «Dev»: нагрузка компьютера и что греет; модули со страницы «+»: локальные серверы на портах,
+/// PR с проверками CI на GitHub, деплои Vercel. Цифры нагрузки обновляются на месте, страница не перестраивается.</summary>
 internal sealed class DevPage : Page
 {
     private DevSub _sub = Enum.TryParse<DevSub>(S.Defaults.String("dev.sub"), out var s) ? s : DevSub.System;
@@ -16,12 +16,18 @@ internal sealed class DevPage : Page
     private string? _error;
     private bool _loading;
     private int _ticks;
+    private int _revision;
+    private int? _confirmStop;
     private readonly PasswordBox _token = U.Secret("Токен");
+
+    /// <summary>«Система» всегда, остальные разделы — включённые модули.</summary>
+    private static List<DevSub> Subs => IslandModules.DevSubs(S.Prefs.EnabledModules);
 
     public override void Shown()
     {
+        if (!Subs.Contains(_sub)) _sub = DevSub.System;
         Load();
-        Refresh();
+        Changed();
     }
 
     public override void Tick()
@@ -32,11 +38,10 @@ internal sealed class DevPage : Page
         Refresh();
     }
 
-    public override bool Key(Key key)
+    public override bool Run(IslandCommand command)
     {
-        if (key is not (System.Windows.Input.Key.Up or System.Windows.Input.Key.Down)) return false;
-        var all = Enum.GetValues<DevSub>();
-        Switch(all[(Array.IndexOf(all, _sub) + (key == System.Windows.Input.Key.Down ? 1 : all.Length - 1)) % all.Length]);
+        if (command is not (IslandCommand.SubPrev or IslandCommand.SubNext)) return false;
+        Switch(KeyRouter.Cycle(Subs, _sub, command == IslandCommand.SubNext ? 1 : -1));
         return true;
     }
 
@@ -46,6 +51,13 @@ internal sealed class DevPage : Page
         _error = null;
         S.Defaults.Set("dev.sub", sub.ToString());
         Load();
+        Changed();
+    }
+
+    /// <summary>Данные или раздел изменились: страницу нужно собрать заново.</summary>
+    private void Changed()
+    {
+        _revision++;
         Refresh();
     }
 
@@ -75,90 +87,143 @@ internal sealed class DevPage : Page
         var text = await SystemInfo.Netstat();
         _ports = DevApi.ParsePorts(text, SystemInfo.ProcessName);
         _loading = false;
-        Refresh();
+        Changed();
     }
 
     private async Task LoadPulls()
     {
         if (S.Secrets.Get("dev-github") is not { } token) return;
         _loading = true;
-        Refresh();
+        Changed();
         try { _pulls = await DevApi.FetchPulls(S.Http, token); _error = null; }
         catch (DevApi.TokenFailure) { _error = "GitHub не принял токен. Вставьте новый."; }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { _error = "Нет связи с GitHub."; }
         _loading = false;
-        Refresh();
+        Changed();
     }
 
     private async Task LoadDeployments()
     {
         if (S.Secrets.Get("dev-vercel") is not { } token) return;
         _loading = true;
-        Refresh();
+        Changed();
         try { _deployments = await DevApi.FetchDeployments(S.Http, token); _error = null; }
         catch (DevApi.TokenFailure) { _error = "Vercel не принял токен. Вставьте новый."; }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { _error = "Нет связи с Vercel."; }
         _loading = false;
-        Refresh();
+        Changed();
+    }
+
+    private string Shape()
+    {
+        var m = S.Machine.Last;
+        return $"{_sub}|{_revision}|{string.Join(',', Subs)}|{m == null}|{m?.Battery != null}|{S.Awake.Active}|{S.Awake.Until}|{S.Machine.Hot.Count}";
     }
 
     public override void Refresh()
     {
-        var subs = U.Segments(Enum.GetValues<DevSub>(), _sub, d => d.Title(), Switch);
+        if (!Subs.Contains(_sub)) _sub = DevSub.System;
+        Sync(Shape(), Build);
+    }
+
+    private void Build()
+    {
+        var subs = Subs;
         UIElement body = _sub switch
         {
             DevSub.System => SystemView(),
             DevSub.Ports => PortsView(),
             DevSub.GitHub => ServiceView("dev-github", "GitHub", "Токен с правом чтения репозиториев: github.com → Settings → Developer settings → Personal access tokens.",
-                "https://github.com/settings/tokens", _pulls, () => { _pulls = null; _ = LoadPulls(); }, PullRows),
+                "https://github.com/settings/tokens", _pulls, () => { _pulls = null; _ = LoadPulls(); Changed(); }, PullRows),
             _ => ServiceView("dev-vercel", "Vercel", "Токен: vercel.com → Account Settings → Tokens.",
-                "https://vercel.com/account/tokens", _deployments, () => { _deployments = null; _ = LoadDeployments(); }, DeployRows),
+                "https://vercel.com/account/tokens", _deployments, () => { _deployments = null; _ = LoadDeployments(); Changed(); }, DeployRows),
         };
-        Host.Content = U.TopFill(subs, body, 12);
+        // Без модулей раздел один: переключатель не нужен, вместо него строка о том, где включить остальные.
+        UIElement head = subs.Count > 1
+            ? U.Segments(subs, _sub, d => d.Title(), Switch)
+            : U.Muted("Порты, GitHub и Vercel включаются на странице «+» (клавиша =).", 11.5).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center);
+        Host.Content = U.TopFill(head, body, 12);
     }
 
-    private static UIElement SystemView()
+    private UIElement SystemView()
     {
-        var m = S.Machine.Last;
-        if (m == null) return U.Muted("Замеряю…");
-        double gb(ulong bytes) => bytes / 1024.0 / 1024 / 1024;
-        var memPct = m.MemoryTotal > 0 ? 100.0 * m.MemoryUsed / m.MemoryTotal : 0;
+        if (S.Machine.Last == null) return U.Muted("Замеряю…");
+        static double Gb(ulong bytes) => bytes / 1024.0 / 1024 / 1024;
         var cards = U.V(10,
-            Meter("Процессор", m.Cpu, $"{Math.Round(m.Cpu)} %"),
-            Meter("Память", memPct, $"{Num.Ru(gb(m.MemoryUsed), 1)} из {Num.Ru(gb(m.MemoryTotal), 1)} ГБ"),
-            m.Battery is { } b
-                ? Meter("Заряд", b, $"{b} %" + (m.Charging ? " · заряжается" : m.OnPower ? " · от сети" : m.MinutesLeft is { } left ? $" · ещё {left / 60} ч {left % 60} мин" : ""), b < 20 && !m.OnPower)
+            Meter("Процессор", m => (m.Cpu, $"{Math.Round(m.Cpu)} %", false)),
+            Meter("Память", m => (m.MemoryTotal > 0 ? 100.0 * m.MemoryUsed / m.MemoryTotal : 0, $"{Num.Ru(Gb(m.MemoryUsed), 1)} из {Num.Ru(Gb(m.MemoryTotal), 1)} ГБ", false)),
+            S.Machine.Last.Battery != null
+                ? Meter("Заряд", m => m.Battery is { } b
+                    ? (b, $"{b} %" + (m.Charging ? " · заряжается" : m.OnPower ? " · от сети" : m.MinutesLeft is { } left ? $" · ещё {left / 60} ч {left % 60} мин" : ""), b < 20 && !m.OnPower)
+                    : (0, "—", false))
                 : null,
-            S.Awake.Active ? U.Card(U.Row(U.T("Не засыпает" + (S.Awake.Until is { } u ? $" до {u.ToLocalTime():HH:mm}" : ""), 12.5), U.Btn("Выключить", S.Awake.Disable)), 10) : null);
+            S.Awake.Active ? U.Card(U.Row(U.T("Не засыпает" + (S.Awake.Until is { } u ? $" до {u.ToLocalTime():HH:mm}" : ""), 12.5),
+                U.Btn("Выключить", S.Awake.Disable, tip: "Компьютер снова будет засыпать как обычно.")), 10) : null);
         var list = new StackPanel();
         list.Children.Add(U.Title("Что греет").Margin(0, 0, 0, 6));
-        foreach (var p in S.Machine.Hot)
+        for (var i = 0; i < S.Machine.Hot.Count; i++)
         {
-            var row = U.ListRow(U.Row(U.T(p.Name, 12.5), U.Muted($"{Num.Ru(p.Cpu, 1)} %", 11.5), U.Muted($"{p.Memory / 1024 / 1024} МБ", 11.5)), 34);
+            var index = i;
+            var name = U.T("", 12.5);
+            var cpu = U.Muted("", 11.5);
+            var memory = U.Muted("", 11.5);
+            Live(name, _ =>
+            {
+                if (index >= S.Machine.Hot.Count) return;
+                var p = S.Machine.Hot[index];
+                name.Text = p.Name;
+                cpu.Text = $"{Num.Ru(p.Cpu, 1)} %";
+                memory.Text = $"{p.Memory / 1024 / 1024} МБ";
+            });
+            var row = U.ListRow(U.Row(name, cpu, memory), 34);
             row.Margin = new Thickness(0, 0, 0, 5);
             list.Children.Add(row);
         }
         return U.Columns(cards, U.Scroll(list), 330, 14);
     }
 
-    private static Border Meter(string title, double pct, string text, bool alarm = false) => U.Card(U.V(6,
-        U.Row(U.T(title, 12.5, weight: FontWeights.Medium), U.T(text, 12)),
-        U.Bar(pct, alarm || pct >= 90 ? U.Res("Error") : pct >= 70 ? U.Res("Waiting") : U.Hex("#FFFFFFFF"))), 12);
+    /// <summary>Карточка с полосой. Значение читается заново при каждом обновлении, сама карточка остаётся.</summary>
+    private Border Meter(string title, Func<SystemSnapshot, (double Pct, string Text, bool Alarm)> read)
+    {
+        var text = U.T("", 12);
+        var bar = U.Bar(0, U.Res("Text"));
+        Live(bar, _ =>
+        {
+            if (S.Machine.Last is not { } m) return;
+            var (pct, label, alarm) = read(m);
+            text.Text = label;
+            U.SetBar(bar, pct, alarm || pct >= 90 ? U.Res("Error") : pct >= 70 ? U.Res("Waiting") : U.Hex("#FFFFFFFF"));
+        });
+        return U.Card(U.V(6, U.Row(U.T(title, 12.5, weight: FontWeights.Medium), text), bar), 12);
+    }
 
     private UIElement PortsView()
     {
-        var head = U.Row(U.Muted(_loading ? "Ищу серверы…" : "Программы, которые слушают порты (кроме системных)", 12), U.IconBtn("", () => _ = LoadPorts(), "Обновить"));
+        var head = U.Row(U.Muted(_loading ? "Ищу серверы…" : "Программы, которые слушают порты (кроме системных)", 12),
+            U.IconBtn("", () => _ = LoadPorts(), "Обновить", detail: "Заново спросить у Windows, кто слушает порты."));
         var list = new StackPanel();
         if (_ports.Count == 0 && !_loading) list.Children.Add(U.Muted("Локальных серверов нет.", 12).Margin(4, 6, 0, 0));
         foreach (var p in _ports)
         {
-            var row = U.ListRow(U.Row(U.H(10, U.T(p.Port.ToString(), 14, weight: FontWeights.SemiBold), U.V(0, U.T(p.Process, 12.5), U.Muted($"PID {p.Pid} · {p.Address}", 10.5))),
-                U.Btn("Открыть", () => U.Open($"http://localhost:{p.Port}")),
-                U.Btn("Остановить", () =>
+            // Сервер слушает не только этот компьютер: его видно из сети.
+            var exposed = p.Address is not ("127.0.0.1" or "[::1]" or "::1" or "localhost");
+            var confirming = _confirmStop == p.Pid;
+            var row = U.ListRow(U.Row(U.H(10, U.T(p.Port.ToString(), 14, weight: FontWeights.SemiBold), U.V(0, U.T(p.Process, 12.5), U.Muted($"PID {p.Pid} · {p.Address}", 10.5)),
+                    exposed ? U.T("виден в сети", 11, U.Res("Waiting")) : null),
+                U.Btn("Открыть", () => U.Open($"http://localhost:{p.Port}"), tip: $"Открыть http://localhost:{p.Port} в браузере."),
+                U.Btn(confirming ? "Точно остановить?" : "Остановить", () =>
                 {
+                    // Первое нажатие спрашивает, второе завершает процесс.
+                    if (!confirming)
+                    {
+                        _confirmStop = p.Pid;
+                        Changed();
+                        return;
+                    }
+                    _confirmStop = null;
                     SystemInfo.Kill(p.Pid);
                     _ = LoadPorts();
-                }, "Danger", "Завершить процесс и его дочерние процессы")), 46);
+                }, "Danger", "Завершить процесс и его дочерние процессы. Нужно нажать дважды.")), 46);
             row.Margin = new Thickness(0, 0, 0, 6);
             list.Children.Add(row);
         }
@@ -176,15 +241,16 @@ internal sealed class DevPage : Page
                     if (_token.Password.Trim().Length == 0) return;
                     S.Secrets.Set(account, _token.Password.Trim());
                     reload();
-                }, "Primary"), U.Btn("Создать токен", () => U.Open(page)))), 16);
+                }, "Primary", "Токен шифруется и остаётся на этом компьютере."),
+                U.Btn("Создать токен", () => U.Open(page), tip: $"Откроется страница токенов {title} в браузере."))), 16);
         }
         var head = U.Row(U.Muted(_loading ? "Загружаю…" : _error ?? "", 12),
-            U.IconBtn("", reload, "Обновить"),
+            U.IconBtn("", reload, "Обновить", detail: $"Загрузить данные {title} заново."),
             U.Btn("Убрать токен", () =>
             {
                 S.Secrets.Delete(account);
-                Refresh();
-            }, "Flat"));
+                Changed();
+            }, "Flat", $"Удалить сохранённый токен {title} с этого компьютера."));
         return U.TopFill(head, items == null ? U.Muted("") : rows(items), 8);
     }
 
@@ -203,7 +269,7 @@ internal sealed class DevPage : Page
             };
             var row = U.ListRow(U.Row(U.H(10, U.Dot(color), U.V(0, U.T($"#{pr.Number} {pr.Title}", 12.5), U.Muted($"{pr.Repo} · {text}", 10.5)))), 42);
             row.Margin = new Thickness(0, 0, 0, 6);
-            list.Children.Add(row.OnClick(() => U.Open(pr.Url)));
+            list.Children.Add(row.OnClick(() => U.Open(pr.Url)).Hint("Открыть PR", "Страница запроса на GitHub."));
         }
         return U.Scroll(list);
     }
@@ -224,7 +290,7 @@ internal sealed class DevPage : Page
             };
             var row = U.ListRow(U.Row(U.H(10, U.Dot(color), U.V(0, U.T(d.Name, 12.5), U.Muted($"{text} · {d.Created.ToLocalTime():d MMM, HH:mm}", 10.5)))), 42);
             row.Margin = new Thickness(0, 0, 0, 6);
-            list.Children.Add(row.OnClick(() => U.Open(d.Url)));
+            list.Children.Add(row.OnClick(() => U.Open(d.Url)).Hint("Открыть деплой", "Страница деплоя на Vercel."));
         }
         return U.Scroll(list);
     }
