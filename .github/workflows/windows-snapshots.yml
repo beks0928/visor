@@ -1,0 +1,52 @@
+name: Windows snapshots
+
+# Снимки всех экранов Windows-версии без ноутбука: сборка, тесты, Visor.exe --snapshot, PNG артефактом.
+# Запуск: вручную (Actions → Windows snapshots → Run workflow) или сам при изменениях в windows/.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-snapshots.yml'
+  pull_request:
+    paths:
+      - 'windows/**'
+
+permissions:
+  contents: read
+
+jobs:
+  snapshots:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Сборка
+        run: dotnet build windows/Visor.slnx -c Release --nologo
+
+      - name: Тесты
+        run: dotnet test windows/tests/Visor.Core.Tests -c Release --no-build --nologo
+
+      # Visor.exe — оконная программа: без -Wait шаг не дождался бы её и не узнал код выхода.
+      - name: Снимки
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem windows/src/Visor.App/bin/Release -Recurse -Filter Visor.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Visor.exe не найден после сборки' }
+          $run = Start-Process -FilePath $exe.FullName -ArgumentList '--snapshot', "$PWD\snapshots" -Wait -PassThru
+          if (Test-Path snapshots) { Get-ChildItem snapshots | Format-Table Name, Length }
+          if (Test-Path snapshots/errors.txt) { Get-Content snapshots/errors.txt }
+          if ($run.ExitCode -ne 0) { throw "Visor --snapshot завершился с кодом $($run.ExitCode)" }
+
+      - name: PNG артефактом
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visor-windows-snapshots
+          path: snapshots
+          if-no-files-found: warn

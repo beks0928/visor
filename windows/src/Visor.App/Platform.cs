@@ -52,9 +52,26 @@ internal static class Sounds
         return Synth.Wav(e);
     }
 
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    /// <summary>На переднем плане окно терминала (Windows Terminal, cmd, PowerShell…).</summary>
+    private static bool TerminalFocused()
+    {
+        try
+        {
+            var window = GetForegroundWindow();
+            if (window == 0 || GetWindowThreadProcessId(window, out var pid) == 0) return false;
+            using var process = Process.GetProcessById((int)pid);
+            return SoundSettings.IsTerminal(process.ProcessName);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+    }
+
     public static void Play(SoundEvent e, SoundSettings settings, bool preview = false)
     {
-        if (!settings.ShouldPlay(DateTime.Now, preview)) return;
+        var terminal = !preview && settings.SkipWhenTerminalFocused && e != SoundEvent.Timer && TerminalFocused();
+        if (!settings.ShouldPlay(DateTime.Now, preview, terminal)) return;
         Output.Play(Synth.Scaled(Wav(e), settings.Volume));
     }
 
@@ -688,6 +705,25 @@ internal static class Autostart
         if (on) key.SetValue("Visor", $"\"{Environment.ProcessPath}\"");
         else key.DeleteValue("Visor", false);
     }
+
+    /// <summary>То же, но отказ Windows (политика, права) не роняет Visor, а показывается строкой в острове.</summary>
+    public static void TrySet(bool on)
+    {
+        try { Set(on); }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            S.Say("Windows не дал изменить автозапуск: " + e.Message);
+        }
+    }
+
+    public static bool EnabledSafe
+    {
+        get
+        {
+            try { return Enabled; }
+            catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; }
+        }
+    }
 }
 
 /// <summary>Глобальная клавиша: RegisterHotKey на окне острова.</summary>
@@ -716,58 +752,65 @@ internal static class GlobalHotKey
 /// <summary>Лимиты Codex у самого Codex (codex app-server), лимиты Claude по входу claude.</summary>
 internal static class LimitSources
 {
-    public static string? CodexPath()
+    public static string CodexAuthPath => CodexLimits.AuthPath(WinEnv.UserProfile, Environment.GetEnvironmentVariable("CODEX_HOME"));
+
+    /// <summary>Спрашивает лимиты у codex app-server. Всегда возвращает состояние с причиной: не найден, не вошёл, не ответил.</summary>
+    public static async Task<CodexLimits.Reply> Codex()
     {
-        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        var dirs = path.Split(';').Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm"));
-        foreach (var dir in dirs)
-        {
-            foreach (var name in new[] { "codex.cmd", "codex.exe" })
-            {
-                try
-                {
-                    var full = Path.Combine(dir.Trim(), name);
-                    if (File.Exists(full)) return full;
-                }
-                catch (ArgumentException) { }
-            }
-        }
-        return null;
+        if (WinEnv.Find(AgentTarget.Codex) is not { } codex) return new CodexLimits.Reply(CodexState.NotFound, Error: "Codex не найден");
+        var reply = await AskCodex(codex);
+        // Без файла входа любая неудача значит одно: в Codex ещё не вошли.
+        if (reply.State != CodexState.Ok && !File.Exists(CodexAuthPath))
+            return new CodexLimits.Reply(CodexState.NotSignedIn, Error: "Codex: войдите в аккаунт");
+        return reply;
     }
 
-    public static async Task<PlanUsage?> Codex()
+    private static async Task<CodexLimits.Reply> AskCodex(string codex)
     {
-        if (CodexPath() is not { } codex) return null;
+        Process p;
         try
         {
-            var info = new ProcessStartInfo("cmd.exe", $"/c \"\"{codex}\" app-server\"")
+            var command = CliLaunch.Hidden(codex, "app-server");
+            var info = new ProcessStartInfo(command.File, command.Arguments)
             {
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                UseShellExecute = false, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8,
+                UseShellExecute = false, CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardInputEncoding = new UTF8Encoding(false),
+                WorkingDirectory = WinEnv.UserProfile,
             };
-            using var p = Process.Start(info)!;
+            info.Environment["PATH"] = WinEnv.PathWith(codex);
+            p = Process.Start(info) ?? throw new InvalidOperationException("процесс не создан");
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return new CodexLimits.Reply(CodexState.Failed, Error: "Не удалось запустить codex: " + e.Message);
+        }
+        using (p)
+        {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            await p.StandardInput.WriteAsync(
-                "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"visor\",\"version\":\"1\"}}}\n" +
-                "{\"method\":\"initialized\"}\n{\"id\":2,\"method\":\"account/rateLimits/read\"}\n");
-            await p.StandardInput.FlushAsync();
             try
             {
+                // Ошибки codex пишет в stderr: их нужно вычитывать, иначе он встанет на заполненном канале.
+                _ = p.StandardError.ReadToEndAsync(timeout.Token);
+                await p.StandardInput.WriteAsync(CodexLimits.Request);
+                await p.StandardInput.FlushAsync();
                 while (await p.StandardOutput.ReadLineAsync(timeout.Token) is { } line)
-                {
-                    JsonNode? node;
-                    try { node = JsonNode.Parse(line); } catch (Exception) { continue; }
-                    if (node?["id"] is not JsonValue id || !id.TryGetValue<int>(out var n) || n != 2) continue;
-                    return node["result"] is JsonObject result ? PlanParser.Codex(result, DateTimeOffset.UtcNow) : null;
-                }
+                    if (CodexLimits.Read(line, DateTimeOffset.UtcNow) is { } reply) return reply;
+                return new CodexLimits.Reply(CodexState.Failed, Error: "Codex закрылся, не ответив на запрос лимитов.");
+            }
+            catch (OperationCanceledException)
+            {
+                return new CodexLimits.Reply(CodexState.Failed, Error: "Codex не ответил за 15 секунд.");
+            }
+            catch (IOException e)
+            {
+                return new CodexLimits.Reply(CodexState.Failed, Error: "Codex оборвал связь: " + e.Message);
             }
             finally
             {
-                try { p.Kill(true); } catch (Exception) { }
+                try { if (!p.HasExited) p.Kill(true); } catch (Exception) { }
             }
         }
-        catch (Exception) { }
-        return null;
     }
 
     public static async Task<(PlanUsage? Usage, string? Error)> Claude(HttpClient http)
@@ -792,15 +835,128 @@ internal static class LimitSources
         catch (Exception) { return (null, ClaudeUsage.Text(ClaudeUsage.Failure.Network)); }
     }
 
-    /// <summary>Открывает терминал с claude auth login: браузер попросит подтвердить вход, это делает сам пользователь.</summary>
-    public static void OpenLogin()
+    /// <summary>Видимое окно консоли с командой агента (claude auth login, codex login): браузер попросит подтвердить вход,
+    /// это делает сам пользователь. Программа запускается по полному пути, поэтому «не найдена в PATH» здесь не бывает.
+    /// Если она завершилась с ошибкой, окно ждёт клавишу: причина остаётся на экране.</summary>
+    public static Process OpenConsole(string cliPath, string arguments)
+    {
+        var command = CliLaunch.Console(cliPath, arguments);
+        var info = new ProcessStartInfo(command.File, command.Arguments)
+        {
+            UseShellExecute = false, CreateNoWindow = false, WorkingDirectory = WinEnv.UserProfile,
+        };
+        info.Environment["PATH"] = WinEnv.PathWith(cliPath);
+        return Process.Start(info) ?? throw new InvalidOperationException("Windows не запустил консоль.");
+    }
+
+    public static string? ReadClaudeCredentials()
+    {
+        try { return File.ReadAllText(ClaudeUsage.CredentialsPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+}
+
+/// <summary>Окружение Windows для поиска программ агентов: PATH процесса, пользователя и системы и известные папки.</summary>
+internal static class WinEnv
+{
+    public static string UserProfile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    private static string? RegistryPath(RegistryKey root, string subKey)
     {
         try
         {
-            Process.Start(new ProcessStartInfo("cmd.exe", "/k echo Вход в claude для лимитов Visor. Подтвердите вход в браузере. && claude auth login") { UseShellExecute = true });
+            using var key = root.OpenSubKey(subKey);
+            return key?.GetValue("Path") as string;
         }
-        catch (Exception) { }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return null; }
     }
+
+    /// <summary>Visor запущен из Проводника или автозапуска, и его PATH бывает старее, чем в новом окне терминала:
+    /// к нему добавляется PATH пользователя и системы из реестра.</summary>
+    public static string PathVar() => string.Join(';', new[]
+    {
+        Environment.GetEnvironmentVariable("PATH"),
+        RegistryPath(Registry.CurrentUser, "Environment"),
+        RegistryPath(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+    }.Where(p => !string.IsNullOrWhiteSpace(p)));
+
+    /// <summary>PATH для запускаемой программы: её папка первой, чтобы .cmd-обёртка npm нашла соседний node.</summary>
+    public static string PathWith(string cliPath) => Path.GetDirectoryName(cliPath) + ";" + PathVar();
+
+    public static CliEnv Cli() => new(
+        PathVar(), UserProfile,
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+        Environment.GetEnvironmentVariable("NVM_HOME"), Environment.GetEnvironmentVariable("NVM_SYMLINK"),
+        File.Exists, dir => Directory.Exists(dir) ? Directory.EnumerateDirectories(dir) : []);
+
+    public static string? Find(AgentTarget target) => CliLocator.Find(target.Command(), Cli());
+
+    /// <summary>Какие программы агентов есть на компьютере.</summary>
+    public static HashSet<AgentTarget> FindAll()
+    {
+        var env = Cli();
+        return AgentTargets.All.Where(t => CliLocator.Find(t.Command(), env) != null).ToHashSet();
+    }
+}
+
+/// <summary>Мониторы и их рабочие области (без панели задач) в единицах WPF.</summary>
+internal static class Monitors
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor, Work;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint { public int X, Y; }
+
+    private delegate bool MonitorEnumProc(nint monitor, nint dc, nint rect, nint data);
+
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(nint dc, nint clip, MonitorEnumProc callback, nint data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
+
+    public sealed record Screen(string Name, ScreenRect Work, bool Primary);
+
+    /// <summary>Сколько единиц WPF в одном пикселе экрана (1 при 100 %, 0,8 при 125 %).</summary>
+    public static double Scale(System.Windows.Media.Visual visual) =>
+        PresentationSource.FromVisual(visual)?.CompositionTarget is { } target ? target.TransformFromDevice.M11 : 1;
+
+    /// <summary>Все мониторы, основной первым. Без ответа Windows — один экран по SystemParameters.</summary>
+    public static List<Screen> All(double scale)
+    {
+        var found = new List<Screen>();
+        try
+        {
+            EnumDisplayMonitors(0, 0, (monitor, _, _, _) =>
+            {
+                var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>(), Device = "" };
+                if (GetMonitorInfoW(monitor, ref info))
+                    found.Add(new Screen(info.Device, new ScreenRect(info.Work.Left * scale, info.Work.Top * scale,
+                        (info.Work.Right - info.Work.Left) * scale, (info.Work.Bottom - info.Work.Top) * scale), (info.Flags & 1) != 0));
+                return true;
+            }, 0);
+        }
+        catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException) { }
+        if (found.Count == 0)
+        {
+            var work = SystemParameters.WorkArea;
+            found.Add(new Screen("", new ScreenRect(work.X, work.Y, work.Width, work.Height), true));
+        }
+        return found.OrderByDescending(s => s.Primary).ToList();
+    }
+
+    /// <summary>Курсор в единицах WPF.</summary>
+    public static Point Cursor(double scale) => GetCursorPos(out var p) ? new Point(p.X * scale, p.Y * scale) : new Point();
 }
 
 /// <summary>Пипетка: прозрачное окно на весь рабочий стол, клик берёт цвет пикселя под курсором.</summary>

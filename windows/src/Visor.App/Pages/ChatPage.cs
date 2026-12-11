@@ -27,8 +27,8 @@ internal sealed class ChatPage(IslandWindow window) : Page
         }
         var top = U.Row(tabs,
             chat.HasKey ? U.Muted(chat.Model(chat.Provider), 11) : null,
-            chat.HasKey && chat.Messages.Count > 0 ? U.Btn("Очистить", chat.Clear) : null,
-            chat.HasKey ? U.Btn("Убрать ключ", () => chat.RemoveKey(chat.Provider)) : null,
+            chat.HasKey && chat.Messages.Count > 0 ? U.Btn("Очистить", chat.Clear, tip: "Стереть переписку с этой моделью.") : null,
+            chat.HasKey ? U.Btn("Убрать ключ", () => chat.RemoveKey(chat.Provider), tip: "Удалить сохранённый ключ этой модели с компьютера.") : null,
             U.IconBtn("\uE713", () => window.OpenSettings(SettingsTab.Chat), "Все модели и ключи"));
 
         UIElement body;
@@ -37,7 +37,8 @@ internal sealed class ChatPage(IslandWindow window) : Page
             _key.Password = "";
             body = U.DevCard($"{chat.Provider.Title()}: подключение",
                 U.Muted($"Нужен ваш ключ {chat.Provider.Title()}. Нажмите «Создать ключ», скопируйте его и вставьте сюда. Ключ хранится зашифрованным в вашей учётной записи Windows и уходит только на сервер {chat.Provider.Title()}. Запросы оплачиваете вы по своему тарифу.", 12.5, wrap: true),
-                U.Row(U.Reuse(_key), U.Btn("Сохранить", () => chat.SaveKey(_key.Password, chat.Provider), "Primary"), U.Btn("Создать ключ", () => U.Open(chat.Provider.KeyPage()))));
+                U.Row(U.Reuse(_key), U.Btn("Сохранить", () => chat.SaveKey(_key.Password, chat.Provider), "Primary", "Ключ шифруется под вашей учётной записью Windows и уходит только на сервер этой модели."),
+                    U.Btn("Создать ключ", () => U.Open(chat.Provider.KeyPage()), tip: "Откроется страница ключей этой модели в браузере.")));
             ((FrameworkElement)body).VerticalAlignment = VerticalAlignment.Top;
         }
         else
@@ -50,7 +51,7 @@ internal sealed class ChatPage(IslandWindow window) : Page
             _scroll = U.Scroll(list);
             _input.Tag = "Сообщение";
             var bottom = U.V(6, chat.Error != null ? U.T(chat.Error, 11.5, U.Res("Error"), wrap: true) : null,
-                U.Row(U.Reuse(_input), U.Btn("Отправить", Send, "Primary")));
+                U.Row(U.Reuse(_input), U.Btn("Отправить", Send, "Primary", "Отправить вопрос модели.", "Enter")));
             var grid = new Grid();
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

@@ -10,8 +10,6 @@ using Visor.Core;
 
 namespace Visor.App;
 
-public enum MediaSub { Player, Teleprompter, Notes }
-
 /// <summary>Вкладка «Медиа», как на Mac (MediaView.swift): плеер с выбором сервиса, текстом песни и поиском, телесуфлёр, заметки.</summary>
 internal sealed class MediaPage : Page
 {
@@ -122,34 +120,41 @@ internal sealed class MediaPage : Page
 
     public override void Tick() { }
 
-    public override bool Key(Key key)
+    public MediaSub Sub => _sub;
+
+    /// <summary>Открыт текст песни или крупная обложка: Esc сначала закрывает их.</summary>
+    public bool LayerOpen => _sub == MediaSub.Player && (_showCover || _showLyrics);
+
+    public override bool Run(IslandCommand command)
     {
-        if (_sub == MediaSub.Player && !Model.SourcesVisible && Model.NowPlaying != null)
+        var playing = !Model.SourcesVisible && Model.NowPlaying != null;
+        switch (command)
         {
-            switch (key)
-            {
-                case System.Windows.Input.Key.Space: _ = S.Media.TogglePlay(); return true;
-                case System.Windows.Input.Key.N: _ = S.Media.Next(); return true;
-                case System.Windows.Input.Key.P: _ = S.Media.Previous(); return true;
-                case System.Windows.Input.Key.Escape when _showCover || _showLyrics:
-                    _showCover = false;
-                    _showLyrics = false;
-                    Refresh();
-                    return true;
-            }
+            case IslandCommand.SubPrev or IslandCommand.SubNext:
+                Switch(KeyRouter.Cycle(Enum.GetValues<MediaSub>(), _sub, command == IslandCommand.SubNext ? 1 : -1));
+                return true;
+            case IslandCommand.MediaBack:
+                _showCover = false;
+                _showLyrics = false;
+                Refresh();
+                return true;
+            case IslandCommand.PlayPause when playing: _ = S.Media.TogglePlay(); return true;
+            case IslandCommand.NextTrack when playing: _ = S.Media.Next(); return true;
+            case IslandCommand.PreviousTrack when playing: _ = S.Media.Previous(); return true;
+            case IslandCommand.SeekForward or IslandCommand.SeekBack when playing:
+                // Shift со стрелками перематывает на 10 секунд, если программа отдаёт позицию.
+                if (Model.NowPlaying is { Live: true, Duration: { } duration, Position: not null } track)
+                    _ = S.Media.Seek(Math.Clamp(track.PositionAt(DateTimeOffset.UtcNow) + (command == IslandCommand.SeekForward ? 10 : -10), 0, duration));
+                return true;
+            case IslandCommand.PrompterToggle: S.Teleprompter.Toggle(); Refresh(); return true;
+            case IslandCommand.PrompterRewind: S.Teleprompter.Rewind(); PlacePrompter(); return true;
+            case IslandCommand.PrompterFaster or IslandCommand.PrompterSlower:
+                S.Teleprompter.SetSpeed(S.Teleprompter.Speed + (command == IslandCommand.PrompterFaster ? 10 : -10));
+                Refresh();
+                return true;
+            default:
+                return false;
         }
-        if (_sub == MediaSub.Teleprompter)
-        {
-            if (key == System.Windows.Input.Key.Space) { S.Teleprompter.Toggle(); Refresh(); return true; }
-            if (key == System.Windows.Input.Key.R) { S.Teleprompter.Rewind(); PlacePrompter(); return true; }
-        }
-        if (key is System.Windows.Input.Key.Up or System.Windows.Input.Key.Down)
-        {
-            var all = Enum.GetValues<MediaSub>();
-            Switch(all[(Array.IndexOf(all, _sub) + (key == System.Windows.Input.Key.Down ? 1 : all.Length - 1)) % all.Length]);
-            return true;
-        }
-        return false;
     }
 
     private void Switch(MediaSub sub)
@@ -253,8 +258,8 @@ internal sealed class MediaPage : Page
             Width = 92, Height = 88, Margin = new Thickness(5, 0, 5, 0), CornerRadius = new CornerRadius(12),
             Background = U.Res("Card"), BorderBrush = U.Res("CardBorder"), BorderThickness = new Thickness(1), Cursor = Cursors.Hand,
             Child = U.V(5, logo, name, sub).Also(p => p.VerticalAlignment = VerticalAlignment.Center),
-            ToolTip = installed ? "Открыть приложение и показывать его в плеере." : "Открыть сайт сервиса.",
         };
+        tile.Hint(app.Name, installed ? "Открыть приложение и показывать его в плеере." : "Приложение не установлено: откроется сайт сервиса.");
         U.AutomationName(tile, app.Name);
         tile.MouseEnter += (_, _) => tile.Background = U.Res("Hover");
         tile.MouseLeave += (_, _) => tile.Background = U.Res("Card");
@@ -379,8 +384,8 @@ internal sealed class MediaPage : Page
         {
             Height = 20, Padding = new Thickness(7, 0, 7, 0), CornerRadius = new CornerRadius(10), Background = U.Res("Hover"), Cursor = Cursors.Hand,
             Child = U.H(4, U.Icon("", 9.5, U.Res("Muted")), U.Muted("Сменить", 10.5)),
-            ToolTip = "Выбрать другой сервис",
         };
+        change.Hint("Сменить", "Выбрать другой сервис: Spotify, Apple Music, Яндекс Музыка.");
         change.OnClick(() =>
         {
             Model.ShowSources = true;
@@ -458,13 +463,21 @@ internal sealed class MediaPage : Page
     {
         var b = new Button
         {
-            Width = size, Height = size, Cursor = Cursors.Hand, ToolTip = tip, FocusVisualStyle = null,
+            Width = size, Height = size, Cursor = Cursors.Hand, FocusVisualStyle = null,
             Template = RoundTemplate(),
             Background = filled ? fill ?? Brushes.White : U.Res("Hover"),
             Foreground = filled ? fore ?? Brushes.Black : Brushes.White,
             Content = U.Icon(glyph, size * 0.36).Also(t => { t.Foreground = filled ? fore ?? Brushes.Black : Brushes.White; t.HorizontalAlignment = HorizontalAlignment.Center; }),
         };
         U.AutomationName(b, tip);
+        // «Пауза (пробел)» → название «Пауза» и клавиша «Пробел» в подсказке.
+        var open = tip.LastIndexOf(" (", StringComparison.Ordinal);
+        if (open > 0 && tip.EndsWith(')'))
+        {
+            var key = tip[(open + 2)..^1];
+            b.Hint(tip[..open], null, char.ToUpperInvariant(key[0]) + key[1..]);
+        }
+        else b.Hint(tip);
         b.Click += (_, _) => click();
         return b;
     }
@@ -864,7 +877,7 @@ internal sealed class MediaPage : Page
             }
             _noteEditor.FontSize = 13.5;
             var buttons = U.H(8,
-                U.Btn(current.Pinned ? "Открепить" : "Закрепить", () => store.TogglePin(current.Id)),
+                U.Btn(current.Pinned ? "Открепить" : "Закрепить", () => store.TogglePin(current.Id), tip: "Закреплённая заметка стоит первой в списке."),
                 U.Btn(_confirmDelete ? "Точно удалить?" : "Удалить", () =>
                 {
                     if (_confirmDelete)

@@ -4,18 +4,40 @@ namespace Visor.App;
 
 public partial class App : Application
 {
+    /// <summary>Visor запущен самим собой после обновления: прежний процесс ещё закрывается.</summary>
+    public const string UpdatedFlag = "--updated";
+
+    /// <summary>Visor.exe --snapshot &lt;папка&gt;: нарисовать все экраны в PNG и выйти.</summary>
+    public const string SnapshotFlag = "--snapshot";
+
     private Mutex? _single;
+    private bool _owner;
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // Второй запуск ничего не открывает: Visor уже висит у верхнего края.
-        _single = new Mutex(true, "Visor.Windows.SingleInstance", out var first);
-        if (!first)
+        base.OnStartup(e);
+        var snapshot = Array.IndexOf(e.Args, SnapshotFlag);
+        if (snapshot >= 0)
+        {
+            // Код выхода 1, если какой-то экран нарисовать не удалось: по нему падает шаг в GitHub Actions.
+            var code = Snapshot.Run(snapshot + 1 < e.Args.Length ? e.Args[snapshot + 1] : "snapshots");
+            Environment.ExitCode = code;
+            Shutdown(code);
+            return;
+        }
+        // Второй запуск ничего не открывает: Visor уже висит у края экрана.
+        _single = new Mutex(true, "Visor.Windows.SingleInstance", out _owner);
+        if (!_owner && e.Args.Contains(UpdatedFlag))
+        {
+            // После обновления новая версия стартует, пока старая ещё закрывается: ждём, пока она отпустит замок.
+            try { _owner = _single.WaitOne(TimeSpan.FromSeconds(15)); }
+            catch (AbandonedMutexException) { _owner = true; }
+        }
+        if (!_owner)
         {
             Shutdown();
             return;
         }
-        base.OnStartup(e);
         S.Start();
         Updater.Start();
         MainWindow = new IslandWindow();
@@ -25,6 +47,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         S.Stop();
+        if (_owner) _single?.ReleaseMutex();
         _single?.Dispose();
         base.OnExit(e);
     }

@@ -15,11 +15,17 @@
         FontFamily="{StaticResource UiFont}"
         Foreground="{StaticResource Text}"
         TextOptions.TextFormattingMode="Display">
-    <Grid>
-        <!-- Свёрнутый: чёрная плашка у верхнего края, в ней глазик и/или таблетка. -->
+    <!-- Размер «компактный / обычный / крупный» — масштаб всего содержимого (RootScale). Внешняя сетка без масштаба:
+         её рисует режим снимков, и в снимок попадает уже увеличенный остров. -->
+    <Grid x:Name="Root">
+      <Grid x:Name="Scaled">
+        <Grid.LayoutTransform>
+            <ScaleTransform x:Name="RootScale" />
+        </Grid.LayoutTransform>
+
+        <!-- Свёрнутый: плашка у края экрана, в ней глазик и/или таблетка. Её можно перетащить к любому краю. -->
         <Border x:Name="ClosedBar" Background="Black" CornerRadius="0,0,12,12" Height="32" Padding="10,0"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Cursor="Hand"
-                MouseLeftButtonUp="ClosedBar_LeftClick">
+                HorizontalAlignment="Center" VerticalAlignment="Top" Cursor="Hand">
             <StackPanel x:Name="Wings" Orientation="Horizontal" VerticalAlignment="Center">
                 <!-- Глазик: кольцо цвета агента и зрачок-состояние, который смотрит на курсор. -->
                 <Grid x:Name="Eye" Width="22" Height="22">
@@ -57,16 +63,9 @@
             </StackPanel>
         </Border>
 
-        <!-- Раскрытый остров: тёмное «стекло» как на Mac (снимок цвета без размытия), сверху переход в чёрный, тонкая светлая кромка. -->
+        <!-- Раскрытый остров: тёмное «стекло» как на Mac (без размытия), у края экрана переход в чёрный, тонкая светлая кромка.
+             Фон, скругления и кромку задаёт код (ApplyLook): они зависят от оформления и от края, к которому прижат остров. -->
         <Border x:Name="OpenPanel" Visibility="Collapsed" CornerRadius="0,0,26,26" BorderThickness="1,0,1,1" Width="860" Padding="14,10,14,16">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#FF000000" Offset="0" />
-                    <GradientStop Color="#FF0D0F14" Offset="0.12" />
-                    <GradientStop Color="#FA212633" Offset="0.32" />
-                    <GradientStop Color="#FA212633" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
             <Border.BorderBrush>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Color="#00FFFFFF" Offset="0" />
@@ -76,11 +75,17 @@
             </Border.BorderBrush>
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" />
+                    <StackPanel x:Name="RightRail" DockPanel.Dock="Right" Orientation="Horizontal" />
                     <StackPanel x:Name="TabRail" Orientation="Horizontal" />
                 </DockPanel>
+                <!-- Строки-вопросы над страницей: «Вышла версия X. Обновить?», «Запускать при входе?», сообщение об ошибке. Сами не исчезают. -->
+                <StackPanel x:Name="Banners" DockPanel.Dock="Top" />
                 <ContentControl x:Name="PageHost" Height="300" Focusable="False" />
             </DockPanel>
         </Border>
+
+        <!-- Подсказки при наведении рисуются поверх острова в его же координатах (HintCenter). -->
+        <Canvas x:Name="HintLayer" IsHitTestVisible="False" />
+      </Grid>
     </Grid>
 </Window>

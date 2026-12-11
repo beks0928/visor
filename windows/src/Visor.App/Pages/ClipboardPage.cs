@@ -34,7 +34,7 @@ internal sealed class ClipboardPage : Page
             b.Margin = new Thickness(0, 0, 2, 0);
             formats.Children.Add(b);
         }
-        var picker = U.Btn("", () => ColorPicker.Pick(store.AddPicked), tip: "Пипетка: цвет с любого места экрана попадёт в историю и в буфер.");
+        var picker = U.Btn("", () => ColorPicker.Pick(store.AddPicked)).Hint("Пипетка", "Щёлкните по любому месту экрана: цвет попадёт в историю и в буфер. Esc отменяет.");
         picker.Content = U.H(5, U.Icon("", 11), U.T("Пипетка", 12.5, weight: FontWeights.Medium));
         var head = U.Row(U.H(8, U.T("Буфер", 15, weight: FontWeights.SemiBold), store.Flash != null ? U.T(store.Flash, 12, U.Res("Done")) : null),
             U.Muted("Цвет копируется как", 11), formats, picker);
@@ -73,7 +73,7 @@ internal sealed class ClipboardPage : Page
         if (item.Pinned) row.Background = U.Res("Selected");
         row.Margin = new Thickness(0, 6, 0, 0);
         row.Padding = new Thickness(12, 0, 8, 0);
-        row.ToolTip = item.Text.Length > 300 ? item.Text[..300] + "…" : item.Text;
+        row.Hint("Скопировать", Text.OneLine(item.Text, 160));
         return row.OnClick(() => store.Copy(item));
     }
 
@@ -96,11 +96,12 @@ internal sealed class ClipboardPage : Page
             {
                 Height = 28, MinWidth = 110, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(0, 0, 6, 6), CornerRadius = new CornerRadius(14),
                 Background = U.Res("Card"), BorderBrush = s.Pinned ? U.Hex("#73FFFFFF") : U.Res("CardBorder"), BorderThickness = new Thickness(1),
-                Cursor = System.Windows.Input.Cursors.Hand, ToolTip = s.Text,
+                Cursor = System.Windows.Input.Cursors.Hand,
                 Child = U.Row(U.H(4, Small(s.Pinned ? "" : "", () => store.ToggleSnippetPin(s.Id), s.Pinned ? "Открепить" : "Закрепить", s.Pinned, 10).Also(b => b.Width = 20),
                     U.T(s.Title, 12)), Small("", () => store.RemoveSnippet(s.Id), "Удалить", size: 8).Also(b => b.Width = 20)),
             };
             var snippet = s;
+            chip.Hint(s.Title, Text.OneLine(s.Text, 160));
             wrap.Children.Add(chip.OnClick(() => store.Copy(snippet)));
         }
         var add = new Border

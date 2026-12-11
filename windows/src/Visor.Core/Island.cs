@@ -70,7 +70,7 @@ public static class IslandTabs
     };
 }
 
-public enum SettingsTab { General, Tabs, Keys, Sound, Agents, Calendars, Awake, Chat }
+public enum SettingsTab { General, Look, Tabs, Keys, Sound, Agents, Calendars, Awake, Chat }
 
 public static class SettingsTabs
 {
@@ -79,6 +79,7 @@ public static class SettingsTabs
     public static string Title(this SettingsTab t) => t switch
     {
         SettingsTab.General => "Основные",
+        SettingsTab.Look => "Оформление",
         SettingsTab.Tabs => "Вкладки",
         SettingsTab.Keys => "Клавиши",
         SettingsTab.Sound => "Звук",
@@ -144,6 +145,9 @@ public sealed class IslandPrefs
         // «Агенты» остаются всегда, иначе остров может остаться без единой вкладки.
         EnabledTabs = (savedTabs ?? IslandTabs.All).Append(IslandTab.Agents).ToHashSet();
         Tab = ParseTab(_d.String("island.tab")) is { } t && EnabledTabs.Contains(t) ? t : IslandTab.Agents;
+        EnabledModules = (_d.Strings("island.modules") ?? [])
+            .Select(raw => IslandModules.All.Cast<IslandModule?>().FirstOrDefault(m => m!.Value.Key() == raw))
+            .Where(m => m != null).Select(m => m!.Value).ToHashSet();
     }
 
     private static IslandTab? ParseTab(string? raw) => IslandTabs.All.Cast<IslandTab?>().FirstOrDefault(t => t!.Value.Key() == raw);
@@ -165,6 +169,15 @@ public sealed class IslandPrefs
     public IslandTab Tab { get; private set; }
     public List<IslandTab> TabOrder { get; private set; }
     public HashSet<IslandTab> EnabledTabs { get; }
+    /// <summary>Модули вкладки «Dev» со страницы «+»: порты, GitHub, Vercel. По умолчанию выключены, как на Mac.</summary>
+    public HashSet<IslandModule> EnabledModules { get; }
+
+    public void SetModule(IslandModule module, bool enabled)
+    {
+        if (enabled) EnabledModules.Add(module); else EnabledModules.Remove(module);
+        _d.Set("island.modules", IslandModules.All.Where(EnabledModules.Contains).Select(m => m.Key()).ToList());
+        Changed?.Invoke();
+    }
 
     public bool TemporarilyHidden(DateTimeOffset now) => HiddenUntil is { } until && until > now;
 
@@ -220,6 +233,20 @@ public sealed class IslandPrefs
         _d.Set("island.tabOrder", TabOrder.Select(t => t.Key()).ToList());
         Changed?.Invoke();
     }
+
+    /// <summary>Перетаскивание: вкладка встаёт на место другой, остальные сдвигаются.</summary>
+    public void MoveTab(IslandTab tab, IslandTab onto)
+    {
+        var from = TabOrder.IndexOf(tab);
+        var to = TabOrder.IndexOf(onto);
+        if (from < 0 || to < 0 || from == to) return;
+        TabOrder.RemoveAt(from);
+        TabOrder.Insert(to, tab);
+        _d.Set("island.tabOrder", TabOrder.Select(t => t.Key()).ToList());
+        Changed?.Invoke();
+    }
+
+    public bool TabOrderIsDefault => TabOrder.SequenceEqual(IslandTabs.All);
 
     public void ResetTabOrder()
     {

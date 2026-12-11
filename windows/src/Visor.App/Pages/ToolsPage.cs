@@ -23,7 +23,16 @@ internal sealed class ToolsPage : Page
     private bool _translating;
     private List<RateHistory.Point> _history = [];
     private string _historyKey = "";
+    private string _resultKey = "";
     private bool _wired;
+
+    public override bool Run(IslandCommand command)
+    {
+        if (command is not (IslandCommand.SubPrev or IslandCommand.SubNext)) return false;
+        _sub = _sub == ToolsSub.Line ? ToolsSub.Translate : ToolsSub.Line;
+        Refresh();
+        return true;
+    }
 
     public override void Shown()
     {
@@ -70,14 +79,17 @@ internal sealed class ToolsPage : Page
         currency.Children.Add(U.Muted("Валюта по умолчанию").Margin(0, 0, 8, 0));
         foreach (var code in Popular)
             currency.Children.Add(U.Btn(code, () => S.SetDefaultCurrency(code), S.DefaultCurrency == code ? "Selected" : "Flat").Margin(0, 0, 2, 0));
-        var more = new ComboBox { Width = 80, ToolTip = "Другая валюта" };
+        var more = new ComboBox { Width = 86 }.Hint("Другая валюта", "Валюта, в которую строка переводит по умолчанию.");
+        U.AutomationName(more, "Другая валюта");
         foreach (var code in More) more.Items.Add(code);
         if (More.Contains(S.DefaultCurrency)) more.SelectedItem = S.DefaultCurrency;
         more.SelectionChanged += (_, _) => { if (more.SelectedItem is string c) S.SetDefaultCurrency(c); };
         currency.Children.Add(more);
         var rates = S.Rates;
-        var stamp = U.Muted(rates.LastError ?? $"Курс от {rates.Table.Updated.ToLocalTime():d MMMM, HH:mm}", 11);
-        return U.V(10, U.Reuse(_input), U.Reuse(_result), U.Row(currency, stamp));
+        var stamp = U.Muted(rates.LastError ?? (rates.IsRefreshing ? "Обновляю курсы…" : $"Курс от {rates.Table.Updated.ToLocalTime():d MMMM, HH:mm}"), 11);
+        var reload = U.IconBtn("", () => _ = rates.Refresh(), "Обновить курсы", size: 26, detail: "Курсы валют обновляются сами раз в час.");
+        reload.IsEnabled = !rates.IsRefreshing;
+        return U.V(10, U.Reuse(_input), U.Reuse(_result), U.Row(currency, stamp, reload));
     }
 
     private ToolResult? Current() => ToolsEngine.Evaluate(_input.Text, S.Rates.Table, S.DefaultCurrency);
@@ -90,9 +102,14 @@ internal sealed class ToolsPage : Page
     private void DrawResult()
     {
         var result = Current();
+        if (result?.Pair is { } shown) LoadHistory(shown);
+        // Ответ не изменился: карточку и график не трогаем, иначе наведение на график сбрасывалось бы при каждом обновлении острова.
+        var key = $"{_input.Text}|{S.DefaultCurrency}|{S.Rates.Table.Updated.Ticks}|{_history.Count}|{_historyKey}";
+        if (key == _resultKey && _result.Child != null) return;
+        _resultKey = key;
         if (result == null)
         {
-            _result.Child = string.IsNullOrWhiteSpace(_input.Text) ? U.Muted("Считает примеры, проценты, единицы и валюты. Enter копирует ответ.", 12, wrap: true)
+            _result.Child = string.IsNullOrWhiteSpace(_input.Text) ? Examples()
                 : U.Muted("Не понял запрос. Примеры: «2,5к$ в рублях», «НДС 12% от 150 000», «72 f в c», «10 метров в секунду в км/ч».", 12, wrap: true);
             _result.Padding = new Thickness(4, 6, 4, 6);
             _result.Background = null;
@@ -102,7 +119,7 @@ internal sealed class ToolsPage : Page
         var lines = new List<UIElement?> { head };
         if (result.Detail != null) lines.Add(U.Muted(result.Detail, 12));
         if (result.Extras is { Count: > 0 } extras) lines.Add(U.Muted(string.Join("  ·  ", extras), 12));
-        lines.Add(U.H(8, U.Btn("Скопировать " + result.Value, () => S.Clipboard.CopyPlain(result.Value), "Primary", "Enter"),
+        lines.Add(U.H(8, U.Btn("Скопировать " + result.Value, () => S.Clipboard.CopyPlain(result.Value), "Primary", "Ответ уходит в буфер обмена.", "Enter"),
             U.Muted(KindTitle(result.Kind), 11)));
         UIElement content = U.V(6, lines.ToArray());
         if (result.Pair is { } pair)
@@ -114,6 +131,29 @@ internal sealed class ToolsPage : Page
         _result.Padding = new Thickness(14);
         _result.Background = U.Res("Card");
         _result.CornerRadius = new CornerRadius(14);
+    }
+
+    private static readonly string[] Samples =
+        ["310$ в тенге", "100 долларов", "5000 тг в евро", "€50 to usd", "2.5к фунтов в рубли", "15% от 84 000", "84000 + 15%", "12*(3+4)", "5 миль в км", "72 f в c", "180 см в футы"];
+
+    /// <summary>Пустая строка: что она умеет и примеры, которые подставляются по нажатию (как на Mac).</summary>
+    private UIElement Examples()
+    {
+        var chips = new WrapPanel();
+        foreach (var sample in Samples)
+        {
+            var b = U.Btn(sample, () =>
+            {
+                _input.Text = sample;
+                _input.CaretIndex = sample.Length;
+                _input.Focus();
+            }, "Flat", "Подставить этот пример в строку.");
+            b.Height = 26;
+            b.Padding = new Thickness(10, 0, 10, 0);
+            b.Margin = new Thickness(0, 0, 4, 4);
+            chips.Children.Add(b);
+        }
+        return U.V(8, U.Muted("Сумма и валюта, единицы, проценты, выражение. Enter копирует ответ.", 12, wrap: true), chips);
     }
 
     private static string KindTitle(ToolKind kind) => kind switch
@@ -137,22 +177,82 @@ internal sealed class ToolsPage : Page
         }, Visor.Core.Ui.Scheduler());
     }
 
-    /// <summary>График курса за 30 дней. Сумма из строки умножает курс.</summary>
+    /// <summary>График курса за 30 дней, как RateChart на Mac: линия цвета тренда с заливкой, сетка и подписи значений справа, даты снизу.
+    /// Сумма из строки умножает курс. При наведении — вертикальная линия, точка и подпись «дата: значение».</summary>
     private UIElement Chart(CurrencyPair pair)
     {
         if (_history.Count < 2) return U.Muted("История курса загружается…", 11).Also(t => t.VerticalAlignment = VerticalAlignment.Center);
-        const double width = 230, height = 90;
+        const double width = 192, height = 84, axis = 38;
+        var ru = new System.Globalization.CultureInfo("ru-RU");
         var values = _history.Select(p => p.Rate * pair.Amount).ToList();
+        var layout = RateChartMath.Build(values, width, height);
+        var trend = values[^1] >= values[0] ? U.Res("Done") : U.Res("Error");
+        var color = ((SolidColorBrush)trend).Color;
+        double Y(double value) => height - (value - layout.Low) / (layout.High - layout.Low) * height;
+
+        var canvas = new Canvas { Width = width, Height = height, Background = Brushes.Transparent, ClipToBounds = true, Cursor = System.Windows.Input.Cursors.Cross };
+        var labels = new Canvas { Width = axis, Height = height };
         double min = values.Min(), max = values.Max();
-        var span = Math.Max(max - min, max * 0.0001);
-        var line = new Polyline { Stroke = Brushes.White, StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round };
-        for (var i = 0; i < values.Count; i++)
-            line.Points.Add(new Point(i * width / (values.Count - 1), height - (values[i] - min) / span * (height - 8) - 4));
-        var canvas = new Canvas { Width = width, Height = height };
+        foreach (var mark in max > min ? new[] { min, (min + max) / 2, max } : [min])
+        {
+            canvas.Children.Add(new Line { X1 = 0, X2 = width, Y1 = Y(mark), Y2 = Y(mark), Stroke = U.Hex("#14FFFFFF"), StrokeThickness = 1 });
+            var text = U.Muted(RateChartMath.Value(mark), 9);
+            Canvas.SetLeft(text, 5);
+            Canvas.SetTop(text, Math.Clamp(Y(mark) - 6, 0, height - 12));
+            labels.Children.Add(text);
+        }
+        var area = new Polygon
+        {
+            Fill = new LinearGradientBrush(Color.FromArgb(0x59, color.R, color.G, color.B), Color.FromArgb(0, color.R, color.G, color.B), 90),
+        };
+        var line = new Polyline { Stroke = trend, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        foreach (var (x, y) in layout.Points)
+        {
+            line.Points.Add(new Point(x, y));
+            area.Points.Add(new Point(x, y));
+        }
+        area.Points.Add(new Point(width, height));
+        area.Points.Add(new Point(0, height));
+        canvas.Children.Add(area);
         canvas.Children.Add(line);
-        var change = (values[^1] - values[0]) / values[0] * 100;
-        return U.V(4, U.Row(U.Muted("30 дней", 11), U.T($"{(change >= 0 ? "+" : "")}{Num.Ru(change, 2)} %", 11, change >= 0 ? U.Res("Done") : U.Res("Error"))), canvas,
-            U.Row(U.Muted(Num.Ru(min, min < 10 ? 4 : 2), 10), U.Muted(Num.Ru(max, max < 10 ? 4 : 2), 10)));
+
+        // Наведение: линия и точка на ближайшем дне, рядом дата и значение.
+        var guide = new Line { Y1 = 0, Y2 = height, Stroke = U.Hex("#40FFFFFF"), StrokeThickness = 1, Visibility = Visibility.Collapsed };
+        var dot = new Ellipse { Width = 8, Height = 8, Fill = trend, Stroke = U.Hex("#FF16181D"), StrokeThickness = 1.5, Visibility = Visibility.Collapsed };
+        var tipText = U.T("", 10.5, weight: FontWeights.Medium);
+        var tip = new Border
+        {
+            Child = tipText, Padding = new Thickness(6, 2, 6, 3), CornerRadius = new CornerRadius(6), Background = U.Hex("#F0242424"),
+            BorderBrush = U.Res("CardBorder"), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+        };
+        canvas.Children.Add(guide);
+        canvas.Children.Add(dot);
+        canvas.Children.Add(tip);
+        canvas.MouseMove += (_, e) =>
+        {
+            var index = RateChartMath.Nearest(values.Count, width, e.GetPosition(canvas).X);
+            var (x, y) = layout.Points[index];
+            guide.X1 = guide.X2 = x;
+            Canvas.SetLeft(dot, x - 4);
+            Canvas.SetTop(dot, y - 4);
+            tipText.Text = $"{_history[index].Date.ToLocalTime().ToString("d MMM", ru)}: {RateChartMath.Value(values[index])}";
+            tip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(tip, Math.Clamp(x - tip.DesiredSize.Width / 2, 0, Math.Max(0, width - tip.DesiredSize.Width)));
+            // Подпись сверху; если точка сама у верхнего края, то снизу, чтобы не закрывать её.
+            Canvas.SetTop(tip, y < tip.DesiredSize.Height + 8 ? height - tip.DesiredSize.Height : 0);
+            guide.Visibility = dot.Visibility = tip.Visibility = Visibility.Visible;
+        };
+        canvas.MouseLeave += (_, _) => guide.Visibility = dot.Visibility = tip.Visibility = Visibility.Collapsed;
+        U.AutomationName(canvas, $"График курса {pair.From} к {pair.To} за 30 дней");
+
+        string Day(int index) => _history[index].Date.ToLocalTime().ToString("d MMM", ru);
+        var dates = new Grid { Width = width, HorizontalAlignment = HorizontalAlignment.Left };
+        dates.Children.Add(U.Muted(Day(0), 9).Also(t => t.HorizontalAlignment = HorizontalAlignment.Left));
+        dates.Children.Add(U.Muted(Day(_history.Count / 2), 9).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+        dates.Children.Add(U.Muted(Day(_history.Count - 1), 9).Also(t => t.HorizontalAlignment = HorizontalAlignment.Right));
+        return U.V(4,
+            U.Row(U.Muted($"{pair.From} → {pair.To}, 30 дней", 11), U.T(RateChartMath.Change(values[0], values[^1]), 11, trend, FontWeights.SemiBold)),
+            U.H(0, canvas, labels), dates);
     }
 
     // Перевод
@@ -170,7 +270,8 @@ internal sealed class ToolsPage : Page
             _ = Translate();
         };
         U.AutomationName(langs, "Язык перевода");
-        var left = U.V(8, U.Reuse(_source), U.H(8, U.Muted("на"), langs, U.Btn(_translating ? "Перевожу…" : "Перевести", () => _ = Translate(), "Primary")));
+        var left = U.V(8, U.Reuse(_source), U.H(8, U.Muted("на"), langs,
+            U.Btn(_translating ? "Перевожу…" : "Перевести", () => _ = Translate(), "Primary", "Перевод через Google Переводчик, язык исходного текста определяется сам.", "Ctrl+Enter")));
         UIElement right;
         if (_translateError != null) right = U.Muted(_translateError, 12, wrap: true);
         else if (_translated is { } r)

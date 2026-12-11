@@ -55,23 +55,32 @@ public static class U
     }
 
     /// <summary>Кнопка-капсула. kind: null, "Primary", "Danger", "Selected", "Flat".</summary>
-    public static Button Btn(string text, Action click, string? kind = null, string? tip = null)
+    public static Button Btn(string text, Action click, string? kind = null, string? tip = null, params string[] keys)
     {
         var b = new Button { Content = text, Style = Style("PillButton"), Tag = kind };
         b.Click += (_, _) => click();
-        if (tip != null) b.ToolTip = tip;
+        if (tip != null) b.Hint(text, tip, keys);
         return b;
     }
 
-    public static Button IconBtn(string glyph, Action click, string tip, string? kind = "Flat", double size = 30)
+    /// <summary>Круглая кнопка со значком. tip — название в подсказке, detail — что она делает.</summary>
+    public static Button IconBtn(string glyph, Action click, string tip, string? kind = "Flat", double size = 30, string? detail = null, params string[] keys)
     {
-        var b = new Button { Content = glyph, Style = Style("RoundButton"), Tag = kind, ToolTip = tip, Width = size, Height = size };
+        var b = new Button { Content = glyph, Style = Style("RoundButton"), Tag = kind, Width = size, Height = size };
         AutomationName(b, tip);
+        b.Hint(tip, detail, keys);
         b.Click += (_, _) => click();
         return b;
     }
 
     public static void AutomationName(DependencyObject o, string name) => System.Windows.Automation.AutomationProperties.SetName(o, name);
+
+    /// <summary>Подсказка острова при наведении: название, пояснение и клавиши (как .hint на Mac).</summary>
+    public static T Hint<T>(this T element, string title, string? detail = null, params string[] keys) where T : FrameworkElement
+    {
+        HintCenter.Attach(element, new Visor.Core.Hint(title, detail, keys));
+        return element;
+    }
 
     public static StackPanel V(double spacing, params UIElement?[] children) => Stack(Orientation.Vertical, spacing, children);
     public static StackPanel H(double spacing, params UIElement?[] children) => Stack(Orientation.Horizontal, spacing, children);
@@ -238,6 +247,25 @@ public static class U
         return g;
     }
 
+    /// <summary>Меняет долю и цвет готовой полосы Bar, не пересоздавая её.</summary>
+    public static void SetBar(Grid bar, double pct, Brush color)
+    {
+        var filled = Math.Clamp(pct, 1, 100);
+        bar.ColumnDefinitions[0].Width = new GridLength(filled, GridUnitType.Star);
+        bar.ColumnDefinitions[1].Width = new GridLength(100 - filled, GridUnitType.Star);
+        ((Border)bar.Children[1]).Background = color;
+    }
+
+    /// <summary>Выпадающий список в стиле острова.</summary>
+    public static ComboBox Choice<T>(IEnumerable<T> items, T selected, Func<T, string> title, Action<T> choose, double width = 140, string? name = null)
+    {
+        var box = new ComboBox { Width = width };
+        foreach (var item in items) box.Items.Add(new ComboBoxItem { Content = title(item), Tag = item, IsSelected = EqualityComparer<T>.Default.Equals(item, selected) });
+        box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem { Tag: T value }) choose(value); };
+        if (name != null) AutomationName(box, name);
+        return box;
+    }
+
     /// <summary>Две колонки: левая растягивается, правая фиксированной ширины.</summary>
     public static Grid Columns(UIElement left, UIElement right, double rightWidth, double gap = 12)
     {
@@ -323,16 +351,19 @@ public static class U
         return element;
     }
 
-    public static T Tip<T>(this T element, string tip) where T : FrameworkElement
-    {
-        element.ToolTip = tip;
-        return element;
-    }
+    public static T Tip<T>(this T element, string tip) where T : FrameworkElement => element.Hint(tip);
 
+    /// <summary>Открывает ссылку, папку или файл. Если Windows не смог, об этом сказано в острове: молча ничего не происходит только при успехе.</summary>
     public static void Open(string target)
     {
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true }); }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        try
+        {
+            if (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true }) is { } p) p.Dispose();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or System.IO.IOException)
+        {
+            S.Say($"Не удалось открыть {Visor.Core.Text.OneLine(target, 60)}: {e.Message}");
+        }
     }
 }
 
@@ -349,11 +380,43 @@ public abstract class Page
     /// <summary>Вкладку открыли.</summary>
     public virtual void Shown() => Refresh();
 
-    /// <summary>Клавиша, пока вкладка открыта и фокус не в поле ввода.</summary>
-    public virtual bool Key(Key key) => false;
+    /// <summary>Команда с клавиатуры (KeyRouter), пока вкладка открыта и фокус не в поле ввода.</summary>
+    public virtual bool Run(Visor.Core.IslandCommand command) => false;
 
-    /// <summary>Перерисовка раз в секунду (таймеры, часы).</summary>
+    /// <summary>Раз в секунду (таймеры, часы).</summary>
     public virtual void Tick() { }
+
+    /// <summary>Каждый кадр, пока страница открыта (сотые секундомера).</summary>
+    public virtual void Frame() { }
+
+    // Точечное обновление: страница перестраивается, только когда изменилась её структура (shape),
+    // а раз в секунду меняются одни «живые» тексты. Прокрутка, наведение и открытые списки при этом не сбрасываются.
+
+    private readonly List<Action> _live = [];
+    private string? _shape;
+
+    /// <summary>Запоминает, как обновлять элемент, и сразу применяет.</summary>
+    protected T Live<T>(T element, Action<T> update)
+    {
+        update(element);
+        _live.Add(() => update(element));
+        return element;
+    }
+
+    protected void Sync(string shape, Action build)
+    {
+        if (shape == _shape && Host.Content != null)
+        {
+            foreach (var update in _live) update();
+            return;
+        }
+        _live.Clear();
+        _shape = shape;
+        build();
+    }
+
+    /// <summary>Следующий Refresh перестроит страницу целиком.</summary>
+    protected void Invalidate() => _shape = null;
 
     /// <summary>Перестраивает, только если фокус не в поле ввода этой страницы: иначе текст и курсор сбросились бы.</summary>
     protected bool Typing => Keyboard.FocusedElement is TextBox or PasswordBox && Host.IsKeyboardFocusWithin;
