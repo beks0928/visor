@@ -2114,6 +2114,52 @@ enum Snapshot {
                && !SoundEngine.shouldTap(enabled: true, quietHours: true, quietNow: true)
                && UserDefaults(suiteName: "visor-ux-none-\(UUID().uuidString)")?.bool(forKey: "sound.hapticOnPermission") == false)
 
+        // Кнопка плеера: «играть» на паузе не должна превращаться в плавную паузу (ошибка версий 0.1.11–0.1.15),
+        // а команда песне на телефоне выбирается по состоянию до нажатия.
+        func song(_ source: MediaSource, playing: Bool?, system: Bool = false, device: String? = nil) -> NowPlaying {
+            NowPlaying(source: source, title: "t", artist: "a", album: "", duration: nil, position: nil, artworkURL: nil,
+                       isPlaying: playing, fetchedAt: Date(), viaSystem: system, device: device)
+        }
+        let yandexTab = WebService.all.first { $0.source.id == "web-yandex" }
+        expect("кнопка плеера", PlayerController.route(.playPause, track: song(.spotify, playing: false)) == .native(app: "Spotify", fadePause: false)
+               && PlayerController.route(.playPause, track: song(.spotify, playing: true)) == .native(app: "Spotify", fadePause: true)
+               && PlayerController.route(.next, track: song(.spotify, playing: true)) == .native(app: "Spotify", fadePause: false)
+               && PlayerController.route(.playPause, track: song(.appleMusic, playing: nil)) == .native(app: "Music", fadePause: false)
+               && PlayerController.route(.playPause, track: song(.spotify, playing: false, device: "iPhone")) == .remote(wasPlaying: false)
+               && PlayerController.route(.playPause, track: song(.spotify, playing: true, device: "iPhone")) == .remote(wasPlaying: true)
+               && PlayerController.route(.playPause, track: nil) == PlayerController.CommandRoute.none)
+        if let yandexTab {
+            expect("кнопка плеера: вкладка", PlayerController.route(.playPause, track: song(yandexTab.source, playing: true, system: true)) == .tabFadePause(match: yandexTab.match)
+                   && PlayerController.route(.playPause, track: song(yandexTab.source, playing: false, system: true)) == .system
+                   && PlayerController.route(.next, track: song(yandexTab.source, playing: true, system: true)) == .system)
+        }
+
+        // После нажатия кнопка не мигает: пока плеер стихает и ещё отвечает «играет», показывается пауза.
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        let pauseHold = PlayerController.CommandHold(sourceID: "spotify", playing: false, until: t0.addingTimeInterval(2))
+        let stale = PlayerController.held(true, sourceID: "spotify", hold: pauseHold, now: t0.addingTimeInterval(0.5))
+        let caughtUp = PlayerController.held(false, sourceID: "spotify", hold: pauseHold, now: t0.addingTimeInterval(1.1))
+        let expired = PlayerController.held(true, sourceID: "spotify", hold: pauseHold, now: t0.addingTimeInterval(2.5))
+        let other = PlayerController.held(true, sourceID: "music", hold: pauseHold, now: t0.addingTimeInterval(0.5))
+        let unknown = PlayerController.held(nil, sourceID: "spotify", hold: pauseHold, now: t0.addingTimeInterval(0.5))
+        expect("кнопка не мигает после нажатия", stale.playing == false && !stale.release && caughtUp.playing == false && caughtUp.release
+               && expired.playing == true && expired.release && other.playing == true && !other.release
+               && unknown.playing == nil && PlayerController.held(true, sourceID: "spotify", hold: nil, now: t0).playing == true)
+        let quickFade = PlayerController.fadePauseScript("Spotify", steps: PlayerController.manualFade.steps, pause: PlayerController.manualFade.pause)
+        expect("затухание по кнопке короче", quickFade.contains("repeat with i from 1 to 5") && quickFade.contains("div 25") && quickFade.contains("delay 0.04")
+               && PlayerController.fadePauseScript("Spotify").contains("repeat with i from 1 to 8")
+               // Громкость возвращается только после тишины: иначе остаток звука после паузы звучал на полной громкости.
+               && quickFade.contains("if player state is not playing then exit repeat")
+               && quickFade.components(separatedBy: "exit repeat").last.map { tail in
+                   tail.range(of: "delay \(PlayerController.restoreDelay)").map { delay in
+                       tail.range(of: "set sound volume to v").map { delay.upperBound <= $0.lowerBound } ?? false
+                   } ?? false
+               } ?? false
+               && PlayerController.restoreDelay >= 0.5
+               && PlayerController.holdSeconds(for: .remote(wasPlaying: true)) == 5
+               && PlayerController.holdSeconds(for: .native(app: "Spotify", fadePause: true)) > PlayerController.manualFade.total
+               && PlayerController.holdSeconds(for: .none) == 0)
+
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
             let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())

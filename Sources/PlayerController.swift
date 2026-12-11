@@ -192,6 +192,8 @@ final class PlayerController {
     var showPlaylists = false
 
     @ObservationIgnored private var seekHold: (key: String, target: Double, started: Date)?
+    /// Состояние кнопки после нажатия «играть/пауза» (см. `held`).
+    @ObservationIgnored private var commandHold: CommandHold?
     @ObservationIgnored private var lastRecordedKey = ""
     @ObservationIgnored private var artKey = ""
     @ObservationIgnored private var iconKey = ""
@@ -335,7 +337,7 @@ final class PlayerController {
         }
         // После перезапуска Visor свежих отметок нет: тогда последним считается сервис последней песни из истории прослушивания.
         let last = ListeningHistory.shared.entries.first?.sourceID
-        nowPlaying = applySeekHold(to: chosen ?? arbiter.pick(found, current: current, last: last))
+        nowPlaying = applyCommandHold(to: applySeekHold(to: chosen ?? arbiter.pick(found, current: current, last: last)))
         let summary = found.map { "\($0.source.id)=\(String(describing: $0.isPlaying))@\(Int(arbiter.active($0.source.id).timeIntervalSince1970) % 1000)" }.joined(separator: " ")
         Self.trace.debug("pick \(self.nowPlaying?.source.id ?? "-", privacy: .public) from \(summary, privacy: .public) current=\(current ?? "-", privacy: .public) preferred=\(self.preferredApp ?? "-", privacy: .public) web=\(includeWeb) event=\(event)")
         if let track = nowPlaying, track.isPlaying != false, track.trackKey != lastRecordedKey {
@@ -414,7 +416,7 @@ final class PlayerController {
             track.isPlaying = system.playing
             track.position = system.elapsed
             track.fetchedAt = system.stamp
-            nowPlaying = applySeekHold(to: track)
+            nowPlaying = applyCommandHold(to: applySeekHold(to: track))
         } else if system.playing, let bundle = system.bundleID, let source = systemSource(bundle: bundle, title: system.title) {
             nowPlaying = NowPlaying(source: source, title: system.title, artist: system.artist, album: system.album,
                                     duration: system.duration, position: system.elapsed, artworkURL: nil,
@@ -425,6 +427,8 @@ final class PlayerController {
     /// То же для своей команды и событий Spotify и Музыки: состояние меняется на экране сразу.
     private func showNow(playing: Bool, source id: String? = nil) {
         guard var track = nowPlaying, id == nil || track.source.id == id, track.isPlaying != nil, track.isPlaying != playing else { return }
+        // Событие от приложения (id задан) во время удержания: плеер ещё стихает и шлёт «играет». Кнопку оно не трогает.
+        if id != nil, Self.held(playing, sourceID: track.source.id, hold: commandHold, now: Date()).playing != playing { return }
         let now = Date()
         track.position = track.position.map { _ in track.position(at: now) }
         track.fetchedAt = now
@@ -494,18 +498,28 @@ final class PlayerController {
 
     /// Пауза Spotify или Музыки с затуханием: громкость за 0,8 секунды плавно уходит в ноль, потом пауза,
     /// и громкость возвращается прежней. Стоящее приложение не трогается.
-    nonisolated static func fadePauseScript(_ name: String) -> String {
+    /// `steps` шагов по `pause` секунд. По кнопке затухание короче (около полсекунды), чтобы пауза не казалась запоздавшей.
+    /// Сколько ждать после паузы, прежде чем вернуть громкость: за это время плеер точно доигрывает свой буфер.
+    nonisolated static let restoreDelay = 0.6
+
+    nonisolated static func fadePauseScript(_ name: String, steps: Int = 8, pause: Double = 0.1) -> String {
         """
         with timeout of 4 seconds
             tell application "\(name)"
                 if player state is not playing then return
                 set v to sound volume
-                repeat with i from 1 to 8
-                    set sound volume to (v * (8 - i) * (8 - i) div 64)
-                    delay 0.1
+                repeat with i from 1 to \(steps)
+                    set sound volume to (v * (\(steps) - i) * (\(steps) - i) div \(steps * steps))
+                    delay \(pause)
                 end repeat
                 pause
-                delay 0.2
+                -- Плеер ещё долю секунды доигрывает звук после паузы. Если сразу вернуть громкость, этот остаток
+                -- прозвучит на полной громкости: короткий хвост музыки уже после нажатия. Ждём тишины и только потом возвращаем.
+                repeat 10 times
+                    if player state is not playing then exit repeat
+                    delay 0.05
+                end repeat
+                delay \(restoreDelay)
                 set sound volume to v
                 -- Spotify округляет громкость вниз (96 читается как 95): без поправки она таяла бы с каждой паузой.
                 if sound volume < v then set sound volume to v + 1
@@ -639,51 +653,127 @@ final class PlayerController {
     /// Команда плееру. Только Spotify и Музыка, и только если приложение уже запущено (`tell` иначе запустило бы его).
     /// Системные клавиши мультимедиа Visor не нажимает: они достаются всем играющим программам сразу
     /// (браузерам, роликам, рекламе), и звук включился бы везде.
+    /// После нажатия «играть/пауза» кнопка показывает новое состояние сразу, а плеер догоняет: музыка стихает около секунды,
+    /// сервер Spotify отвечает с опозданием. Пока он догоняет, его прежнее «играет» не переворачивает кнопку обратно:
+    /// иначе она мигала пауза → играть → пауза.
+    struct CommandHold: Equatable {
+        let sourceID: String
+        let playing: Bool
+        let until: Date
+    }
+
+    /// Что показывать у источника при удержании. `release`: плеер подтвердил новое состояние или срок вышел, удержание снимается.
+    nonisolated static func held(_ reported: Bool?, sourceID: String, hold: CommandHold?, now: Date) -> (playing: Bool?, release: Bool) {
+        guard let hold else { return (reported, false) }
+        guard hold.sourceID == sourceID, hold.until > now else { return (reported, hold.until <= now) }
+        guard let reported else { return (nil, false) }
+        return reported == hold.playing ? (reported, true) : (hold.playing, false)
+    }
+
+    /// Сколько секунд держать состояние после команды: дольше всего у песни на телефоне, там ответ идёт через серверы Spotify.
+    nonisolated static func holdSeconds(for route: CommandRoute) -> TimeInterval {
+        switch route {
+        case .remote: 5
+        case .tabFadePause: Double(WebMusic.fadeMilliseconds) / 1000 + 1.3
+        case .native(_, let fadePause): fadePause ? manualFade.total + 1.2 : 1.5
+        case .system, .embedded: 1.5
+        case .none: 0
+        }
+    }
+
+    /// Затухание по кнопке: 5 шагов по 0,04 с. Каждый шаг ещё и команда приложению (около 0,05 с), так что музыка
+    /// стихает примерно за полсекунды; `total` с запасом на это и на паузу до возврата громкости.
+    nonisolated static let manualFade = (steps: 5, pause: 0.04, total: 0.7)
+
+    private func applyCommandHold(to picked: NowPlaying?) -> NowPlaying? {
+        guard let hold = commandHold else { return picked }
+        guard var track = picked else {
+            if hold.until <= Date() { commandHold = nil }
+            return picked
+        }
+        let result = Self.held(track.isPlaying, sourceID: track.source.id, hold: hold, now: Date())
+        if result.release { commandHold = nil }
+        track.isPlaying = result.playing
+        return track
+    }
+
+    /// Куда и как отправить команду плеера.
+    enum CommandRoute: Equatable {
+        /// Песня на другом устройстве аккаунта: команда идёт через Spotify.
+        case remote(wasPlaying: Bool?)
+        /// Плавная пауза музыкальной вкладки с этим адресом.
+        case tabFadePause(match: String)
+        /// Вкладка браузера или приложение без скриптов: через «Сейчас играет» macOS.
+        case system
+        case embedded(fadePause: Bool)
+        /// Spotify или Музыка. `fadePause`: музыка играет и её просят остановить, значит плавная пауза.
+        case native(app: String, fadePause: Bool)
+        case none
+    }
+
+    /// Маршрут выбирается по состоянию ДО нажатия. Кнопка на экране переворачивается сразу, и после этого `nowPlaying`
+    /// уже показывает будущее состояние: по нему «играть» принималось за «паузу», и музыка не включалась.
+    static func route(_ command: MediaCommand, track: NowPlaying?) -> CommandRoute {
+        guard let track else { return .none }
+        if track.device != nil { return .remote(wasPlaying: track.isPlaying) }
+        let pausing = command == .playPause && track.isPlaying == true
+        if track.viaSystem {
+            if pausing, let match = WebService.all.first(where: { $0.source.id == track.source.id })?.match { return .tabFadePause(match: match) }
+            return .system
+        }
+        if track.source.embedded { return .embedded(fadePause: pausing) }
+        if let name = track.source.scriptName { return .native(app: name, fadePause: pausing) }
+        return .none
+    }
+
     func send(_ command: MediaCommand) async {
-        // Кнопка меняется сразу, не дожидаясь ответа плеера.
-        if command == .playPause, let playing = nowPlaying?.isPlaying { showNow(playing: !playing) }
-        // Песня играет на телефоне: команды идут через Spotify, а не в приложение на Mac.
-        if let remote = nowPlaying, remote.device != nil {
-            await SpotifyConnect.shared.control(command, isPlaying: remote.isPlaying)
+        let route = Self.route(command, track: nowPlaying)
+        let source = nowPlaying?.source
+        // Кнопка меняется сразу, не дожидаясь ответа плеера, и держится, пока плеер догоняет.
+        if command == .playPause, let playing = nowPlaying?.isPlaying, let source {
+            showNow(playing: !playing)
+            commandHold = CommandHold(sourceID: source.id, playing: !playing, until: Date().addingTimeInterval(Self.holdSeconds(for: route)))
+            // Стихая, приложение ещё числится играющим: новым стартом это не считается, остальное на паузу не ставится.
+            if playing { quietUntil[source.id] = Date().addingTimeInterval(Self.holdSeconds(for: route)) }
+        }
+        switch route {
+        case .none:
+            return
+        case .remote(let wasPlaying):
+            // Песня играет на телефоне: команды идут через Spotify, а не в приложение на Mac.
+            await SpotifyConnect.shared.control(command, isPlaying: wasPlaying)
             try? await Task.sleep(for: .milliseconds(600))
             await refresh(includeWeb: false)
-            return
-        }
-        let pausing = command == .playPause && nowPlaying?.isPlaying == true
-        // Пауза на музыкальной вкладке плавная: громкость страницы стихает, потом нажимается пауза самого сайта.
-        if pausing, nowPlaying?.viaSystem == true, let id = nowPlaying?.source.id,
-           let match = WebService.all.first(where: { $0.source.id == id })?.match {
+        case .tabFadePause(let match):
+            // Пауза на музыкальной вкладке плавная: громкость страницы стихает, потом нажимается пауза самого сайта.
             let js = "(() => { if (!location.href.includes(\(WebMusic.jsString(match)))) return 'keep'; return \(WebMusic.pauseJS); })()"
             await FastTabs.pause(browsers: Self.browsers.filter { Self.isRunning($0.bundleID) }, js: js)
             try? await Task.sleep(for: .milliseconds(WebMusic.fadeMilliseconds + 300))
             await refresh()
-            return
-        }
-        // Вкладка браузера или приложение без скриптов: команда идёт через macOS, как кнопки Пункта управления.
-        if nowPlaying?.viaSystem == true {
+        case .system:
+            // Команда идёт через macOS, как кнопки Пункта управления.
             let name = switch command { case .playPause: "toggle"; case .next: "next"; case .previous: "previous" }
             _ = await SystemNowPlaying.send(name)
             // Итог приходит событием от macOS; этот опрос только страховка, если события нет.
             try? await Task.sleep(for: .milliseconds(700))
             await refresh()
-            return
-        }
-        if nowPlaying?.source.embedded == true {
-            if pausing { WebPlayer.shared.pause() } else { WebPlayer.shared.send(command) }
+        case .embedded(let fadePause):
+            if fadePause { WebPlayer.shared.pause() } else { WebPlayer.shared.send(command) }
             try? await Task.sleep(for: .milliseconds(300))
             await WebPlayer.shared.poll()
             await refresh(includeWeb: false)
-            return
+        case .native(let name, let fadePause):
+            // Только если приложение уже запущено: `tell` иначе запустило бы его.
+            guard let source, Self.isRunning(source.bundleID) else { return }
+            if fadePause {
+                // Как в самих приложениях: музыка стихает за 0,8 секунды, а не обрывается.
+                _ = await InProcessScripts.queue(name).run(Self.fadePauseScript(name, steps: Self.manualFade.steps, pause: Self.manualFade.pause))
+            } else {
+                _ = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"\(name)\" to \(command.rawValue)"])
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            await refresh()
         }
-        guard let source = nowPlaying?.source, let name = source.scriptName, Self.isRunning(source.bundleID) else { return }
-        if pausing {
-            // Как в самих приложениях: музыка стихает за 0,8 секунды, а не обрывается.
-            _ = await InProcessScripts.queue(name).run(Self.fadePauseScript(name))
-        } else {
-            _ = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"\(name)\" to \(command.rawValue)"])
-        }
-        try? await Task.sleep(for: .milliseconds(300))
-        await refresh()
     }
 
     /// Перемотка. Новая позиция применяется сразу, до ответа плеера, и удерживается, пока плеер её не подтвердит:
