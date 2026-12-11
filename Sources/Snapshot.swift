@@ -2019,6 +2019,41 @@ enum Snapshot {
             failed.append("хранилище для проверки")
         }
 
+        // 2. Ответы агенту из острова: вопрос с вариантами и план.
+        let askInput: [String: Any] = ["questions": [
+            ["question": "Какой фреймворк?", "header": "Фреймворк", "multiSelect": false,
+             "options": [["label": "React", "description": "Библиотека компонентов"], ["label": "Vue", "description": "Прогрессивный фреймворк"]]],
+            ["question": "Что добавить?", "header": "Модули", "multiSelect": true,
+             "options": [["label": "Тесты"], ["label": "Линтер"], ["label": ""]]],
+            ["question": "", "options": [["label": "x"]]], ["question": "Без вариантов", "options": []],
+        ]]
+        let parsed = AgentCenter.questions(from: askInput)
+        expect("разбор вопросов агента", parsed.count == 2 && parsed[0].header == "Фреймворк" && parsed[0].options.map(\.label) == ["React", "Vue"]
+               && parsed[0].options[0].detail == "Библиотека компонентов" && !parsed[0].multiSelect
+               && parsed[1].multiSelect && parsed[1].options.count == 2 && AgentCenter.questions(from: ["command": "ls"]).isEmpty)
+        let askData = try? JSONSerialization.data(withJSONObject: askInput)
+        let answered = AgentCenter.answerOutput(input: askData, answers: ["Какой фреймворк?": "React", "Что добавить?": AgentCenter.joined(["Тесты", "Линтер"])])
+        let decision = answered.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }
+            .flatMap { ($0["hookSpecificOutput"] as? [String: Any]) }
+        let verdict = decision?["decision"] as? [String: Any]
+        let updated = verdict?["updatedInput"] as? [String: Any]
+        expect("ответ на вопрос через хук", decision?["hookEventName"] as? String == "PermissionRequest" && verdict?["behavior"] as? String == "allow"
+               && (updated?["questions"] as? [[String: Any]])?.count == 4
+               && (updated?["answers"] as? [String: String]) == ["Какой фреймворк?": "React", "Что добавить?": "Тесты, Линтер"]
+               && AgentCenter.answerOutput(input: askData, answers: [:]) == nil && AgentCenter.answerOutput(input: nil, answers: ["a": "b"]) == nil)
+        let planInput: [String: Any] = ["plan": "## План\n1. Вынести вход\n2. Добавить тесты", "planFilePath": "/tmp/plan.md"]
+        let planOut = AgentCenter.planOutput(input: try? JSONSerialization.data(withJSONObject: planInput))
+            .flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }
+        let planVerdict = (planOut?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any]
+        expect("принятие плана через хук", planVerdict?["behavior"] as? String == "allow"
+               && (planVerdict?["updatedInput"] as? [String: Any])?["planFilePath"] as? String == "/tmp/plan.md")
+        var ask = AgentPermission(sessionKey: "s", agent: .claude, tool: "AskUserQuestion", summary: "AskUserQuestion", suggestions: nil, reply: HookReply(fd: -1))
+        ask.questions = parsed
+        save(QuestionCard(permission: ask, more: 1).frame(width: 560).padding(14), to: "\(directory)/agent-question.png")
+        var planAsk = AgentPermission(sessionKey: "s", agent: .claude, tool: "ExitPlanMode", summary: "ExitPlanMode", suggestions: nil, reply: HookReply(fd: -1))
+        planAsk.plan = planInput["plan"] as? String
+        save(PlanCard(permission: planAsk, plan: planAsk.plan ?? "", more: 0).frame(width: 560).padding(14), to: "\(directory)/agent-plan.png")
+
         if !failed.isEmpty { print("ux: не прошли — " + failed.joined(separator: "; ")) }
         return failed.isEmpty
     }

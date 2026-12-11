@@ -46,7 +46,13 @@ struct AgentsPage: View {
             VScroll {
                 VStack(spacing: 8) {
                     if let permission = center.permissions.first {
+                        if !permission.questions.isEmpty {
+                            QuestionCard(permission: permission, more: center.permissions.count - 1).id(permission.id)
+                        } else if let plan = permission.plan {
+                            PlanCard(permission: permission, plan: plan, more: center.permissions.count - 1)
+                        } else {
                         PermissionCard(permission: permission, more: center.permissions.count - 1)
+                        }
                     }
                     if center.orderedSessions.isEmpty {
                         EmptyAgents(model: model)
@@ -96,6 +102,144 @@ struct PermissionCard: View {
                         .buttonStyle(VisorButtonStyle())
                         .hint("Разрешать всегда", "Claude Code запомнит правило и больше не спросит про такое действие.", keys: ["A"])
                 }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16).fill(AgentState.waiting.color.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(AgentState.waiting.color.opacity(0.45)))
+    }
+}
+
+/// Вопрос агента с вариантами: ответ уходит агенту прямо из острова. Вопросов бывает до четырёх, они идут по одному.
+struct QuestionCard: View {
+    let permission: AgentPermission
+    let more: Int
+    @State private var index = 0
+    @State private var answers: [String: String] = [:]
+    @State private var picked: Set<String> = []
+
+    private var question: AgentQuestion { permission.questions[min(index, permission.questions.count - 1)] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle().fill(AgentState.waiting.color).frame(width: 9, height: 9)
+                Text("\(permission.agent.name) спрашивает").font(.system(size: 13, weight: .semibold))
+                if !question.header.isEmpty { Text(question.header).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1) }
+                Spacer()
+                if permission.questions.count > 1 {
+                    Text("вопрос \(index + 1) из \(permission.questions.count)").font(.system(size: 11)).foregroundStyle(Palette.muted)
+                }
+                if more > 0 { Text("ещё \(more)").font(.system(size: 11)).foregroundStyle(Palette.muted) }
+            }
+            Text(question.question)
+                .font(.system(size: 12.5))
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 4) {
+                ForEach(question.options, id: \.label) { option in
+                    QuestionOptionRow(option: option, multi: question.multiSelect, on: picked.contains(option.label)) { choose(option) }
+                }
+            }
+            HStack(spacing: 8) {
+                Button("В терминале") { AgentCenter.shared.answerInTerminal(permission.id) }
+                    .buttonStyle(VisorButtonStyle())
+                    .hint("Ответить в терминале", "Вопрос появится в окне агента: там можно написать свой вариант.")
+                if question.multiSelect {
+                    Button("Ответить") { submit(AgentCenter.joined(question.options.map(\.label).filter(picked.contains))) }
+                        .buttonStyle(VisorButtonStyle(kind: .primary))
+                        .disabled(picked.isEmpty)
+                        .hint("Ответить", "Отправить агенту выбранные варианты.")
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16).fill(AgentState.waiting.color.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(AgentState.waiting.color.opacity(0.45)))
+    }
+
+    private func choose(_ option: AgentQuestion.Option) {
+        if question.multiSelect {
+            if picked.contains(option.label) { picked.remove(option.label) } else { picked.insert(option.label) }
+        } else {
+            submit(option.label)
+        }
+    }
+
+    /// Ответ на текущий вопрос: следующий вопрос или отправка всех ответов агенту.
+    private func submit(_ value: String) {
+        answers[question.question] = value
+        picked = []
+        if index + 1 < permission.questions.count {
+            index += 1
+        } else {
+            AgentCenter.shared.answer(permission.id, answers: answers)
+        }
+    }
+}
+
+private struct QuestionOptionRow: View {
+    let option: AgentQuestion.Option
+    let multi: Bool
+    let on: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if multi {
+                    Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 13))
+                        .foregroundStyle(on ? Palette.accent : Palette.muted)
+                }
+                Text(option.label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.text).lineLimit(1)
+                if !option.detail.isEmpty {
+                    Text(option.detail).font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9).fill(on ? Palette.selected : (hovering ? Palette.hover : Palette.card)))
+            .contentShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hovering = $0 }
+        .hint(option.label, option.detail.isEmpty ? nil : option.detail)
+    }
+}
+
+/// План агента (ExitPlanMode): принять из острова или уйти отвечать в терминал.
+struct PlanCard: View {
+    let permission: AgentPermission
+    let plan: String
+    let more: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Circle().fill(AgentState.waiting.color).frame(width: 9, height: 9)
+                Text("\(permission.agent.name) предлагает план").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if more > 0 { Text("ещё \(more)").font(.system(size: 11)).foregroundStyle(Palette.muted) }
+            }
+            ScrollView {
+                Text(plan)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(Color(white: 0.85))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(maxHeight: 130)
+            HStack(spacing: 8) {
+                Button("В терминале") { AgentCenter.shared.answerInTerminal(permission.id) }
+                    .buttonStyle(VisorButtonStyle())
+                    .hint("Ответить в терминале", "Там можно отклонить план или попросить его доработать.")
+                Button("Принять план") { AgentCenter.shared.acceptPlan(permission.id) }
+                    .buttonStyle(VisorButtonStyle(kind: .primary))
+                    .hint("Принять план", "Агент выйдет из режима планирования и начнёт работу.", keys: ["Y", "↩"])
             }
         }
         .padding(12)

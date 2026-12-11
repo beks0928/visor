@@ -79,6 +79,19 @@ struct AgentSession: Identifiable {
     }
 }
 
+/// Один вопрос агента (инструмент AskUserQuestion): короткий заголовок, текст и варианты ответа.
+struct AgentQuestion: Equatable, Sendable {
+    struct Option: Equatable, Sendable {
+        let label: String
+        let detail: String
+    }
+
+    let question: String
+    let header: String
+    let options: [Option]
+    let multiSelect: Bool
+}
+
 struct AgentPermission: Identifiable {
     let id = UUID()
     let sessionKey: String
@@ -88,6 +101,12 @@ struct AgentPermission: Identifiable {
     /// Правила, которые агент предлагает запомнить при «Всегда».
     let suggestions: Data?
     let reply: HookReply
+    /// Вопросы агента с вариантами (AskUserQuestion). Пусто у обычного разрешения.
+    var questions: [AgentQuestion] = []
+    /// План, который агент просит принять (ExitPlanMode).
+    var plan: String?
+    /// Исходные параметры инструмента: ответ на вопрос или план обязан вернуть их целиком.
+    var input: Data?
 }
 
 enum PermissionDecision {
@@ -413,9 +432,13 @@ final class AgentCenter {
 
     private func handlePermission(object: [String: Any], key: String, agent: AgentKind, tool: String,
                                   input: [String: Any], request: HookRequest) {
-        // Вопросы агента и план отвечаются только в терминале, остров лишь сообщает, что агент ждёт.
-        let terminalOnly = tool == "AskUserQuestion" || tool == "ExitPlanMode"
-        guard !terminalOnly, permissions.count < Self.maxPending else {
+        // Вопрос агента и план отвечаются из острова: хук возвращает allow и updatedInput с ответом
+        // (так описано в справке по хукам Claude Code). Вопрос без вариантов или пустой план показать нечем:
+        // тогда, как и раньше, агент спрашивает в терминале.
+        let questions = tool == "AskUserQuestion" ? Self.questions(from: input) : []
+        let plan = tool == "ExitPlanMode" ? (input["plan"] as? String).flatMap { $0.isEmpty ? nil : $0 } : nil
+        let asksUser = tool == "AskUserQuestion" || tool == "ExitPlanMode"
+        guard permissions.count < Self.maxPending, !asksUser || !questions.isEmpty || plan != nil else {
             request.reply.send(nil)
             return
         }
@@ -423,10 +446,15 @@ final class AgentCenter {
         if let list = object["permission_suggestions"], JSONSerialization.isValidJSONObject(list) {
             suggestions = try? JSONSerialization.data(withJSONObject: list)
         }
-        let permission = AgentPermission(
+        var permission = AgentPermission(
             sessionKey: key, agent: agent, tool: tool, summary: Self.describe(tool: tool, input: input),
             suggestions: suggestions, reply: request.reply
         )
+        if asksUser {
+            permission.questions = questions
+            permission.plan = plan
+            permission.input = JSONSerialization.isValidJSONObject(input) ? try? JSONSerialization.data(withJSONObject: input) : nil
+        }
         permissions.append(permission)
         onNeedsAnswer?()
 
@@ -438,10 +466,31 @@ final class AgentCenter {
     }
 
     func decide(_ id: UUID, _ decision: PermissionDecision) {
+        guard let permission = permissions.first(where: { $0.id == id }) else { return }
+        finish(id, output: Self.hookOutput(for: permission, decision: decision))
+    }
+
+    /// Ответ на вопросы агента: «текст вопроса → выбранный вариант».
+    func answer(_ id: UUID, answers: [String: String]) {
+        guard let permission = permissions.first(where: { $0.id == id }) else { return }
+        finish(id, output: Self.answerOutput(input: permission.input, answers: answers))
+    }
+
+    func acceptPlan(_ id: UUID) {
+        guard let permission = permissions.first(where: { $0.id == id }) else { return }
+        finish(id, output: Self.planOutput(input: permission.input))
+    }
+
+    /// Ответить в терминале: хук отвечает пусто, и Claude Code сам показывает свой вопрос в окне агента.
+    func answerInTerminal(_ id: UUID) {
+        finish(id, output: nil, working: false)
+    }
+
+    private func finish(_ id: UUID, output: String?, working: Bool = true) {
         guard let index = permissions.firstIndex(where: { $0.id == id }) else { return }
         let permission = permissions.remove(at: index)
-        permission.reply.send(Self.hookOutput(for: permission, decision: decision))
-        if var session = sessions[permission.sessionKey] {
+        permission.reply.send(output)
+        if working, var session = sessions[permission.sessionKey] {
             session.state = .working
             session.updated = Date()
             sessions[permission.sessionKey] = session
@@ -480,6 +529,45 @@ final class AgentCenter {
         case .deny:
             verdict = ["behavior": "deny", "message": "Отклонено в Visor"]
         }
+        let root: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": verdict]]
+        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes]) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    // MARK: Вопросы и план
+
+    /// Вопросы из параметров AskUserQuestion. Вопрос без текста или без вариантов пропускается.
+    nonisolated static func questions(from input: [String: Any]) -> [AgentQuestion] {
+        (input["questions"] as? [[String: Any]] ?? []).compactMap { raw in
+            guard let text = raw["question"] as? String, !text.isEmpty else { return nil }
+            let options = (raw["options"] as? [[String: Any]] ?? []).compactMap { option -> AgentQuestion.Option? in
+                guard let label = option["label"] as? String, !label.isEmpty else { return nil }
+                return AgentQuestion.Option(label: label, detail: option["description"] as? String ?? "")
+            }
+            guard !options.isEmpty else { return nil }
+            return AgentQuestion(question: text, header: raw["header"] as? String ?? "", options: options,
+                                 multiSelect: raw["multiSelect"] as? Bool ?? false)
+        }
+    }
+
+    /// Несколько выбранных вариантов одного вопроса склеиваются через запятую, как просит справка.
+    nonisolated static func joined(_ labels: [String]) -> String { labels.joined(separator: ", ") }
+
+    /// Ответ хука на AskUserQuestion: allow и updatedInput с исходными вопросами и `answers`.
+    nonisolated static func answerOutput(input: Data?, answers: [String: String]) -> String? {
+        guard let input, var updated = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any], !answers.isEmpty else { return nil }
+        updated["answers"] = answers
+        return allowOutput(updatedInput: updated)
+    }
+
+    /// Ответ хука на ExitPlanMode: план принят, параметры возвращаются как пришли.
+    nonisolated static func planOutput(input: Data?) -> String? {
+        guard let input, let updated = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any] else { return nil }
+        return allowOutput(updatedInput: updated)
+    }
+
+    private nonisolated static func allowOutput(updatedInput: [String: Any]) -> String? {
+        let verdict: [String: Any] = ["behavior": "allow", "updatedInput": updatedInput]
         let root: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": verdict]]
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes]) else { return nil }
         return String(data: data, encoding: .utf8)

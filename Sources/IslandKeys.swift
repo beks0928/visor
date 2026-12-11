@@ -94,6 +94,13 @@ enum IslandKeys {
         switch model.tab {
         case .agents:
             guard let permission = AgentCenter.shared.permissions.first else { return false }
+            // На вопрос с вариантами отвечают кнопками. План принимается клавишей, отклоняется в терминале.
+            if !permission.questions.isEmpty { return false }
+            if permission.plan != nil {
+                guard key == Code.y || key == Code.enter else { return false }
+                AgentCenter.shared.acceptPlan(permission.id)
+                return true
+            }
             switch key {
             case Code.y, Code.enter: AgentCenter.shared.decide(permission.id, .allow)
             case Code.a: AgentCenter.shared.decide(permission.id, .always)
