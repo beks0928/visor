@@ -204,7 +204,7 @@ enum IslandKeys {
         case .tools: model.toolsSub = cycle(ToolsSub.allCases, from: model.toolsSub, by: step)
         case .plans: model.plansHorizon = cycle(PlanHorizon.allCases, from: model.plansHorizon, by: step)
         case .dev:
-            let subs = [DevSub.system] + IslandModule.allCases.filter { model.enabledModules.contains($0) }.map(DevSub.init)
+            let subs = [DevSub.system] + IslandModule.allCases.filter { model.enabledModules.contains($0) }.compactMap(DevSub.init)
             model.devSub = cycle(subs, from: model.devSub, by: step)
         default: return false
         }

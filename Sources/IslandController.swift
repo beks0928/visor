@@ -266,7 +266,7 @@ final class IslandController {
     func openFromAlert(_ alert: CapsuleAlert) {
         switch alert.kind {
         case .needsAnswer, .failed, .done: openFromPill(.agent)
-        case .charging, .batteryCritical, .batteryLow, .deviceLow: openFromPill(.battery)
+        case .charging, .batteryCritical, .batteryLow, .deviceLow, .deviceConnected: openFromPill(.battery)
         case .lidOff:
             open(userInitiated: true)
             model.openSettings(.awake)

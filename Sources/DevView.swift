@@ -15,11 +15,13 @@ enum DevSub: String, CaseIterable, Identifiable {
         }
     }
 
-    init(_ module: IslandModule) {
+    /// nil: модуль не относится к вкладке «Dev» (например, «Наушники»).
+    init?(_ module: IslandModule) {
         switch module {
         case .ports: self = .ports
         case .github: self = .github
         case .vercel: self = .vercel
+        case .headphones: return nil
         }
     }
 }
@@ -39,7 +41,7 @@ struct DevPage: View {
     }
 
     private var subs: [DevSub] {
-        [.system] + IslandModule.allCases.filter { model.enabledModules.contains($0) }.map(DevSub.init)
+        [.system] + IslandModule.allCases.filter { model.enabledModules.contains($0) }.compactMap(DevSub.init)
     }
 
     var body: some View {

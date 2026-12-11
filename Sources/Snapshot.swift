@@ -2082,6 +2082,28 @@ enum Snapshot {
         expect("расчёт важнее перевода", ToolsEngine.evaluate("15% от 84 000", rates: RateTable.builtIn, defaultCurrency: "KZT") != nil
                && ToolsEngine.evaluate("перевод hello", rates: RateTable.builtIn, defaultCurrency: "KZT") == nil)
 
+        // 6. Наушники при подключении: модуль выключен по умолчанию, сообщение только о новых.
+        let pods = BluetoothDevice(name: "AirPods Pro", connected: true,
+                                   batteries: [BluetoothBattery(label: "Левый", percent: 85), BluetoothBattery(label: "Правый", percent: 80), BluetoothBattery(label: "Кейс", percent: 20)])
+        let silent = BluetoothDevice(name: "Колонка", connected: true, batteries: [])
+        let offline = BluetoothDevice(name: "Sony", connected: false, batteries: [BluetoothBattery(label: "", percent: 50)])
+        expect("наушники: новые и текст", HeadphonesWatch.appeared(previous: ["Колонка"], current: ["Колонка", "AirPods Pro"]) == ["AirPods Pro"]
+               && HeadphonesWatch.appeared(previous: ["AirPods Pro"], current: ["AirPods Pro"]).isEmpty
+               && HeadphonesWatch.appeared(previous: ["AirPods Pro"], current: []).isEmpty
+               && HeadphonesWatch.text(name: "AirPods Pro", device: pods) == "AirPods Pro · 80%"
+               && HeadphonesWatch.text(name: "Колонка", device: silent) == "Колонка" && HeadphonesWatch.text(name: "X", device: nil) == "X"
+               && HeadphonesWatch.match(" airpods pro ", in: [silent, pods])?.name == "AirPods Pro" && HeadphonesWatch.match("Sony", in: [offline]) == nil)
+        let moduleSuite = "visor-ux-modules-\(UUID().uuidString)"
+        if let store = UserDefaults(suiteName: moduleSuite) {
+            let model = IslandModel(defaults: store)
+            let offByDefault = !model.enabledModules.contains(.headphones)
+            model.setModule(.headphones, enabled: true)
+            let stored = IslandModel(defaults: store).enabledModules.contains(.headphones)
+            expect("наушники: модуль выключен по умолчанию и не вкладка Dev", offByDefault && stored && DevSub(.headphones) == nil && DevSub(.ports) == .ports)
+            store.removePersistentDomain(forName: moduleSuite)
+        }
+        print("ux: Bluetooth-выходы звука сейчас: \(HeadphonesWatch.bluetoothOutputs().count)")
+
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
             let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())

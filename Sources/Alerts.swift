@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Важное событие, которое занимает правую таблетку и мигает: мало заряда, нужен ответ агенту, задача готова или не получилась.
 struct CapsuleAlert: Equatable {
-    enum Kind: Equatable { case needsAnswer, charging, batteryCritical, batteryLow, deviceLow, failed, done, lidOff, update }
+    enum Kind: Equatable { case needsAnswer, charging, batteryCritical, batteryLow, deviceLow, deviceConnected, failed, done, lidOff, update }
 
     let kind: Kind
     let text: String
@@ -19,6 +19,7 @@ struct CapsuleAlert: Equatable {
         case .batteryCritical: 70
         case .batteryLow: 60
         case .deviceLow: 58
+        case .deviceConnected: 57
         case .lidOff: 55
         case .done: 50
         case .update: 30
