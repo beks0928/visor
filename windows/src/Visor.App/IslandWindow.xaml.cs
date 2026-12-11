@@ -176,35 +176,58 @@ public partial class IslandWindow : Window
         ShowPage();
     }
 
+    /// <summary>Шапка как на Mac: значки вкладок (у выбранной ещё и название), «+», справа настройки, звук и «свернуть».</summary>
     private void BuildRail()
     {
         TabRail.Children.Clear();
-        foreach (var tab in S.Prefs.VisibleTabs)
+        var tabs = S.Prefs.VisibleTabs;
+        for (var i = 0; i < tabs.Count; i++)
         {
+            var tab = tabs[i];
             var selected = !_showSettings && tab == S.Prefs.Tab;
-            var content = new StackPanel { Orientation = Orientation.Horizontal };
-            content.Children.Add(U.Icon(tab.Glyph(), 13));
-            if (selected) content.Children.Add(U.T(tab.Title(), 12.5, weight: FontWeights.SemiBold).Margin(7, 0, 0, 0));
-            var b = new Button
-            {
-                Content = content, Style = U.Style("PillButton"), Tag = selected ? "Selected" : "Flat", Height = 30,
-                Padding = new Thickness(selected ? 12 : 9, 0, selected ? 12 : 9, 0), Margin = new Thickness(0, 0, 2, 0),
-                ToolTip = new ToolTip { Content = U.V(2, U.T(tab.Title(), 12, weight: FontWeights.SemiBold), U.Muted(tab.Detail(), 11.5, wrap: true)) },
-            };
-            U.AutomationName(b, tab.Title());
-            var t = tab;
-            b.Click += (_, _) => SelectTab(t);
-            TabRail.Children.Add(b);
+            TabRail.Children.Add(HeaderIcon(tab.Glyph(), tab.Title(), selected, true, tab.Detail(), i < 9 ? (i + 1).ToString() : null, () => SelectTab(tab)));
         }
-        SettingsButton.Tag = _showSettings ? "Selected" : "Flat";
-        MuteButton.Content = S.Sound.Muted ? "" : "";
-        MuteButton.ToolTip = S.Sound.Muted ? "Звук выключен" : "Без звука";
+        TabRail.Children.Add(HeaderIcon("\uE710", "Вкладки и модули", _showSettings && Settings().Current == SettingsTab.Tabs, false,
+            "Какие вкладки видны и в каком порядке.", "=", () => OpenSettings(SettingsTab.Tabs)));
+        var right = (StackPanel)((DockPanel)TabRail.Parent).Children[0];
+        right.Children.Clear();
+        right.Children.Add(HeaderIcon("\uE713", "Настройки", _showSettings && Settings().Current != SettingsTab.Tabs, false,
+            "Остров, вкладки, клавиши, звуки, агенты, календари, «не засыпать» и чат.", ",", () =>
+            {
+                _showSettings = !_showSettings;
+                ShowPage();
+            }));
+        right.Children.Add(HeaderIcon(S.Sound.Muted ? "\uE74F" : "\uE767", S.Sound.Muted ? "Включить звук" : "Выключить звук", false, false,
+            "Звуки Visor: агент закончил, нужен ответ, таймер.", "M", () => S.Sound.SetMuted(!S.Sound.Muted)));
+        right.Children.Add(HeaderIcon("\uE711", "Свернуть", false, false, "Остров уходит обратно наверх.", "Esc", Collapse));
+    }
+
+    private static Button HeaderIcon(string glyph, string title, bool selected, bool showsTitle, string detail, string? key, Action action)
+    {
+        var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(U.Icon(glyph, 15, selected ? U.Res("Text") : null).Also(t => t.Foreground = selected ? U.Res("Text") : U.Res("Muted")));
+        if (selected && showsTitle) content.Children.Add(U.T(title, 12.5, weight: FontWeights.Medium).Margin(7, 0, 0, 0));
+        var tip = U.V(2, U.T(title, 12, weight: FontWeights.SemiBold), U.Muted(detail, 11.5, wrap: true), key != null ? U.Muted("Клавиша: " + key, 11) : null);
+        var b = new Button
+        {
+            Content = content, Style = U.Style("PillButton"), Tag = selected ? "Selected" : "Flat", Height = 34, MinWidth = 34,
+            Padding = new Thickness(selected && showsTitle ? 11 : 0, 0, selected && showsTitle ? 11 : 0, 0), Margin = new Thickness(0, 0, 2, 0),
+            ToolTip = new ToolTip { Content = tip },
+        };
+        U.AutomationName(b, title);
+        b.Click += (_, _) => action();
+        return b;
     }
 
     private void ClosedBar_LeftClick(object sender, MouseButtonEventArgs e)
     {
         // Нажатие на таблетку открывает остров сразу на её вкладке: время на «Время», песня на «Медиа».
         var pill = CurrentPill();
+        if (PillArea.IsMouseOver && pill is { Kind: PillKind.Update })
+        {
+            OpenSettings(SettingsTab.General);
+            return;
+        }
         if (PillArea.IsMouseOver && pill != null)
         {
             Expand(pill.Kind switch
@@ -221,15 +244,11 @@ public partial class IslandWindow : Window
         Expand();
     }
 
-    private void Collapse_Click(object sender, RoutedEventArgs e) => Collapse();
-
-    private void Settings_Click(object sender, RoutedEventArgs e)
+    private void ToggleSettings()
     {
         _showSettings = !_showSettings;
         ShowPage();
     }
-
-    private void Mute_Click(object sender, RoutedEventArgs e) => S.Sound.SetMuted(!S.Sound.Muted);
 
     public void Quit()
     {
@@ -241,9 +260,14 @@ public partial class IslandWindow : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (!_isOpen) return;
+        if (e.Key == Key.Escape && Keyboard.FocusedElement is not (TextBox or PasswordBox) && !_showSettings && Current.Key(Key.Escape))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape)
         {
-            if (_showSettings) Settings_Click(this, new RoutedEventArgs());
+            if (_showSettings) ToggleSettings();
             else Collapse();
             e.Handled = true;
             return;
@@ -254,6 +278,24 @@ public partial class IslandWindow : Window
         {
             var index = tabs.IndexOf(S.Prefs.Tab);
             SelectTab(tabs[(index + (e.Key == Key.Right ? 1 : tabs.Count - 1)) % tabs.Count]);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.M && Keyboard.Modifiers == ModifierKeys.None && !_showSettings && S.Prefs.Tab != IslandTab.Media)
+        {
+            S.Sound.SetMuted(!S.Sound.Muted);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            ToggleSettings();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key is Key.OemPlus && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            OpenSettings(SettingsTab.Tabs);
             e.Handled = true;
             return;
         }
@@ -330,7 +372,7 @@ public partial class IslandWindow : Window
 
     // Отрисовка
 
-    private PillState? CurrentPill() => Pills.Current(Pills.Items(S.PillInputs(), S.Prefs.HiddenCapsules), _rotation, S.Alarm.Ringing);
+    private PillState? CurrentPill() => Updater.Flash ?? Pills.Current(Pills.Items(S.PillInputs(), S.Prefs.HiddenCapsules), _rotation, S.Alarm.Ringing);
 
     private void Refresh()
     {
@@ -345,7 +387,7 @@ public partial class IslandWindow : Window
 
         var look = S.Prefs.Look;
         var items = Pills.Items(S.PillInputs(), S.Prefs.HiddenCapsules);
-        var pill = Pills.Current(items, _rotation, S.Alarm.Ringing);
+        var pill = Updater.Flash ?? Pills.Current(items, _rotation, S.Alarm.Ringing);
         var showPill = look.ShowsPill() && pill != null;
         Eye.Visibility = look.ShowsEye() ? Visibility.Visible : Visibility.Collapsed;
         PillArea.Visibility = showPill ? Visibility.Visible : Visibility.Collapsed;
@@ -398,6 +440,7 @@ public partial class IslandWindow : Window
             PillKind.Music => pill.Playing ? "" : "",
             PillKind.Tasks => "",
             PillKind.Battery => "",
+            PillKind.Update => "\uE896",
             PillKind.Alarm => "",
             _ => "",
         };
@@ -406,6 +449,7 @@ public partial class IslandWindow : Window
         PillIcon.Foreground = pill.Kind switch
         {
             PillKind.Battery => U.Res("Error"),
+            PillKind.Update => U.Res("Done"),
             PillKind.Alarm => U.Res("Waiting"),
             _ => Brushes.White,
         };
@@ -490,6 +534,7 @@ internal static class IslandMenu
         menu.Items.Add(awake);
         menu.Items.Add(Item("Без звука", () => S.Sound.SetMuted(!S.Sound.Muted), S.Sound.Muted));
         menu.Items.Add(new Separator());
+        if (Updater.Available) menu.Items.Add(Item($"Обновить до {Updater.Latest}", Updater.Install));
         menu.Items.Add(Item("Настройки Visor…", () => window.OpenSettings(SettingsTab.General)));
         menu.Items.Add(Item("Выйти из Visor", window.Quit));
         return menu;

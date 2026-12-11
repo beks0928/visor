@@ -143,126 +143,280 @@ internal sealed class WinClipboard : IClipboard
     }
 }
 
-/// <summary>Что играет: системные медиа-сессии Windows (Spotify, браузер, «Медиаплеер», Яндекс Музыка и т. п.) с управлением.</summary>
+/// <summary>Что играет: все медиа-сессии Windows (Spotify, Apple Music, Яндекс Музыка, браузер, «Медиаплеер»…).
+/// Какую показать, решает PlayerModel (заиграла последней); последняя песня с обложкой запоминается на диске.</summary>
 internal sealed class MediaSession
 {
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
-    private GlobalSystemMediaTransportControlsSession? _session;
+    private readonly Dictionary<string, GlobalSystemMediaTransportControlsSession> _sessions = new();
     private bool _busy;
-    private string _thumbKey = "";
+    private string _coverKey = "";
+    private string _avatarKey = "";
     private string _state = "";
+    private readonly Dictionary<string, BitmapImage?> _avatars = new();
 
-    public string? Title { get; private set; }
-    public string Artist { get; private set; } = "";
-    public string Album { get; private set; } = "";
-    public bool Playing { get; private set; }
-    public double Position { get; private set; }
-    public double Duration { get; private set; }
-    public DateTimeOffset PositionAt { get; private set; }
-    public string Source { get; private set; } = "";
+    public MediaSession(PlayerModel model) => Model = model;
+
+    public PlayerModel Model { get; }
+    public TrackInfo? Track => Model.NowPlaying;
     public BitmapImage? Cover { get; private set; }
+    public BitmapImage? Avatar { get; private set; }
+    public string? Failure { get; private set; }
     public event Action? Changed;
 
-    /// <summary>Позиция сейчас: между опросами она идёт сама, пока играет.</summary>
-    public double LivePosition
-    {
-        get
-        {
-            if (!Playing) return Position;
-            var live = Position + (DateTimeOffset.UtcNow - PositionAt).TotalSeconds;
-            return Duration > 0 ? Math.Min(Duration, live) : live;
-        }
-    }
+    /// <summary>Для таблетки «Музыка»: только то, что живо сейчас.</summary>
+    public string? Title => Track is { Live: true } t ? t.Title : null;
+    public bool Playing => Track is { Live: true, IsPlaying: true };
+
+    private static string CoverPath => Path.Combine(VisorPaths.SupportDir, "player-cover.bin");
+    private static string CoverKeyPath => Path.Combine(VisorPaths.SupportDir, "player-cover.txt");
 
     public async Task Refresh()
     {
         if (_busy) return;
         _busy = true;
+        var found = new List<TrackInfo>();
+        string? current = null;
         try
         {
             _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            _session = _manager.GetCurrentSession();
-            if (_session == null)
+            _sessions.Clear();
+            current = _manager.GetCurrentSession() is { } cur ? MediaSourceInfo.Detect(cur.SourceAppUserModelId ?? "").Id : null;
+            foreach (var session in _manager.GetSessions())
             {
-                Title = null;
-                Playing = false;
-                Cover = null;
-                _thumbKey = "";
-                return;
-            }
-            var properties = await _session.TryGetMediaPropertiesAsync();
-            Title = string.IsNullOrWhiteSpace(properties?.Title) ? null : properties.Title;
-            Artist = properties?.Artist ?? "";
-            Album = properties?.AlbumTitle ?? "";
-            Source = _session.SourceAppUserModelId ?? "";
-            Playing = _session.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            var timeline = _session.GetTimelineProperties();
-            Duration = (timeline.EndTime - timeline.StartTime).TotalSeconds;
-            Position = timeline.Position.TotalSeconds;
-            PositionAt = timeline.LastUpdatedTime.Year > 2000 ? timeline.LastUpdatedTime : DateTimeOffset.UtcNow;
-            var key = Title + "|" + Artist;
-            if (key != _thumbKey)
-            {
-                _thumbKey = key;
-                Cover = null;
-                if (properties?.Thumbnail != null)
+                try
                 {
-                    using var stream = (await properties.Thumbnail.OpenReadAsync()).AsStreamForRead();
-                    var memory = new MemoryStream();
-                    await stream.CopyToAsync(memory);
-                    memory.Position = 0;
-                    var image = new BitmapImage();
-                    image.BeginInit();
-                    image.CacheOption = BitmapCacheOption.OnLoad;
-                    image.StreamSource = memory;
-                    image.EndInit();
-                    image.Freeze();
-                    Cover = image;
+                    var source = MediaSourceInfo.Detect(session.SourceAppUserModelId ?? "");
+                    var properties = await session.TryGetMediaPropertiesAsync();
+                    if (string.IsNullOrWhiteSpace(properties?.Title)) continue;
+                    var timeline = session.GetTimelineProperties();
+                    var duration = (timeline.EndTime - timeline.StartTime).TotalSeconds;
+                    var at = timeline.LastUpdatedTime.Year > 2000 ? timeline.LastUpdatedTime : DateTimeOffset.UtcNow;
+                    var playing = session.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                    found.Add(new TrackInfo(source, properties.Title, properties.Artist ?? "", properties.AlbumTitle ?? "",
+                        duration > 0 ? duration : null, duration > 0 ? timeline.Position.TotalSeconds : null, at, playing));
+                    _sessions[source.Id] = session;
                 }
+                catch (Exception) { }
             }
+            Failure = null;
         }
         catch (Exception)
         {
-            // Нет медиа-сессий или служба недоступна: просто не показываем песню.
-            Title = null;
-            Playing = false;
+            Failure = "Windows не отдал список медиа-сессий.";
         }
         finally
         {
+            Model.Update(found, current, DateTimeOffset.UtcNow);
             _busy = false;
-            // Позиция идёт сама, поэтому перерисовка нужна только при смене песни, паузы или обложки.
-            var state = $"{Title}|{Artist}|{Album}|{Playing}|{Duration:F0}|{Cover != null}|{Math.Round(Position)}";
-            if (state != _state)
-            {
-                var seekedOrChanged = !_state.StartsWith($"{Title}|{Artist}|{Album}|{Playing}|{Duration:F0}|{Cover != null}|") || !Playing;
-                _state = state;
-                if (seekedOrChanged) Changed?.Invoke();
-            }
+        }
+        await LoadArt();
+        var t = Track;
+        var state = $"{t?.Key}|{t?.Source.Id}|{t?.IsPlaying}|{t?.Live}|{t?.Duration:F0}|{Cover != null}|{Avatar != null}|{Model.SourcesVisible}|{Failure}";
+        var paused = t is { IsPlaying: not true };
+        if (state != _state || paused && t?.Position != null)
+        {
+            _state = state;
+            Changed?.Invoke();
         }
     }
 
+    /// <summary>Обложка из сессии Windows, без неё — из Deezer. Последняя хранится на диске и остаётся, когда программа закрыта.</summary>
+    private async Task LoadArt()
+    {
+        if (Track is not { } track) return;
+        if (track.Key != _coverKey)
+        {
+            _coverKey = track.Key;
+            Cover = null;
+            byte[]? bytes = null;
+            if (track.Live && _sessions.TryGetValue(track.Source.Id, out var session))
+            {
+                try
+                {
+                    if ((await session.TryGetMediaPropertiesAsync())?.Thumbnail is { } thumb)
+                    {
+                        using var stream = (await thumb.OpenReadAsync()).AsStreamForRead();
+                        using var memory = new MemoryStream();
+                        await stream.CopyToAsync(memory);
+                        bytes = memory.ToArray();
+                    }
+                }
+                catch (Exception) { }
+            }
+            if (bytes == null && File.Exists(CoverKeyPath) && File.ReadAllText(CoverKeyPath) == track.Key && File.Exists(CoverPath))
+                bytes = File.ReadAllBytes(CoverPath);
+            if (bytes == null && track.Artist.Length > 0)
+            {
+                try
+                {
+                    if (Deezer.ParseTrackCover(await S.Http.GetStringAsync(Deezer.TrackUrl(track.Title, Deezer.PrimaryArtist(track.Artist)))) is { } url)
+                        bytes = await S.Http.GetByteArrayAsync(url);
+                }
+                catch (Exception) { }
+            }
+            if (bytes != null && _coverKey == track.Key)
+            {
+                Cover = Image(bytes);
+                try
+                {
+                    Directory.CreateDirectory(VisorPaths.SupportDir);
+                    File.WriteAllBytes(CoverPath, bytes);
+                    File.WriteAllText(CoverKeyPath, track.Key);
+                }
+                catch (IOException) { }
+            }
+        }
+        var artist = Deezer.PrimaryArtist(track.Artist);
+        if (artist != _avatarKey)
+        {
+            _avatarKey = artist;
+            if (!_avatars.TryGetValue(artist, out var avatar) && artist.Length > 0)
+            {
+                avatar = null;
+                try
+                {
+                    if (Deezer.ParseArtistPicture(await S.Http.GetStringAsync(Deezer.ArtistUrl(artist)), artist) is { } url)
+                        avatar = Image(await S.Http.GetByteArrayAsync(url));
+                }
+                catch (Exception) { }
+                _avatars[artist] = avatar;
+            }
+            Avatar = avatar;
+        }
+    }
+
+    private static BitmapImage? Image(byte[] bytes)
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = new MemoryStream(bytes);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception) { return null; }
+    }
+
+    private GlobalSystemMediaTransportControlsSession? Live =>
+        Track is { Live: true } t && _sessions.TryGetValue(t.Source.Id, out var s) ? s : null;
+
+    /// <summary>Играть или пауза. Если программа уже закрыта, она открывается, и песня включается, как только появится её сессия.</summary>
     public async Task TogglePlay()
     {
-        if (_session != null) await _session.TryTogglePlayPauseAsync();
+        if (Live is { } session) await session.TryTogglePlayPauseAsync();
+        else if (Track is { } t) await Resume(t.Source.Id);
         await Refresh();
     }
 
     public async Task Next()
     {
-        if (_session != null) await _session.TrySkipNextAsync();
+        if (Live is { } session) await session.TrySkipNextAsync();
         await Refresh();
     }
 
     public async Task Previous()
     {
-        if (_session != null) await _session.TrySkipPreviousAsync();
+        if (Live is { } session) await session.TrySkipPreviousAsync();
         await Refresh();
     }
 
     public async Task Seek(double seconds)
     {
-        if (_session != null) await _session.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(seconds).Ticks);
+        if (Live is { } session) await session.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(seconds).Ticks);
         await Refresh();
+    }
+
+    private async Task Resume(string sourceId)
+    {
+        if (MusicApp.ForSource(sourceId) is not { } app || !MusicLauncher.IsInstalled(app))
+        {
+            Failure = "Откройте программу, в которой играла песня: Windows управляет только открытыми плеерами.";
+            Changed?.Invoke();
+            return;
+        }
+        MusicLauncher.Open(app);
+        for (var i = 0; i < 20; i++)
+        {
+            await Task.Delay(750);
+            await Refresh();
+            if (_sessions.TryGetValue(sourceId, out var session))
+            {
+                await session.TryPlayAsync();
+                return;
+            }
+        }
+    }
+}
+
+/// <summary>Открывает сервис: приложение, если оно установлено, иначе сайт.</summary>
+internal static class MusicLauncher
+{
+    private static string Local(params string[] parts) =>
+        Path.Combine([Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), .. parts]);
+
+    private static bool Protocol(string name)
+    {
+        using var user = Registry.CurrentUser.OpenSubKey(@"Software\Classes\" + name);
+        using var machine = Registry.ClassesRoot.OpenSubKey(name);
+        return user != null || machine != null;
+    }
+
+    private static string? Package(string prefix)
+    {
+        try
+        {
+            var dir = Local("Packages");
+            return Directory.Exists(dir) ? Directory.EnumerateDirectories(dir, prefix + "*").Select(Path.GetFileName).FirstOrDefault() : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    private static string? YandexExe()
+    {
+        var dir = Local("Programs", "YandexMusic");
+        try { return Directory.Exists(dir) ? Directory.EnumerateFiles(dir, "*.exe").FirstOrDefault(f => !Path.GetFileName(f).StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase)) : null; }
+        catch (Exception) { return null; }
+    }
+
+    public static bool IsInstalled(MusicApp app) => app.Id switch
+    {
+        "spotify" => Protocol("spotify") || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify", "Spotify.exe")),
+        "music" => Package("AppleInc.AppleMusicWin_") != null,
+        "yandex" => YandexExe() != null,
+        _ => false,
+    };
+
+    public static void Open(MusicApp app)
+    {
+        if (!IsInstalled(app))
+        {
+            U.Open(app.Site);
+            return;
+        }
+        switch (app.Id)
+        {
+            case "spotify":
+                U.Open("spotify:");
+                break;
+            case "music":
+                if (Package("AppleInc.AppleMusicWin_") is { } family)
+                    Process.Start("explorer.exe", $"shell:AppsFolder\\{family.Split('_')[0]}_{family.Split('_').Last()}!App");
+                break;
+            case "yandex":
+                if (YandexExe() is { } exe) U.Open(exe);
+                break;
+        }
+    }
+
+    /// <summary>Поиск песни в сервисе: у Spotify в приложении, у остальных на сайте.</summary>
+    public static void Search(MusicApp app, string query)
+    {
+        if (app.Id == "spotify" && !IsInstalled(app)) U.Open("https://open.spotify.com/search/" + Uri.EscapeDataString(query));
+        else U.Open(app.SearchUrl(query));
     }
 }
 

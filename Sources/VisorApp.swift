@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClipboardStore.shared.start()
         _ = TimeStore.shared // идущий таймер продолжается после перезапуска
         CalendarService.shared.start() // без запроса доступа: работает, только если он уже выдан
+        UpdateChecker.shared.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

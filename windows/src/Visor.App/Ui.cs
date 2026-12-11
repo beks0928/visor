@@ -118,14 +118,29 @@ public static class U
         CornerRadius = new CornerRadius(radius),
     };
 
-    /// <summary>Строка списка высотой 44.</summary>
-    public static Border ListRow(UIElement child, double height = 44) => new()
+    /// <summary>Строка списка, как listRow() на Mac: белый 7 %, при наведении 13 %, скругление 14.</summary>
+    public static Border ListRow(UIElement child, double height = 44)
+    {
+        var row = new Border
+        {
+            Child = child,
+            MinHeight = height,
+            Padding = new Thickness(12, 4, 8, 4),
+            Background = Hex("#12FFFFFF"),
+            CornerRadius = new CornerRadius(14),
+        };
+        row.MouseEnter += (_, _) => row.Background = Res("Hover");
+        row.MouseLeave += (_, _) => row.Background = Hex("#12FFFFFF");
+        return row;
+    }
+
+    /// <summary>Блок страницы без коробки, отделён тонкой линией сверху (flatSection на Mac).</summary>
+    public static Border Flat(UIElement child, double padding = 12) => new()
     {
         Child = child,
-        MinHeight = height,
-        Padding = new Thickness(12, 4, 8, 4),
-        Background = Res("Card"),
-        CornerRadius = new CornerRadius(12),
+        Padding = new Thickness(padding),
+        BorderBrush = Res("Hairline"),
+        BorderThickness = new Thickness(0, 1, 0, 0),
     };
 
     public static ScrollViewer Scroll(UIElement content) => new()
@@ -188,18 +203,26 @@ public static class U
         return p;
     }
 
-    /// <summary>Переключатель-капсулы: «Pomodoro | Таймер | …».</summary>
-    public static StackPanel Segments<T>(IEnumerable<T> items, T selected, Func<T, string> title, Action<T> choose, bool center = true)
+    /// <summary>Подвкладки, как на Mac: капсулы высотой 26, текст 12,5, выбранная на белом 22 %, остальные приглушены.</summary>
+    public static StackPanel Segments<T>(IEnumerable<T> items, T selected, Func<T, string> title, Action<T> choose, bool center = true, double height = 26)
     {
         var p = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = center ? HorizontalAlignment.Center : HorizontalAlignment.Left };
         foreach (var item in items)
         {
-            var b = Btn(title(item), () => choose(item), EqualityComparer<T>.Default.Equals(item, selected) ? "Selected" : "Flat");
+            var on = EqualityComparer<T>.Default.Equals(item, selected);
+            var b = Btn(title(item), () => choose(item), on ? "Selected" : "Flat");
+            b.Height = height;
+            b.Padding = new Thickness(12, 0, 12, 0);
+            b.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
             b.Margin = new Thickness(0, 0, 2, 0);
             p.Children.Add(b);
         }
         return p;
     }
+
+    /// <summary>Карточка с заголовком, как DevCard на Mac: заголовок 12 полужирный приглушённый, отступ 12, скругление 14.</summary>
+    public static Border DevCard(string title, params UIElement?[] content) =>
+        Card(V(9, [Title(title), .. content]), 12, radius: 14);
 
     /// <summary>Полоса процента: серая дорожка и цветная часть.</summary>
     public static Grid Bar(double pct, Brush color, double height = 5)
@@ -254,7 +277,8 @@ public static class U
             text.HorizontalAlignment = HorizontalAlignment.Center;
         }
         if (action is FrameworkElement fe) fe.HorizontalAlignment = HorizontalAlignment.Center;
-        return Card(V(8, head, text, action), 24);
+        // Как пустые состояния на Mac: заливка карточки без рамки, скругление 16.
+        return new Border { Child = V(8, head, text, action), Padding = new Thickness(16, 30, 16, 30), Background = Res("Card"), CornerRadius = new CornerRadius(16) };
     }
 
     public static T Also<T>(this T value, Action<T> configure)

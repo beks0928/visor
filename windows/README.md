@@ -12,6 +12,8 @@ irm https://raw.githubusercontent.com/beks0928/visor/main/windows/scripts/instal
 
 Или скачайте [Visor-Windows-x64.zip](../../../releases/latest/download/Visor-Windows-x64.zip) (на ARM-ноутбуках [arm64](../../../releases/latest/download/Visor-Windows-arm64.zip)), распакуйте и запустите `Visor.exe`. Windows SmartScreen может предупредить о неподписанной программе: «Подробнее» → «Выполнить в любом случае».
 
+Обновления: раз в сутки Visor проверяет релиз на GitHub. Новая версия — таблетка «Вышла версия X» и кнопка «Обновить» в «Настройки → Основные» (и в меню по правому клику): откроется окно PowerShell с той же командой установки. Без нажатия ничего не скачивается.
+
 Удаление: `windows\scripts\uninstall.ps1` (спросит, удалять ли данные).
 
 ## Что умеет

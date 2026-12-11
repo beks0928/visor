@@ -243,7 +243,7 @@ public static class EyeMath
     }
 }
 
-public enum PillKind { Clock, Timer, Stopwatch, Meeting, Agent, Music, Tasks, Battery, Limits, Alarm }
+public enum PillKind { Clock, Timer, Stopwatch, Meeting, Agent, Music, Tasks, Battery, Limits, Alarm, Update }
 
 /// <summary>Что показать в таблетке: текст, доля кольца, предупреждение, цвет точки.</summary>
 public sealed record PillState(PillKind Kind, string Text, double Fraction = 0, bool Warn = false, bool Dim = false, bool Playing = false,
@@ -259,6 +259,7 @@ public sealed record PillState(PillKind Kind, string Text, double Fraction = 0, 
         PillKind.Music => "music",
         PillKind.Tasks => "tasks",
         PillKind.Battery => "battery",
+        PillKind.Update => "update",
         _ => "limits",
     };
 }

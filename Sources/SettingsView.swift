@@ -154,6 +154,7 @@ struct GeneralSettings: View {
                         Button("Предложить идею") { Feedback.open(.feature) }.buttonStyle(VisorButtonStyle())
                     }
                 }
+                UpdateRow()
                 caption(version)
             }
         }
@@ -166,6 +167,34 @@ struct GeneralSettings: View {
             .foregroundStyle(color)
             .padding(.horizontal, 12)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Обновления: какая версия вышла и кнопка «Обновить». Проверка раз в сутки идёт сама.
+struct UpdateRow: View {
+    var checker: UpdateChecker = .shared
+
+    private var subtitle: String {
+        if checker.installing { return "ставлю новую версию, Visor перезапустится сам" }
+        if checker.available, let latest = checker.latest { return "вышла версия \(latest), у вас \(checker.current)" }
+        if checker.checking { return "проверяю…" }
+        if let error = checker.error { return error }
+        return "у вас последняя версия \(checker.current)"
+    }
+
+    var body: some View {
+        SettingRow(title: "Обновления", subtitle: subtitle) {
+            if checker.available {
+                if let page = checker.pageURL {
+                    Button("Что нового") { NSWorkspace.shared.open(page) }.buttonStyle(VisorButtonStyle())
+                }
+                Button(checker.installing ? "Обновляю…" : "Обновить") { checker.install() }
+                    .buttonStyle(VisorButtonStyle(kind: .primary))
+                    .disabled(checker.installing)
+            } else {
+                Button("Проверить") { Task { await checker.check() } }.buttonStyle(VisorButtonStyle()).disabled(checker.checking)
+            }
+        }
     }
 }
 

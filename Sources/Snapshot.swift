@@ -623,6 +623,14 @@ enum Snapshot {
             let thisMac = PlayerController.isThisMac("MacBook Pro — Beks", name: "MacBook Pro – Beks") && !PlayerController.isThisMac("iPhone", name: "MacBook Pro – Beks")
                 && !PlayerController.isThisMac(nil, name: "x")
             expect("Spotify на этом Mac", thisMac)
+            let release = Data(#"{"tag_name":"v0.1.13","draft":false,"prerelease":false,"html_url":"https://github.com/x/releases/v0.1.13","assets":[{"name":"Visor.zip"},{"name":"Visor-Windows-x64.zip"}]}"#.utf8)
+            let windowsOnly = Data(#"{"tag_name":"v0.1.14","assets":[{"name":"Visor-Windows-x64.zip"}]}"#.utf8)
+            let draft = Data(#"{"tag_name":"v0.2.0","draft":true,"assets":[{"name":"Visor.zip"}]}"#.utf8)
+            let updatesOK = UpdateChecker.parse(release, asset: "Visor.zip")?.version == "0.1.13"
+                && UpdateChecker.parse(windowsOnly, asset: "Visor.zip") == nil && UpdateChecker.parse(draft, asset: "Visor.zip") == nil
+                && UpdateChecker.isNewer("0.1.10", than: "0.1.9") && UpdateChecker.isNewer("v0.2", than: "0.1.12")
+                && !UpdateChecker.isNewer("0.1.12", than: "0.1.12") && !UpdateChecker.isNewer("0.1.9", than: "0.1.10")
+            expect("проверка обновлений", updatesOK)
             let polled = FastTabs.parse("1\thttps://music.yandex.kz/\tCold Heart\n0\thttps://music.youtube.com/\t\nмусор\n")
             let fastOK = polled == [FastTabs.Tab(id: "https://music.yandex.kz/", url: "https://music.yandex.kz/", playing: true, song: "Cold Heart"),
                                     FastTabs.Tab(id: "https://music.youtube.com/", url: "https://music.youtube.com/", playing: false, song: "")]

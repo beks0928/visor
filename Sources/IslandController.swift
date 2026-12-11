@@ -269,6 +269,9 @@ final class IslandController {
         case .lidOff:
             open(userInitiated: true)
             model.openSettings(.awake)
+        case .update:
+            open(userInitiated: true)
+            model.openSettings(.general)
         }
     }
 

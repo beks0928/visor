@@ -127,8 +127,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
-                        <Grid Width="18" Height="18">
-                            <Ellipse x:Name="Ring" Stroke="{StaticResource Muted}" StrokeThickness="1.5" />
+                        <Grid Width="20" Height="20">
+                            <Rectangle x:Name="Ring" RadiusX="6" RadiusY="6" Stroke="{StaticResource Muted}" StrokeThickness="1.5" />
                             <TextBlock x:Name="Tick" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="Black"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
                         </Grid>

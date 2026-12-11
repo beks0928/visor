@@ -18,6 +18,8 @@ internal sealed class SettingsPage(IslandWindow window) : Page
     private readonly TextBox _calendarUrl = U.Field("Ссылка .ics или webcal://");
     private readonly TextBox _calendarName = U.Field("Название");
 
+    public SettingsTab Current => _tab;
+
     public void Select(SettingsTab tab)
     {
         _tab = tab;
@@ -99,6 +101,10 @@ internal sealed class SettingsPage(IslandWindow window) : Page
                 S.ApplyScreenshots();
             }, "Снимки экрана на полку")),
             U.SettingRow("Папка данных", VisorPaths.SupportDir, U.Btn("Открыть", () => U.Open(VisorPaths.SupportDir))),
+            U.SettingRow("Обновления", Updater.Status,
+                Updater.Available && Updater.Page is { } page ? U.Btn("Что нового", () => U.Open(page)) : null,
+                Updater.Available ? U.Btn(Updater.Installing ? "Обновляю…" : "Обновить", Updater.Install, "Primary")
+                    : U.Btn("Проверить", () => _ = Updater.Check()).Also(b => b.IsEnabled = !Updater.Checking)),
             U.SettingRow("Visor для Windows", "Версия " + typeof(SettingsPage).Assembly.GetName().Version?.ToString(3), U.Btn("Выйти из Visor", window.Quit, "Danger")));
     }
 

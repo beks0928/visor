@@ -17,6 +17,7 @@ public partial class App : Application
         }
         base.OnStartup(e);
         S.Start();
+        Updater.Start();
         MainWindow = new IslandWindow();
         MainWindow.Show();
     }

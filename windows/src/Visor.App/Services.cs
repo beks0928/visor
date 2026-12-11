@@ -27,7 +27,10 @@ internal static class S
     public static RateHistory RateHistory = null!;
     public static ShelfStore Shelf = null!;
     public static ISecretStore Secrets = null!;
-    public static readonly MediaSession Media = new();
+    public static MediaSession Media = null!;
+    public static ListeningHistory History = null!;
+    public static NotesStore Notes = null!;
+    public static TeleprompterStore Teleprompter = null!;
     public static readonly SystemInfo Machine = new();
     public static readonly KeepAwake Awake = new();
     public static readonly HookServer Hooks = new();
@@ -68,6 +71,10 @@ internal static class S
         Rates = new RatesStore(dir, Http);
         RateHistory = new RateHistory(dir, Http);
         Shelf = new ShelfStore(VisorPaths.ShelfDir);
+        History = new ListeningHistory(dir);
+        Media = new MediaSession(new PlayerModel(dir, History));
+        Notes = new NotesStore(dir);
+        Teleprompter = new TeleprompterStore(Defaults);
         PinnedAgents = PinRules.Normalize(Defaults.Strings("agents.pinned"), AgentTargets.All, t => t.Key(), AgentTargets.DefaultPinned);
         ClaudeUsageOn = Defaults.Bool("limits.claudeOAuth") ?? false;
         DefaultCurrency = Defaults.String("tools.defaultCurrency") ?? "KZT";

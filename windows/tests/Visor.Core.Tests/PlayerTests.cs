@@ -1,0 +1,181 @@
+using Visor.Core;
+
+namespace Visor.Core.Tests;
+
+public sealed class PlayerTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "visor-player-" + Guid.NewGuid().ToString("N"));
+    private DateTimeOffset _now = new(2026, 12, 11, 10, 0, 0, TimeSpan.Zero);
+
+    public PlayerTests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
+    }
+
+    private TrackInfo Track(string app, string title, bool? playing, string artist = "Артист", double position = 30) =>
+        new(MediaSourceInfo.Detect(app), title, artist, "Альбом", 200, position, _now, playing);
+
+    [Fact]
+    public void EmptyPlayerShowsSourceChoice()
+    {
+        var model = new PlayerModel(_dir, new ListeningHistory(_dir));
+        model.Update([], null, _now);
+        Assert.Null(model.NowPlaying);
+        Assert.True(model.SourcesVisible);
+        Assert.Equal(["Spotify", "Apple Music", "Яндекс Музыка", "YouTube Music", "SoundCloud"], MusicApp.All.Select(a => a.Name));
+    }
+
+    [Fact]
+    public void LastSongStaysAfterTheAppIsClosed()
+    {
+        var model = new PlayerModel(_dir, new ListeningHistory(_dir));
+        model.Update([Track("Spotify.exe", "Песня", true)], "Spotify.exe", _now);
+        Assert.True(model.NowPlaying!.Live);
+        Assert.False(model.SourcesVisible);
+
+        // Пауза: сессия ещё есть.
+        _now = _now.AddSeconds(5);
+        model.Update([Track("Spotify.exe", "Песня", false)], "Spotify.exe", _now);
+        Assert.False(model.NowPlaying!.IsPlaying);
+
+        // Spotify закрыли: сессии нет, песня остаётся без живого управления.
+        model.Update([], null, _now);
+        Assert.Equal("Песня", model.NowPlaying!.Title);
+        Assert.False(model.NowPlaying.Live);
+        Assert.False(model.NowPlaying.IsPlaying);
+        Assert.False(model.SourcesVisible);
+        Assert.Equal("spotify", model.NowPlaying.Source.Id);
+
+        // И после перезапуска Visor.
+        var again = new PlayerModel(_dir, new ListeningHistory(_dir));
+        Assert.Equal("Песня", again.NowPlaying!.Title);
+        again.Update([], null, _now);
+        Assert.Equal("Песня", again.NowPlaying!.Title);
+        Assert.Equal("Песня", new ListeningHistory(_dir).Entries.Single().Title);
+    }
+
+    [Fact]
+    public void ChangeShowsSourcesAndPlayingHidesThem()
+    {
+        var model = new PlayerModel(_dir, new ListeningHistory(_dir));
+        model.Update([Track("Spotify.exe", "Песня", false)], null, _now);
+        model.ShowSources = true;
+        Assert.True(model.SourcesVisible);
+        model.Update([Track("Spotify.exe", "Песня", true)], null, _now);
+        Assert.False(model.SourcesVisible);
+    }
+
+    [Fact]
+    public void NewestPlayingSourceWins()
+    {
+        var model = new PlayerModel(null, new ListeningHistory(null));
+        model.Update([Track("Spotify.exe", "А", true), Track("Chrome", "Б", false)], "Spotify.exe", _now);
+        Assert.Equal("А", model.NowPlaying!.Title);
+        _now = _now.AddSeconds(2);
+        model.Update([Track("Spotify.exe", "А", true), Track("Chrome", "Б", true)], "Chrome", _now);
+        Assert.Equal("Б", model.NowPlaying!.Title);
+        // Всё на паузе: показывается то, что играло последним.
+        _now = _now.AddSeconds(2);
+        model.Update([Track("Spotify.exe", "А", false), Track("Chrome", "Б", false)], "Spotify.exe", _now);
+        Assert.Equal("Б", model.NowPlaying!.Title);
+    }
+
+    [Fact]
+    public void PreferredAppHoldsUntilAnotherPlays()
+    {
+        var model = new PlayerModel(null, new ListeningHistory(null)) { PreferredApp = "spotify" };
+        model.Update([Track("Spotify.exe", "А", false), Track("Chrome", "Б", false)], "Chrome", _now);
+        Assert.Equal("А", model.NowPlaying!.Title);
+        model.Update([Track("Spotify.exe", "А", false), Track("Chrome", "Б", true)], "Chrome", _now.AddSeconds(1));
+        Assert.Null(model.PreferredApp);
+        Assert.Equal("Б", model.NowPlaying!.Title);
+    }
+
+    [Theory]
+    [InlineData("Spotify.exe", "spotify", "Spotify")]
+    [InlineData("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "spotify", "Spotify")]
+    [InlineData("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", "music", "Apple Music")]
+    [InlineData("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "system-media", "Медиаплеер")]
+    [InlineData("MSEdge", "web-msedge", "Edge")]
+    [InlineData("Chrome", "web-chrome", "Chrome")]
+    [InlineData("C:\\Program Files\\AIMP\\AIMP.exe", "app-aimp", "AIMP")]
+    public void DetectsSources(string appId, string id, string name)
+    {
+        var s = MediaSourceInfo.Detect(appId);
+        Assert.Equal(id, s.Id);
+        Assert.Equal(name, s.Name);
+    }
+
+    [Fact]
+    public void PositionRunsWhilePlaying()
+    {
+        var t = Track("Spotify.exe", "А", true, position: 10);
+        Assert.Equal(15, t.PositionAt(_now.AddSeconds(5)), 3);
+        Assert.Equal(10, (t with { IsPlaying = false }).PositionAt(_now.AddSeconds(5)), 3);
+        Assert.Equal(200, t.PositionAt(_now.AddHours(1)), 3);
+        Assert.Equal("3:07", TrackInfo.Format(187.9));
+        Assert.False((t with { Live = false }).CanSeek);
+    }
+
+    [Fact]
+    public void HistorySearchAndCatalogs()
+    {
+        var history = new ListeningHistory(null);
+        history.Record(Track("Spotify.exe", "Ёлочка", true, "Детский хор"), _now);
+        history.Record(Track("Spotify.exe", "Другая", true, "Beyoncé"), _now);
+        Assert.Equal("Ёлочка", history.Search("елоч").Single().Title);
+        Assert.Equal("Другая", history.Search("beyonce").Single().Title);
+        Assert.Empty(history.Search("е"));
+
+        var hits = ITunesSearch.Parse("""{"results":[{"trackId":1,"trackName":"Song","artistName":"Band","collectionName":"LP","artworkUrl60":"http://a/60.jpg","trackViewUrl":"http://page"}]}""");
+        Assert.Equal("Song", hits.Single().Title);
+        Assert.Equal("http://page", hits[0].PageUrl);
+
+        Assert.Equal("Band", Deezer.PrimaryArtist("Band feat. Other"));
+        Assert.Equal("http://p", Deezer.ParseArtistPicture("""{"data":[{"name":"Other","picture_medium":"x"},{"name":"BÄND","picture_medium":"http://p"}]}""", "Bänd"));
+        Assert.Equal("http://c", Deezer.ParseTrackCover("""{"data":[{"album":{"cover_big":"http://c"}}]}"""));
+        Assert.Null(Deezer.ParseTrackCover("""{"data":[]}"""));
+        Assert.Equal("spotify:search:a%20b", MusicApp.All[0].SearchUrl("a b"));
+    }
+
+    [Fact]
+    public void NotesLikeMac()
+    {
+        File.WriteAllText(Path.Combine(_dir, "notes.txt"), "Старая заметка\nтекст");
+        var store = new NotesStore(_dir, () => _now);
+        Assert.Equal("Старая заметка", store.Notes.Single().Title);
+        _now = _now.AddMinutes(1);
+        var second = store.Add("");
+        Assert.Equal("Пустая заметка", second.Title);
+        Assert.Equal(second.Id, store.Ordered[0].Id);
+        store.TogglePin(store.Notes[0].Id);
+        Assert.Equal("Старая заметка", store.Ordered[0].Title);
+        store.Update(second.Id, "  Список покупок  \nмолоко");
+        Assert.Equal("Список покупок", new NotesStore(_dir).Find(second.Id)!.Title);
+        store.Delete(second.Id);
+        Assert.Single(new NotesStore(_dir).Notes);
+    }
+
+    [Fact]
+    public void TeleprompterScrollsAndStopsAtEnd()
+    {
+        var t = new TeleprompterStore(Defaults.InMemory());
+        t.Start();
+        Assert.False(t.IsRunning); // без текста не запускается
+        t.SetText("Текст");
+        t.SetSpeed(50);
+        t.ContentHeight = 100;
+        t.Start();
+        t.Advance(1);
+        Assert.Equal(50, t.Offset);
+        t.Advance(5);
+        Assert.Equal(100, t.Offset);
+        Assert.False(t.IsRunning);
+        t.Rewind();
+        Assert.Equal(0, t.Offset);
+        t.SetSpeed(1000);
+        Assert.Equal(150, t.Speed);
+    }
+}

@@ -87,12 +87,12 @@ internal sealed class AgentsPage(IslandWindow window) : Page
         foreach (var t in S.PinnedAgents)
         {
             var on = S.Installed.GetValueOrDefault(t);
-            rows.Add(U.Row(U.H(8, U.Dot(on ? AgentState.Done.Color() : "#FF4D4D4D", 8), U.T(t.Title())), U.Muted(on ? "хуки установлены" : "не подключён", 11)));
+            rows.Add(U.Row(U.H(8, U.Dot(on ? AgentState.Done.Color() : "#FF4D4D4D", 8), U.T(t.Title(), 13)), U.Muted(on ? "хуки установлены" : "не подключён", 11)));
         }
         var all = U.Btn("Все агенты", () => window.OpenSettings(SettingsTab.Agents));
         all.HorizontalAlignment = HorizontalAlignment.Left;
         rows.Add(all);
-        return U.Card(U.V(10, rows.ToArray()));
+        return U.Flat(U.V(10, rows.ToArray()));
     }
 
     private Border LimitsCard()
@@ -129,7 +129,7 @@ internal sealed class AgentsPage(IslandWindow window) : Page
             again.HorizontalAlignment = HorizontalAlignment.Left;
             rows.Add(again);
         }
-        return U.Card(U.V(10, rows.ToArray()));
+        return U.Flat(U.V(10, rows.ToArray()));
     }
 
     private static StackPanel LimitRow(string title, PlanWindow window, DateTimeOffset now)
