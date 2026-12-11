@@ -36,7 +36,7 @@ targets:
         NSSpeechRecognitionUsageDescription: "Visor превращает вашу речь в текст для диктовки в чате и заметках."
         NSLocationUsageDescription: "Visor ищет сеть хотспота iPhone по названию, когда пропадает Wi-Fi. Где вы находитесь, Visor не читает."
         NSLocationAlwaysUsageDescription: "Visor ищет сеть хотспота iPhone по названию, когда пропадает Wi-Fi. Где вы находитесь, Visor не читает."
-        NSAppleEventsUsageDescription: "Visor показывает, что играет в Музыке и Spotify, и переключает треки."
+        NSAppleEventsUsageDescription: "Visor показывает, что играет в Музыке и Spotify, переключает треки и выводит вперёд вкладку терминала с агентом."
     # Помощник для системного «Сейчас играет» (Helpers/NowPlaying.m): библиотека для /usr/bin/perl, кладётся в Resources.
     postCompileScripts:
       - name: Now Playing helper

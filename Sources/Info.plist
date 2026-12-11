@@ -30,7 +30,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Visor показывает, что играет в Музыке и Spotify, и переключает треки.</string>
+	<string>Visor показывает, что играет в Музыке и Spotify, переключает треки и выводит вперёд вкладку терминала с агентом.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Visor показывает ближайшие встречи и добавляет события, которые вы вводите в строке на вкладке «Планы».</string>
 	<key>NSCalendarsUsageDescription</key>

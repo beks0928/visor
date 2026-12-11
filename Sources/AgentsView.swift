@@ -143,7 +143,7 @@ struct QuestionCard: View {
                 }
             }
             HStack(spacing: 8) {
-                Button("В терминале") { AgentCenter.shared.answerInTerminal(permission.id) }
+                Button("В терминале") { AgentCenter.shared.answerInTerminal(permission.id, focus: true) }
                     .buttonStyle(VisorButtonStyle())
                     .hint("Ответить в терминале", "Вопрос появится в окне агента: там можно написать свой вариант.")
                 if question.multiSelect {
@@ -234,7 +234,7 @@ struct PlanCard: View {
             }
             .frame(maxHeight: 130)
             HStack(spacing: 8) {
-                Button("В терминале") { AgentCenter.shared.answerInTerminal(permission.id) }
+                Button("В терминале") { AgentCenter.shared.answerInTerminal(permission.id, focus: true) }
                     .buttonStyle(VisorButtonStyle())
                     .hint("Ответить в терминале", "Там можно отклонить план или попросить его доработать.")
                 Button("Принять план") { AgentCenter.shared.acceptPlan(permission.id) }
@@ -250,6 +250,8 @@ struct PlanCard: View {
 
 struct SessionRow: View {
     let session: AgentSession
+    /// Окно агента не нашлось: подпись на пару секунд вместо молчания.
+    @State private var missing = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -270,7 +272,22 @@ struct SessionRow: View {
                         .foregroundStyle(Palette.text)
                 }
             }
-            Text(session.agent.name).font(.system(size: 11)).foregroundStyle(Palette.muted)
+            Text(missing ? "окно не найдено" : session.agent.name).font(.system(size: 11)).foregroundStyle(Palette.muted)
+            Button {
+                Task {
+                    let found = await TerminalJump.focus(session)
+                    guard !found else { return }
+                    missing = true
+                    try? await Task.sleep(for: .seconds(2))
+                    missing = false
+                }
+            } label: {
+                Image(systemName: "terminal").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+                    .frame(width: 26, height: 26).contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .hint("Перейти к агенту", "Вывести вперёд окно Terminal, iTerm2, Ghostty или Warp с этой сессией.")
+            .accessibilityLabel("Перейти к агенту")
         }
         .padding(.horizontal, 12)
         .frame(height: 44)

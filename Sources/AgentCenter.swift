@@ -482,8 +482,11 @@ final class AgentCenter {
     }
 
     /// Ответить в терминале: хук отвечает пусто, и Claude Code сам показывает свой вопрос в окне агента.
-    func answerInTerminal(_ id: UUID) {
+    /// `focus`: заодно вывести вперёд окно этого агента.
+    func answerInTerminal(_ id: UUID, focus: Bool = false) {
+        let session = permissions.first { $0.id == id }.flatMap { sessions[$0.sessionKey] }
         finish(id, output: nil, working: false)
+        if focus, let session { Task { await TerminalJump.focus(session) } }
     }
 
     private func finish(_ id: UUID, output: String?, working: Bool = true) {

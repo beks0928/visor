@@ -2054,6 +2054,31 @@ enum Snapshot {
         planAsk.plan = planInput["plan"] as? String
         save(PlanCard(permission: planAsk, plan: planAsk.plan ?? "", more: 0).frame(width: 560).padding(14), to: "\(directory)/agent-plan.png")
 
+        // 3. Переход в терминал: программа с окном ищется вверх по родителям процесса агента.
+        let parents: [Int32: Int32] = [900: 800, 800: 700, 700: 600, 600: 1, 50: 40, 40: 1]
+        let apps: [Int32: String] = [700: "com.googlecode.iterm2", 600: "com.apple.loginwindow"]
+        let viaShell = TerminalJump.host(for: 900, parent: { parents[$0] }, app: { apps[$0] })
+        let orphan = TerminalJump.host(for: 50, parent: { parents[$0] }, app: { apps[$0] })
+        let loop = TerminalJump.host(for: 5, parent: { _ in 5 }, app: { _ in nil })
+        expect("программа с окном агента", viaShell == TerminalJump.Host(pid: 700, bundleID: "com.googlecode.iterm2") && orphan == nil && loop == nil)
+        expect("выбор вкладки по tty", TerminalJump.script(bundleID: "com.apple.Terminal", tty: "/dev/ttys003")?.contains("tty of t is \"/dev/ttys003\"") == true
+               && TerminalJump.script(bundleID: "com.googlecode.iterm2", tty: "/dev/ttys010")?.contains("tty of s is \"/dev/ttys010\"") == true
+               && TerminalJump.script(bundleID: "com.mitchellh.ghostty", tty: "/dev/ttys003") == nil
+               && TerminalJump.script(bundleID: "com.apple.Terminal", tty: "x\" & (do shell script \"id\")") == nil)
+        expect("процесс агента по имени", TerminalJump.looksLikeAgent(.claude, name: "claude", arguments: "")
+               && TerminalJump.looksLikeAgent(.gemini, name: "node", arguments: "node /opt/homebrew/bin/gemini")
+               && !TerminalJump.looksLikeAgent(.codex, name: "node", arguments: "node server.js")
+               && !TerminalJump.looksLikeAgent(.custom, name: "claude", arguments: "")
+               && TerminalJump.title(for: "dev.warp.Warp-Stable") == "Warp" && TerminalJump.title(for: nil) == "окно агента")
+
+        // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
+        let live = ClaudeSessionFiles.scan().map { entry -> String in
+            let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())
+            guard let found = TerminalJump.host(for: session) else { return "нет" }
+            return "\(found.host.bundleID)\(found.tty == nil ? "" : " +tty")"
+        }
+        print("ux: окна живых сессий Claude Code: \(live.isEmpty ? "сессий нет" : live.joined(separator: ", "))")
+
         if !failed.isEmpty { print("ux: не прошли — " + failed.joined(separator: "; ")) }
         return failed.isEmpty
     }
