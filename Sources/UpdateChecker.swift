@@ -2,10 +2,10 @@ import AppKit
 import Foundation
 import Observation
 
-/// Проверка новой версии: раз в сутки спрашивает последний релиз на GitHub. Само ничего не скачивает:
-/// один раз на версию показывает таблетку «Вышла версия X», а в «Настройки → Основные» кнопку «Обновить».
-/// Кнопка запускает тот же установщик, что и команда из README (`scripts/install.sh`): он проверяет контрольную сумму,
-/// закрывает Visor, ставит новую версию в «Программы» и открывает её.
+/// Проверка новой версии: при каждом запуске Visor и потом раз в сутки спрашивает последний релиз на GitHub.
+/// Без спроса ничего не скачивает: если вышла версия новее, остров раскрывается с вопросом «Обновить?».
+/// «Обновить» запускает тот же установщик, что и команда из README (`scripts/install.sh`): он проверяет контрольную сумму,
+/// закрывает Visor, ставит новую версию в «Программы» и открывает её. «Позже» откладывает вопрос до следующего запуска.
 @MainActor @Observable
 final class UpdateChecker {
     static let shared = UpdateChecker()
@@ -20,16 +20,37 @@ final class UpdateChecker {
     private(set) var installing = false
     private(set) var error: String?
     private(set) var checkedAt: Date?
+    /// «Позже»: до следующего запуска Visor про эту версию не спрашивает.
+    private(set) var postponed = false
+    /// О какой версии уже сообщили в этом запуске: суточная перепроверка не раскрывает остров повторно.
+    @ObservationIgnored private var announced: String?
 
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private let defaults = UserDefaults.standard
 
     var current: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
     var available: Bool { latest.map { Self.isNewer($0, than: current) } ?? false }
+    /// Показывать ли вопрос «Вышла версия X. Обновить?» в острове.
+    var promptVisible: Bool { installing || Self.shouldPrompt(latest: latest, current: current, postponed: postponed) }
+
+    nonisolated static func shouldPrompt(latest: String?, current: String, postponed: Bool) -> Bool {
+        guard let latest, !postponed else { return false }
+        return isNewer(latest, than: current)
+    }
+
+    func postpone() {
+        postponed = true
+        IslandController.shared.updatePromptChanged()
+    }
 
     private init() {
         checkedAt = defaults.object(forKey: "updates.checkedAt") as? Date
         latest = defaults.string(forKey: "updates.latest")
+    }
+
+    /// Для снимков в самопроверке: как выглядит вопрос, когда вышла версия `latest`.
+    init(previewLatest latest: String) {
+        self.latest = latest
     }
 
     // MARK: Разбор
@@ -62,12 +83,12 @@ final class UpdateChecker {
 
     // MARK: Проверка
 
-    /// Первая проверка через минуту после запуска, дальше раз в час смотрим, не прошли ли сутки.
+    /// Проверка при каждом запуске (через 5 секунд, когда остров уже на месте), дальше раз в час смотрим, не прошли ли сутки.
     func start() {
         guard !CommandLine.arguments.contains("--snapshot") else { return }
         Task {
-            try? await Task.sleep(for: .seconds(60))
-            await checkIfDue()
+            try? await Task.sleep(for: .seconds(5))
+            await check(atLaunch: true)
         }
         timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
             Task { @MainActor in await UpdateChecker.shared.checkIfDue() }
@@ -79,18 +100,27 @@ final class UpdateChecker {
         await check()
     }
 
-    func check() async {
+    /// `atLaunch`: проверка при запуске Visor. Найдя новую версию, она раскрывает остров с вопросом.
+    func check(atLaunch: Bool = false) async {
         guard !checking else { return }
         checking = true
         defer { checking = false }
-        guard let url = URL(string: "https://api.github.com/repos/\(Self.repository)/releases/latest") else { return }
-        var request = URLRequest(url: url, timeoutInterval: 15)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("Visor", forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let status = (response as? HTTPURLResponse)?.statusCode else {
-            error = "Нет связи с GitHub, проверю позже."
-            return
+        // VISOR_UPDATE_API подменяет ответ GitHub локальным файлом (file://…) только для проверки; установщик от него не зависит.
+        let override = ProcessInfo.processInfo.environment["VISOR_UPDATE_API"].flatMap(URL.init(string:))
+        let data: Data, status: Int
+        if let override, override.isFileURL, let local = try? Data(contentsOf: override) {
+            (data, status) = (local, 200)
+        } else {
+            guard let url = URL(string: "https://api.github.com/repos/\(Self.repository)/releases/latest") else { return }
+            var request = URLRequest(url: url, timeoutInterval: 15)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("Visor", forHTTPHeaderField: "User-Agent")
+            guard let (body, response) = try? await URLSession.shared.data(for: request),
+                  let code = (response as? HTTPURLResponse)?.statusCode else {
+                error = "Нет связи с GitHub, проверю позже."
+                return
+            }
+            (data, status) = (body, code)
         }
         checkedAt = Date()
         defaults.set(checkedAt, forKey: "updates.checkedAt")
@@ -103,11 +133,13 @@ final class UpdateChecker {
         latest = found.version
         pageURL = found.page
         defaults.set(found.version, forKey: "updates.latest")
-        // Таблетка один раз на каждую новую версию, без напоминаний каждый день.
-        if available, defaults.string(forKey: "updates.announced") != found.version {
-            defaults.set(found.version, forKey: "updates.announced")
+        IslandController.shared.updatePromptChanged()
+        // Сообщение один раз за запуск на каждую версию: таблетка на полминуты, а при запуске ещё и раскрытый остров с вопросом.
+        if promptVisible, announced != found.version {
+            announced = found.version
             AlertCenter.shared.flash(CapsuleAlert(kind: .update, text: "Вышла версия \(found.version)", symbol: "arrow.down.circle.fill",
-                                                  state: .done, blink: false), seconds: 12)
+                                                  state: .done, blink: false), seconds: 30)
+            if atLaunch { IslandController.shared.showUpdatePrompt() }
         }
     }
 
@@ -127,6 +159,16 @@ final class UpdateChecker {
         } catch {
             installing = false
             self.error = "Не удалось запустить обновление. Выполните команду из README в Терминале."
+            return
+        }
+        // Установщик сам закрывает Visor. Если через три минуты Visor ещё жив, обновление не прошло (нет сети, сумма не сошлась).
+        Task {
+            try? await Task.sleep(for: .seconds(180))
+            guard installing else { return }
+            installing = false
+            let tail = (try? String(contentsOfFile: log, encoding: .utf8))?.split(separator: "\n").last.map(String.init) ?? ""
+            self.error = "Обновление не завершилось. \(tail)".trimmingCharacters(in: .whitespaces)
+            IslandController.shared.updatePromptChanged()
         }
     }
 }

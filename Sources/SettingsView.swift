@@ -170,7 +170,42 @@ struct GeneralSettings: View {
     }
 }
 
-/// Обновления: какая версия вышла и кнопка «Обновить». Проверка раз в сутки идёт сама.
+/// Вопрос в раскрытом острове: «Вышла версия X. Обновить?». «Обновить» ставит новую версию и перезапускает Visor,
+/// «Позже» убирает вопрос до следующего запуска.
+struct UpdateBanner: View {
+    static let height: CGFloat = 40
+    var checker: UpdateChecker = .shared
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill").font(.system(size: 15)).foregroundStyle(AgentState.done.color)
+            if checker.installing {
+                Text("Скачиваю и ставлю версию \(checker.latest ?? ""). Visor перезапустится сам.")
+                    .font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 8)
+            } else {
+                Text("Вышла версия \(checker.latest ?? ""). Обновить?").font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                Text("у вас \(checker.current)").font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                Spacer(minLength: 8)
+                if let page = checker.pageURL {
+                    Button("Что нового") { NSWorkspace.shared.open(page) }.buttonStyle(VisorButtonStyle())
+                        .hint("Что нового", "Открыть страницу версии на GitHub.")
+                }
+                Button("Позже") { checker.postpone() }.buttonStyle(VisorButtonStyle())
+                    .hint("Позже", "Спрошу снова при следующем запуске Visor.")
+                Button("Обновить") { checker.install() }.buttonStyle(VisorButtonStyle(kind: .primary))
+                    .hint("Обновить", "Visor сам скачает новую версию, проверит её и перезапустится.")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: Self.height)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.card))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.cardBorder))
+    }
+}
+
+/// Обновления: какая версия вышла и кнопка «Обновить». Проверка идёт сама: при запуске и раз в сутки.
 struct UpdateRow: View {
     var checker: UpdateChecker = .shared
 

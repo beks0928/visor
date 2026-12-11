@@ -687,6 +687,7 @@ struct OpenIsland: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            if UpdateChecker.shared.promptVisible { UpdateBanner() }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .id(contentKey)

@@ -111,6 +111,8 @@ enum Snapshot {
         print(persistenceSelfTest() ? "persistence: OK" : "persistence: FAIL")
         print(agentFlowSelfTest() ? "agent flow: OK" : "agent flow: FAIL")
         print(socketSelfTest() ? "socket relay: OK" : "socket relay: FAIL")
+        // Вопрос об обновлении над страницей раскрытого острова.
+        save(UpdateBanner(checker: UpdateChecker(previewLatest: "9.9.9")).frame(width: 832).padding(14), to: "\(directory)/update-banner.png")
         // Знаки сервисов без приложения на Mac (выбор источника в плеере).
         save(HStack(spacing: 12) {
             ForEach(MusicApp.all) { app in
@@ -630,6 +632,11 @@ enum Snapshot {
                 && UpdateChecker.parse(windowsOnly, asset: "Visor.zip") == nil && UpdateChecker.parse(draft, asset: "Visor.zip") == nil
                 && UpdateChecker.isNewer("0.1.10", than: "0.1.9") && UpdateChecker.isNewer("v0.2", than: "0.1.12")
                 && !UpdateChecker.isNewer("0.1.12", than: "0.1.12") && !UpdateChecker.isNewer("0.1.9", than: "0.1.10")
+                // Вопрос «Обновить?»: только когда вышла версия новее и его не отложили.
+                && UpdateChecker.shouldPrompt(latest: "0.1.14", current: "0.1.13", postponed: false)
+                && !UpdateChecker.shouldPrompt(latest: "0.1.14", current: "0.1.13", postponed: true)
+                && !UpdateChecker.shouldPrompt(latest: "0.1.13", current: "0.1.13", postponed: false)
+                && !UpdateChecker.shouldPrompt(latest: nil, current: "0.1.13", postponed: false)
             expect("проверка обновлений", updatesOK)
             let polled = FastTabs.parse("1\thttps://music.yandex.kz/\tCold Heart\n0\thttps://music.youtube.com/\t\nмусор\n")
             let fastOK = polled == [FastTabs.Tab(id: "https://music.yandex.kz/", url: "https://music.yandex.kz/", playing: true, song: "Cold Heart"),

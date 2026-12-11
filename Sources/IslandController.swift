@@ -34,7 +34,9 @@ final class IslandController {
     private let normalSize = CGSize(width: 860, height: 380)
     /// Обычный размер, а при развёрнутом тексте песни окно вырастает вниз, но не выходит за экран.
     private var expandedSize: CGSize {
-        let wanted: CGFloat = model.lyricsExpanded ? 680 : (model.coverExpanded ? 500 : normalSize.height)
+        // Вопрос об обновлении занимает строку над страницей: окно вырастает на её высоту, страницы не сжимаются.
+        let banner: CGFloat = UpdateChecker.shared.promptVisible ? UpdateBanner.height + 10 : 0
+        let wanted: CGFloat = (model.lyricsExpanded ? 680 : (model.coverExpanded ? 500 : normalSize.height)) + banner
         let room = screen.visibleFrame.height - 16
         return CGSize(width: normalSize.width, height: max(normalSize.height, min(wanted, room)))
     }
@@ -271,7 +273,8 @@ final class IslandController {
             model.openSettings(.awake)
         case .update:
             open(userInitiated: true)
-            model.openSettings(.general)
+            // Вопрос «Обновить?» виден прямо в острове; если его уже отложили, кнопка есть в настройках.
+            if !UpdateChecker.shared.promptVisible { model.openSettings(.general) }
         }
     }
 
@@ -343,6 +346,18 @@ final class IslandController {
         guard model.isOpen, let panel else { return }
         // Без анимации рамки: она заставляла тяжёлый вид перерисовываться на каждом кадре, и закрытие занимало секунды.
         panel.setFrame(frame(open: true), display: true, animate: false)
+    }
+
+    /// Вопрос об обновлении появился или исчез: раскрытое окно меняет высоту.
+    func updatePromptChanged() {
+        guard model.isOpen, let panel else { return }
+        panel.setFrame(frame(open: true), display: true, animate: false)
+    }
+
+    /// Новая версия найдена при запуске: остров раскрывается сам, чтобы вопрос увидели. Фокус у текущей программы не отбирается.
+    func showUpdatePrompt() {
+        guard panel != nil else { return }
+        if model.isOpen { updatePromptChanged() } else { open() }
     }
 
     /// Вид с крупной обложкой: окно чуть выше обычного.
