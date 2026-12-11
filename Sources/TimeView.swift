@@ -123,7 +123,8 @@ struct CountdownPanel: View {
                 .buttonStyle(VisorButtonStyle(kind: .primary))
                 .hint("Старт", "Пробел без выбора запускает 25 минут фокуса или 5 минут таймера.", keys: ["Пробел"])
         } else if store.isFinished {
-            Button("Заново") { store.reset() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint("Заново", nil, keys: ["Пробел"])
+            Button(SoundEngine.shared.alarmRinging ? "Выключить" : "Заново") { store.reset() }
+                .buttonStyle(VisorButtonStyle(kind: .primary)).hint(SoundEngine.shared.alarmRinging ? "Выключить сигнал" : "Заново", nil, keys: ["Пробел"])
         } else {
             if store.isPaused {
                 Button("Продолжить") { store.resume() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint("Продолжить", nil, keys: ["Пробел"])

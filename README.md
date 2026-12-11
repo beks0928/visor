@@ -1,6 +1,16 @@
 # Visor
 
-Остров в вырезе MacBook. Показывает, что делают ваши ИИ-агенты, играет музыку с текстом песен, ведёт таймеры, календарь и буфер обмена, а ещё умеет не давать Mac засыпать при закрытой крышке. Бесплатно, с открытым кодом. Интерфейс на русском. macOS 15 и новее.
+Остров в вырезе MacBook. Показывает, что делают ваши ИИ-агенты, играет музыку с текстом песен, ведёт таймеры, календарь и буфер обмена, а ещё умеет не давать Mac засыпать при закрытой крышке. Бесплатно, с открытым кодом. Интерфейс на русском. macOS 15 и новее, а также Windows 10 и 11.
+
+## Скачать
+
+| Устройство | Файл | Одной командой |
+|---|---|---|
+| Mac (macOS 15+) | [Visor.dmg](../../releases/latest/download/Visor.dmg) | `curl -fsSL https://raw.githubusercontent.com/beks0928/visor/main/scripts/install.sh \| bash` в Терминале |
+| Windows 10/11, обычный ноутбук или ПК | [Visor-Windows-x64.zip](../../releases/latest/download/Visor-Windows-x64.zip) | `irm https://raw.githubusercontent.com/beks0928/visor/main/windows/scripts/install.ps1 \| iex` в PowerShell |
+| Windows на ARM (Snapdragon) | [Visor-Windows-arm64.zip](../../releases/latest/download/Visor-Windows-arm64.zip) | та же команда: архитектуру она определит сама |
+
+Код обеих версий в этом репозитории: Mac в корне (`Sources`, SwiftUI), Windows в папке [`windows`](windows) (.NET 10 + WPF). У Windows-ноутбуков нет выреза, поэтому вместо острова сверху по центру экрана висит глазик, таблетка или оба: подробности в [windows/README.md](windows/README.md). Дальше в этом файле — про Mac.
 
 ![Свёрнутый остров: агент работает](docs/screenshots/island-closed.png)
 
@@ -117,7 +127,7 @@ Visor ничего не делает без вашего разрешения и
 VISOR_SIGN_IDENTITY=- scripts/release.sh
 ```
 
-Собирает `Visor.zip`, `Visor.dmg` и `SHA256SUMS` в `build/release` без нотаризации. Эти три файла нужно приложить к релизу на GitHub: `install.sh` читает именно их. С аккаунтом Apple Developer: `VISOR_SIGN_IDENTITY="Developer ID Application: Имя (TEAMID)" scripts/release.sh` подпишет и нотаризует образ, тогда предупреждений не будет и у скачанного браузером dmg.
+Собирает `Visor.zip`, `Visor.dmg` и `SHA256SUMS` в `build/release` без нотаризации. Эти три файла нужно приложить к релизу на GitHub: `install.sh` читает именно их. К тому же релизу прикладывается Windows-версия: `windows/scripts/release.sh` (нужен .NET 10 SDK, работает и на Mac) собирает `Visor-Windows-x64.zip`, `Visor-Windows-arm64.zip` и `SHA256SUMS-windows` в `build/release-windows` с той же версией из `project.yml`. С аккаунтом Apple Developer: `VISOR_SIGN_IDENTITY="Developer ID Application: Имя (TEAMID)" scripts/release.sh` подпишет и нотаризует образ, тогда предупреждений не будет и у скачанного браузером dmg.
 
 ## Лицензия
 

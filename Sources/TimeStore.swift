@@ -105,6 +105,7 @@ final class TimeStore {
 
     func start(seconds: TimeInterval, label: String) {
         guard seconds > 0 else { return }
+        SoundEngine.shared.stopAlarm()
         clearTask?.cancel()
         countdown = Countdown(total: seconds, label: label, endAt: clock().addingTimeInterval(seconds))
         schedule()
@@ -130,6 +131,7 @@ final class TimeStore {
     }
 
     func reset() {
+        SoundEngine.shared.stopAlarm()
         endTask?.cancel()
         clearTask?.cancel()
         countdown = nil
@@ -154,14 +156,9 @@ final class TimeStore {
         current.finishedAt = moment
         countdown = current
         saveCountdown()
-        SoundEngine.shared.play(.timer)
+        // Сигнал звенит по кругу и громче, пока его не выключат: «Время вышло» не исчезает само.
+        SoundEngine.shared.startAlarm(.timer)
         clearTask?.cancel()
-        clearTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.finishedLifetime))
-            guard !Task.isCancelled, self?.countdown?.finishedAt == moment else { return }
-            self?.countdown = nil
-            self?.saveCountdown()
-        }
     }
 
     // MARK: Секундомер

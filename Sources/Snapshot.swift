@@ -111,6 +111,16 @@ enum Snapshot {
         print(persistenceSelfTest() ? "persistence: OK" : "persistence: FAIL")
         print(agentFlowSelfTest() ? "agent flow: OK" : "agent flow: FAIL")
         print(socketSelfTest() ? "socket relay: OK" : "socket relay: FAIL")
+        // Знаки сервисов без приложения на Mac (выбор источника в плеере).
+        save(HStack(spacing: 12) {
+            ForEach(MusicApp.all) { app in
+                VStack(spacing: 5) {
+                    ServiceLogo(appID: app.id, tint: app.tint).frame(width: 34, height: 34)
+                    Text(app.name).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                }
+                .frame(width: 92, height: 76)
+            }
+        }.padding(12), to: "\(directory)/service-logos.png")
         for event in SoundEvent.allCases {
             let player = try? AVAudioPlayer(data: SoundEngine.synthesize(event))
             print("sound \(event.rawValue): \(player.map { String(format: "%.2f с", $0.duration) } ?? "ошибка")")
@@ -1648,8 +1658,13 @@ enum Snapshot {
         real.start(seconds: 1, label: "Тест")
         let end = Date().addingTimeInterval(3)
         while !real.isFinished, Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
-        let finished = real.isFinished && real.remaining(at: Date()) == 0
+        // Сигнал звенит, пока его не выключат, и громкость растёт от 60 % до полной за 40 секунд.
+        let ringing = SoundEngine.shared.isMuted || SoundEngine.shared.alarmRinging
+        let finished = real.isFinished && real.remaining(at: Date()) == 0 && ringing
         real.reset()
+        let ramp = abs(SoundEngine.alarmLevel(elapsed: 0, volume: 0.5) - 0.3) < 0.001 && abs(SoundEngine.alarmLevel(elapsed: 20, volume: 0.5) - 0.65) < 0.001
+            && SoundEngine.alarmLevel(elapsed: 300, volume: 0.5) == 1
+        let alarmOK = !SoundEngine.shared.alarmRinging && ramp
         UserDefaults(suiteName: suite + ".real")?.removePersistentDomain(forName: suite + ".real")
 
         // Секундомер.
@@ -1701,8 +1716,8 @@ enum Snapshot {
         show.reset()
         UserDefaults(suiteName: showSuite)?.removePersistentDomain(forName: showSuite)
 
-        print("time: run=\(running) pause=\(paused) resume=\(resumed) restore=\(keeps) expired=\(expired) finish=\(finished) watch=\(stopped && frozen && again && cleared) zones=\(zonesSaved && names) formats=\(formats)")
-        return running && paused && resumed && keeps && expired && finished && stopped && frozen && again && cleared && zonesSaved && names && formats
+        print("time: run=\(running) pause=\(paused) resume=\(resumed) restore=\(keeps) expired=\(expired) finish=\(finished) alarm=\(alarmOK) watch=\(stopped && frozen && again && cleared) zones=\(zonesSaved && names) formats=\(formats)")
+        return running && paused && resumed && keeps && expired && finished && alarmOK && stopped && frozen && again && cleared && zonesSaved && names && formats
     }
 
     /// Разбор лимитов Claude и Codex на образцах.

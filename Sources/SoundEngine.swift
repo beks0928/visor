@@ -32,8 +32,12 @@ enum SoundEvent: String, CaseIterable, Identifiable {
 final class SoundEngine {
     static let shared = SoundEngine()
 
-    /// Кнопка звука в шапке острова.
-    var isMuted = false
+    /// Кнопка звука в шапке острова. Выключает и звенящий сигнал часов.
+    var isMuted = false { didSet { if isMuted { stopAlarm() } } }
+    /// Сигнал часов звенит и ждёт, пока его выключат.
+    private(set) var alarmRinging = false
+    @ObservationIgnored private var alarmTask: Task<Void, Never>?
+    @ObservationIgnored private var alarmPlayer: AVAudioPlayer?
     private(set) var volume: Double
     private(set) var quietHoursEnabled: Bool
     private(set) var quietStart: Int
@@ -92,6 +96,44 @@ final class SoundEngine {
             guard let self, let player else { return }
             self.live.removeAll { $0 === player }
         }
+    }
+
+    /// Сколько секунд громкость сигнала растёт до максимума.
+    nonisolated static let alarmRamp: TimeInterval = 40
+
+    /// Громкость сигнала через `elapsed` секунд: от 60 % громкости из настроек до полной, плавно.
+    nonisolated static func alarmLevel(elapsed: TimeInterval, volume: Double) -> Float {
+        let base = min(1, max(0.05, volume * 0.6))
+        return Float(min(1, base + (1 - base) * max(0, elapsed) / alarmRamp))
+    }
+
+    /// Сигнал часов: звучит по кругу с паузой 0,6 с и становится громче, пока его не выключат (`stopAlarm`).
+    /// Тихие часы на него не действуют: таймер вы ставили сами. Кнопка «без звука» его выключает.
+    func startAlarm(_ event: SoundEvent) {
+        stopAlarm()
+        guard !isMuted else { return }
+        alarmRinging = true
+        let started = Date()
+        alarmTask = Task { [weak self] in
+            while !Task.isCancelled, let self, let player = self.makePlayer(for: event) {
+                self.alarmPlayer = player
+                player.volume = Self.alarmLevel(elapsed: Date().timeIntervalSince(started), volume: self.volume)
+                player.play()
+                while !Task.isCancelled, player.isPlaying {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    player.volume = Self.alarmLevel(elapsed: Date().timeIntervalSince(started), volume: self.volume)
+                }
+                try? await Task.sleep(for: .milliseconds(600))
+            }
+        }
+    }
+
+    func stopAlarm() {
+        alarmTask?.cancel()
+        alarmTask = nil
+        alarmPlayer?.stop()
+        alarmPlayer = nil
+        if alarmRinging { alarmRinging = false }
     }
 
     private func isQuietNow() -> Bool {

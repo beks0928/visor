@@ -74,7 +74,7 @@ struct MusicAppButton: View {
                     if let installed {
                         Image(nsImage: NSWorkspace.shared.icon(forFile: installed.path)).resizable().scaledToFit()
                     } else {
-                        Image(systemName: "globe").font(.system(size: 22)).foregroundStyle(Palette.muted)
+                        ServiceLogo(appID: app.id, tint: app.tint)
                     }
                 }
                 .frame(width: 34, height: 34)
@@ -89,5 +89,65 @@ struct MusicAppButton: View {
         .buttonStyle(PressStyle())
         .onHover { hovered = $0 }
         .hint(app.name, installed != nil ? "Открыть приложение и показывать его в плеере." : "Открыть сайт сервиса.")
+    }
+}
+
+/// Знак сервиса без приложения на Mac, нарисованный простыми фигурами в его цветах:
+/// YouTube Music — красный круг с кольцом и треугольником, SoundCloud — оранжевая плашка с облаком,
+/// Яндекс Музыка — жёлтый круг с нотой, Spotify — зелёный круг с дугами, Apple Music — красная плашка с нотой.
+struct ServiceLogo: View {
+    let appID: String
+    let tint: UInt32
+
+    private var color: Color {
+        Color(red: Double(tint >> 16 & 255) / 255, green: Double(tint >> 8 & 255) / 255, blue: Double(tint & 255) / 255)
+    }
+
+    var body: some View {
+        switch appID {
+        case "ytmusic":
+            ZStack {
+                Circle().fill(color)
+                Circle().stroke(.white, lineWidth: 2.2).padding(8)
+                Image(systemName: "play.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).offset(x: 1)
+            }
+        case "soundcloud":
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(color)
+                Image(systemName: "cloud.fill").font(.system(size: 17)).foregroundStyle(.white)
+            }
+        case "spotify":
+            ZStack {
+                Circle().fill(color)
+                // Три дуги, как на знаке Spotify: сверху длиннее и толще.
+                ForEach(0..<3) { row in
+                    SpotifyArc().stroke(.black, style: StrokeStyle(lineWidth: [3.4, 2.8, 2.3][row], lineCap: .round))
+                        .frame(width: [20, 17, 13][row], height: 6).offset(y: CGFloat(row) * 5.5 - 5)
+                }
+            }
+        case "music":
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: [Color(red: 0.98, green: 0.36, blue: 0.43), color],
+                                                                       startPoint: .top, endPoint: .bottom))
+                Image(systemName: "music.note").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+            }
+        case "yandex":
+            ZStack {
+                Circle().fill(color)
+                Image(systemName: "music.note").font(.system(size: 16, weight: .bold)).foregroundStyle(.black)
+            }
+        default:
+            Image(systemName: "globe").font(.system(size: 22)).foregroundStyle(Palette.muted)
+        }
+    }
+}
+
+/// Дуга, выгнутая вверх, для знака Spotify.
+struct SpotifyArc: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.maxY), control: CGPoint(x: rect.midX, y: rect.minY - rect.height * 0.4))
+        return path
     }
 }

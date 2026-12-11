@@ -1,0 +1,691 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Visor.Core;
+
+public enum AgentKind { Claude, Codex, Gemini, Qwen, Custom }
+
+/// <summary>Цвет точки: что сейчас с агентом.</summary>
+public enum AgentState { Idle, Working, Waiting, Done, Error }
+
+public enum SessionState { Working, Waiting, Done, Error }
+
+public static class AgentInfo
+{
+    public static readonly AgentKind[] All = [AgentKind.Claude, AgentKind.Codex, AgentKind.Gemini, AgentKind.Qwen, AgentKind.Custom];
+
+    public static string Key(this AgentKind a) => a.ToString().ToLowerInvariant();
+
+    public static AgentKind? Parse(string raw) => All.Cast<AgentKind?>().FirstOrDefault(a => a!.Value.Key() == raw);
+
+    public static string Name(this AgentKind a) => a switch
+    {
+        AgentKind.Claude => "Claude Code",
+        AgentKind.Codex => "Codex",
+        AgentKind.Gemini => "Gemini CLI",
+        AgentKind.Qwen => "Qwen Code",
+        _ => "Другой агент",
+    };
+
+    /// <summary>Цвет агента, #RRGGBB.</summary>
+    public static string Color(this AgentKind a) => a switch
+    {
+        AgentKind.Claude => "#D98F6B",
+        AgentKind.Codex => "#80D1C2",
+        AgentKind.Gemini => "#8CA6FA",
+        AgentKind.Qwen => "#B88CF2",
+        _ => "#B3B3B3",
+    };
+
+    public static string Color(this AgentState s) => s switch
+    {
+        AgentState.Working => "#70B0FF",
+        AgentState.Waiting => "#FFB554",
+        AgentState.Done => "#5ED499",
+        AgentState.Error => "#FF6B6B",
+        _ => "#737373",
+    };
+
+    public static AgentState ToAgentState(this SessionState s) => s switch
+    {
+        SessionState.Working => AgentState.Working,
+        SessionState.Waiting => AgentState.Waiting,
+        SessionState.Done => AgentState.Done,
+        _ => AgentState.Error,
+    };
+
+    public static string Title(this SessionState s) => s switch
+    {
+        SessionState.Working => "работает",
+        SessionState.Waiting => "ждёт вас",
+        SessionState.Done => "готово",
+        _ => "ошибка",
+    };
+
+    /// <summary>Названия событий у разных агентов приводятся к общим: Gemini CLI зовёт их BeforeTool, AfterTool, BeforeAgent, AfterAgent.</summary>
+    public static string CanonicalEvent(string name) => name switch
+    {
+        "BeforeTool" => "PreToolUse",
+        "AfterTool" => "PostToolUse",
+        "BeforeAgent" => "UserPromptSubmit",
+        "AfterAgent" => "Stop",
+        _ => name,
+    };
+
+    /// <summary>«4:07», «1:02:15».</summary>
+    public static string RunTime(DateTimeOffset since, DateTimeOffset now)
+    {
+        var s = Math.Max(0, (int)(now - since).TotalSeconds);
+        return s >= 3600
+            ? string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}:{2:00}", s / 3600, s % 3600 / 60, s % 60)
+            : string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}", s / 60, s % 60);
+    }
+}
+
+public sealed class AgentSession
+{
+    public required string Id { get; init; }
+    public required AgentKind Agent { get; init; }
+    public string Cwd { get; set; } = "";
+    public SessionState State { get; set; }
+    public string? Tool { get; set; }
+    public DateTimeOffset Updated { get; set; }
+    public DateTimeOffset? WorkingSince { get; set; }
+    /// <summary>Название сессии, которое дал ей Claude Code. Известно только у найденных по файлам.</summary>
+    public string? Name { get; set; }
+    /// <summary>Найдена по файлу процесса, а не по событиям хуков.</summary>
+    public bool Discovered { get; set; }
+
+    public string Project
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(Name)) return Name;
+            var folder = Cwd.TrimEnd('/', '\\').Split('/', '\\').LastOrDefault() ?? "";
+            return folder.Length == 0 ? "сессия" : folder;
+        }
+    }
+}
+
+/// <summary>Ответ агенту. Отправляется ровно один раз.</summary>
+public interface IHookReply
+{
+    /// <summary>Строка уходит агенту как есть. null значит «ничего не отвечать»: агент спросит сам, в терминале.</summary>
+    void Send(string? line);
+}
+
+public sealed class NoReply : IHookReply
+{
+    public static readonly NoReply Instance = new();
+    public void Send(string? line) { }
+}
+
+public sealed record HookRequest(string Agent, string Body, IHookReply Reply);
+
+public sealed class AgentPermission
+{
+    public Guid Id { get; } = Guid.NewGuid();
+    public required string SessionKey { get; init; }
+    public required AgentKind Agent { get; init; }
+    public required string Tool { get; init; }
+    public required string Summary { get; init; }
+    /// <summary>Правила, которые агент предлагает запомнить при «Всегда».</summary>
+    public JsonNode? Suggestions { get; init; }
+    public required IHookReply Reply { get; init; }
+    public DateTimeOffset Created { get; init; }
+}
+
+public enum PermissionDecision { Allow, Always, Deny }
+
+public readonly record struct AgentSummary(AgentKind Agent, AgentState State);
+
+/// <summary>Всё, что приложение знает об агентах: сессии, их состояния и ждущие запросы прав.
+/// Ничего не разрешается само: ответ уходит агенту только после явного нажатия кнопки.</summary>
+public sealed class AgentCenter
+{
+    public static readonly TimeSpan DoneLifetime = TimeSpan.FromSeconds(120);
+    private const int MaxPending = 5;
+
+    private readonly Func<DateTimeOffset> _clock;
+    private readonly Dictionary<string, AgentSession> _sessions = new();
+    private readonly List<AgentPermission> _permissions = new();
+
+    public AgentCenter(Func<DateTimeOffset>? clock = null) => _clock = clock ?? (() => DateTimeOffset.UtcNow);
+
+    public IReadOnlyDictionary<string, AgentSession> Sessions => _sessions;
+    public IReadOnlyList<AgentPermission> Permissions => _permissions;
+    public Dictionary<AgentKind, PlanUsage> Usage { get; } = new();
+
+    /// <summary>Звук события (готово, нужен ответ, ошибка).</summary>
+    public event Action<SoundEvent>? Sound;
+    /// <summary>Агент ждёт ответа на запрос прав: остров раскрывается.</summary>
+    public event Action? NeedsAnswer;
+    public event Action? Changed;
+
+    private bool IsLit(AgentSession s) => s.State is SessionState.Working or SessionState.Waiting || _clock() - s.Updated < DoneLifetime;
+
+    /// <summary>Сессии, которые ещё должны гореть на острове, свежие сверху.</summary>
+    public List<AgentSession> LitSessions => _sessions.Values.Where(IsLit).OrderByDescending(s => s.Updated).ToList();
+
+    public List<AgentSession> OrderedSessions => _sessions.Values.OrderByDescending(s => s.Updated).ToList();
+
+    public AgentSummary Summary
+    {
+        get
+        {
+            if (_permissions.Count > 0) return new(_permissions[0].Agent, AgentState.Waiting);
+            var pick = FocusSession;
+            return pick == null ? new(AgentKind.Claude, AgentState.Idle) : new(pick.Agent, pick.State.ToAgentState());
+        }
+    }
+
+    /// <summary>Сессия, о которой говорит таблетка.</summary>
+    public AgentSession? FocusSession
+    {
+        get
+        {
+            var lit = LitSessions;
+            return lit.FirstOrDefault(s => s.State == SessionState.Waiting) ?? lit.FirstOrDefault(s => s.State == SessionState.Working) ?? lit.FirstOrDefault();
+        }
+    }
+
+    public List<AgentKind> UsageAgents => AgentInfo.All.Where(a => Usage.TryGetValue(a, out var u) && u.DominantPct(_clock()) != null).ToList();
+
+    public void SetUsage(AgentKind agent, PlanUsage value)
+    {
+        // Строка состояния Claude Code про модели не знает: лимит модели из прежнего ответа Anthropic остаётся.
+        if (value.Models == null && Usage.TryGetValue(agent, out var old)) value = value with { Models = old.Models };
+        Usage[agent] = value;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Сессии без вестей полчаса убираются: терминал могли закрыть без SessionEnd.</summary>
+    public void Prune()
+    {
+        var cutoff = _clock().AddMinutes(-30);
+        foreach (var key in _sessions.Where(p => p.Value.Updated < cutoff && p.Value.State != SessionState.Waiting && !p.Value.Discovered)
+                     .Select(p => p.Key).ToList())
+            _sessions.Remove(key);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Подхватывает живые сессии Claude Code по файлам процессов.</summary>
+    public void Rescan(IEnumerable<ClaudeSessionEntry> found)
+    {
+        var seen = new HashSet<string>();
+        foreach (var entry in found)
+        {
+            var key = "claude:" + entry.SessionId;
+            seen.Add(key);
+            if (_sessions.TryGetValue(key, out var existing) && !existing.Discovered)
+            {
+                if (existing.Name == null && entry.Name.Length > 0) existing.Name = entry.Name;
+                continue;
+            }
+            var isNew = existing == null;
+            var session = existing ?? new AgentSession { Id = key, Agent = AgentKind.Claude, Cwd = entry.Cwd, State = SessionState.Done, Updated = entry.Updated };
+            session.Cwd = entry.Cwd;
+            session.Name = entry.Name.Length == 0 ? null : entry.Name;
+            session.Discovered = true;
+            var state = entry.Status == "busy" ? SessionState.Working : SessionState.Done;
+            if (session.State != state || isNew)
+            {
+                session.State = state;
+                session.Updated = entry.Updated;
+                session.WorkingSince = state == SessionState.Working ? entry.Updated : null;
+            }
+            _sessions[key] = session;
+        }
+        foreach (var key in _sessions.Where(p => p.Value.Discovered && !seen.Contains(p.Key)).Select(p => p.Key).ToList())
+            _sessions.Remove(key);
+        Changed?.Invoke();
+    }
+
+    // События
+
+    public void Handle(HookRequest request)
+    {
+        JsonObject? obj;
+        try { obj = JsonNode.Parse(request.Body) as JsonObject; } catch (JsonException) { obj = null; }
+
+        // Строка состояния Claude Code присылает лимиты плана, это не событие сессии.
+        if (request.Agent == "claude-status")
+        {
+            if (obj != null && PlanParser.Claude(obj, _clock()) is { } parsed) SetUsage(AgentKind.Claude, parsed);
+            request.Reply.Send(null);
+            return;
+        }
+        if (obj == null)
+        {
+            request.Reply.Send(null);
+            return;
+        }
+        var agent = AgentInfo.Parse(request.Agent) ?? AgentKind.Claude;
+        var ev = AgentInfo.CanonicalEvent(Str(obj, "hook_event_name"));
+        var sessionId = Str(obj, "session_id", "default");
+        var key = agent.Key() + ":" + sessionId;
+        var tool = Str(obj, "tool_name");
+        var input = obj["tool_input"] as JsonObject ?? new JsonObject();
+        var now = _clock();
+
+        if (!_sessions.TryGetValue(key, out var session))
+            session = new AgentSession { Id = key, Agent = agent, Cwd = Str(obj, "cwd"), State = SessionState.Done, Updated = now };
+        var cwd = Str(obj, "cwd");
+        if (cwd.Length > 0) session.Cwd = cwd;
+        session.Discovered = false; // события хуков точнее файлов процесса
+        session.Updated = now;
+        var before = session.State;
+
+        switch (ev)
+        {
+            case "SessionStart":
+                session.State = SessionState.Done;
+                break;
+            case "UserPromptSubmit":
+                session.State = SessionState.Working;
+                session.WorkingSince = now;
+                session.Tool = null;
+                DropPermissions(key);
+                break;
+            case "PreToolUse":
+                if (!HasPermission(key))
+                {
+                    session.State = SessionState.Working;
+                    session.WorkingSince ??= now;
+                }
+                session.Tool = Describe(tool, input);
+                break;
+            case "PostToolUse":
+                // Ответили в терминале или разрешили заранее: карточка в острове больше не нужна.
+                DropPermissions(key, tool);
+                if (!HasPermission(key)) session.State = SessionState.Working;
+                break;
+            case "PermissionRequest":
+                session.State = SessionState.Waiting;
+                _sessions[key] = session;
+                HandlePermission(obj, key, agent, tool, input, request);
+                if (before != SessionState.Waiting) Sound?.Invoke(SoundEvent.Approval);
+                Changed?.Invoke();
+                return;
+            case "Notification":
+                var type = Str(obj, "notification_type");
+                var message = Str(obj, "message").ToLowerInvariant();
+                if (type != "idle_prompt" && !message.Contains("waiting for your input"))
+                {
+                    session.State = SessionState.Waiting;
+                    if (before != SessionState.Waiting) Sound?.Invoke(SoundEvent.Approval);
+                }
+                break;
+            case "Stop":
+                session.State = SessionState.Done;
+                session.WorkingSince = null;
+                session.Tool = null;
+                DropPermissions(key);
+                if (before is SessionState.Working or SessionState.Waiting) Sound?.Invoke(SoundEvent.Finish);
+                break;
+            case "StopFailure":
+                session.State = SessionState.Error;
+                session.WorkingSince = null;
+                DropPermissions(key);
+                Sound?.Invoke(SoundEvent.Error);
+                break;
+            case "Interrupt":
+                session.State = SessionState.Done;
+                session.WorkingSince = null;
+                DropPermissions(key);
+                break;
+            case "SessionEnd":
+                DropPermissions(key);
+                _sessions.Remove(key);
+                request.Reply.Send(null);
+                Changed?.Invoke();
+                return;
+        }
+        _sessions[key] = session;
+        request.Reply.Send(null);
+        Changed?.Invoke();
+    }
+
+    private static string Str(JsonObject obj, string key, string fallback = "") =>
+        obj[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : fallback;
+
+    // Запросы прав
+
+    private void HandlePermission(JsonObject obj, string key, AgentKind agent, string tool, JsonObject input, HookRequest request)
+    {
+        // Вопросы агента и план отвечаются только в терминале, остров лишь сообщает, что агент ждёт.
+        var terminalOnly = tool is "AskUserQuestion" or "ExitPlanMode";
+        if (terminalOnly || _permissions.Count >= MaxPending)
+        {
+            request.Reply.Send(null);
+            return;
+        }
+        _permissions.Add(new AgentPermission
+        {
+            SessionKey = key, Agent = agent, Tool = tool, Summary = Describe(tool, input),
+            Suggestions = obj["permission_suggestions"]?.DeepClone(), Reply = request.Reply, Created = _clock(),
+        });
+        NeedsAnswer?.Invoke();
+    }
+
+    public void Decide(Guid id, PermissionDecision decision)
+    {
+        var index = _permissions.FindIndex(p => p.Id == id);
+        if (index < 0) return;
+        var permission = _permissions[index];
+        _permissions.RemoveAt(index);
+        permission.Reply.Send(HookOutput(permission, decision));
+        if (_sessions.TryGetValue(permission.SessionKey, out var session))
+        {
+            session.State = SessionState.Working;
+            session.Updated = _clock();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Не дождались ответа: агент сам спросит в терминале.</summary>
+    public void Expire(Guid id)
+    {
+        var index = _permissions.FindIndex(p => p.Id == id);
+        if (index < 0) return;
+        var permission = _permissions[index];
+        _permissions.RemoveAt(index);
+        permission.Reply.Send(null);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Не дождались ответа за 110 с: агент сам спросит в терминале.</summary>
+    public void ExpireOld()
+    {
+        foreach (var p in _permissions.Where(p => _clock() - p.Created > TimeSpan.FromSeconds(110)).ToList()) Expire(p.Id);
+    }
+
+    private bool HasPermission(string key) => _permissions.Any(p => p.SessionKey == key);
+
+    private void DropPermissions(string key, string? tool = null)
+    {
+        var gone = _permissions.Where(p => p.SessionKey == key && (tool == null || p.Tool == tool)).ToList();
+        foreach (var p in gone)
+        {
+            _permissions.Remove(p);
+            p.Reply.Send(null);
+        }
+    }
+
+    /// <summary>Ответ в формате хука PermissionRequest: его понимают и Claude Code, и Codex.</summary>
+    public static string HookOutput(AgentPermission permission, PermissionDecision decision)
+    {
+        var verdict = new JsonObject();
+        switch (decision)
+        {
+            case PermissionDecision.Allow:
+                verdict["behavior"] = "allow";
+                break;
+            case PermissionDecision.Always:
+                verdict["behavior"] = "allow";
+                if (permission.Agent == AgentKind.Claude && permission.Suggestions != null)
+                    verdict["updatedPermissions"] = permission.Suggestions.DeepClone();
+                break;
+            default:
+                verdict["behavior"] = "deny";
+                verdict["message"] = "Отклонено в Visor";
+                break;
+        }
+        var root = new JsonObject
+        {
+            ["hookSpecificOutput"] = new JsonObject { ["hookEventName"] = "PermissionRequest", ["decision"] = verdict },
+        };
+        return root.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    }
+
+    public static string Describe(string tool, JsonObject input)
+    {
+        string? S(string k) => input[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        if (S("command") is { } command) return tool + " · " + Text.OneLine(command);
+        if ((S("file_path") ?? S("path")) is { } path) return tool + " · " + path.Replace('\\', '/').Split('/').Last();
+        if (S("query") is { } query) return tool + " · " + Text.OneLine(query);
+        return tool.Length == 0 ? "—" : tool;
+    }
+}
+
+// Лимиты плана
+
+public sealed record PlanWindow(double UsedPct, DateTimeOffset ResetsAt)
+{
+    /// <summary>После времени сброса окно пустое, даже если новых данных ещё нет.</summary>
+    public double EffectivePct(DateTimeOffset now) => ResetsAt <= now ? 0 : UsedPct;
+}
+
+public sealed record ModelLimit(string Name, PlanWindow Window);
+
+public sealed record PlanUsage(PlanWindow? FiveHour, PlanWindow? SevenDay, DateTimeOffset Updated, List<ModelLimit>? Models = null)
+{
+    public double? DominantPct(DateTimeOffset now)
+    {
+        var values = new[] { FiveHour, SevenDay }.Where(w => w != null).Select(w => w!.EffectivePct(now)).ToList();
+        return values.Count == 0 ? null : values.Max();
+    }
+
+    /// <summary>«5ч 42% · н 18%» для таблетки.</summary>
+    public string PillText(DateTimeOffset now)
+    {
+        var parts = new List<string>();
+        if (FiveHour != null) parts.Add($"5ч {Math.Round(FiveHour.EffectivePct(now))}%");
+        if (SevenDay != null) parts.Add($"н {Math.Round(SevenDay.EffectivePct(now))}%");
+        foreach (var m in Models ?? []) parts.Add($"{m.Name} {Math.Round(m.Window.EffectivePct(now))}%");
+        return string.Join(" · ", parts);
+    }
+}
+
+public static class PlanStyle
+{
+    public static string Reset(DateTimeOffset date, DateTimeOffset now)
+    {
+        var seconds = (int)(date - now).TotalSeconds;
+        if (seconds <= 0) return "уже сброшено";
+        int days = seconds / 86400, hours = seconds % 86400 / 3600, minutes = seconds % 3600 / 60;
+        if (days > 0) return $"сброс через {days} д {hours} ч";
+        if (hours > 0) return $"сброс через {hours} ч {minutes} мин";
+        return $"сброс через {Math.Max(minutes, 1)} мин";
+    }
+
+    /// <summary>«25 мин назад» для цифр старше 10 минут.</summary>
+    public static string? Age(DateTimeOffset updated, DateTimeOffset now)
+    {
+        var minutes = (int)((now - updated).TotalMinutes);
+        if (minutes < 10) return null;
+        if (minutes < 60) return $"{minutes} мин назад";
+        var hours = minutes / 60;
+        return hours < 24 ? $"{hours} ч назад" : $"{hours / 24} д назад";
+    }
+
+    /// <summary>Белый, янтарный от 70 %, красный от 90 %.</summary>
+    public static string Color(double pct) => pct >= 90 ? AgentState.Error.Color() : pct >= 70 ? AgentState.Waiting.Color() : "#FFFFFF";
+}
+
+public static class PlanParser
+{
+    private static double? Number(JsonNode? node)
+    {
+        if (node is not JsonValue v) return null;
+        if (v.TryGetValue<double>(out var d)) return d;
+        if (v.TryGetValue<int>(out var i)) return i;
+        if (v.TryGetValue<long>(out var l)) return l;
+        return null;
+    }
+
+    /// <summary>Claude Code кладёт лимиты в JSON строки состояния: rate_limits.five_hour и rate_limits.seven_day.</summary>
+    public static PlanUsage? Claude(JsonObject payload, DateTimeOffset now)
+    {
+        if (payload["rate_limits"] is not JsonObject limits) return null;
+        var five = Window(limits["five_hour"], now);
+        var seven = Window(limits["seven_day"], now);
+        return five == null && seven == null ? null : new PlanUsage(five, seven, now);
+    }
+
+    private static PlanWindow? Window(JsonNode? raw, DateTimeOffset now)
+    {
+        if (raw is not JsonObject dict || Number(dict["used_percentage"]) is not { } pct || pct is < 0 or > 200
+            || Number(dict["resets_at"]) is not { } epoch || epoch <= 0
+            // дальше 400 суток вперёд это скорее миллисекунды, чем секунды
+            || epoch > now.ToUnixTimeSeconds() + 400 * 86400) return null;
+        return new PlanWindow(Math.Min(100, pct), DateTimeOffset.FromUnixTimeMilliseconds((long)(epoch * 1000)));
+    }
+
+    /// <summary>Ответ account/rateLimits/read из codex app-server.</summary>
+    public static PlanUsage? Codex(JsonObject result, DateTimeOffset now)
+    {
+        if (result["rateLimits"] is not JsonObject limits) return null;
+        PlanWindow? five = null, seven = null;
+        foreach (var key in new[] { "primary", "secondary" })
+        {
+            if (limits[key] is not JsonObject w || Number(w["usedPercent"]) is not { } pct || Number(w["resetsAt"]) is not { } resets) continue;
+            var value = new PlanWindow(Math.Clamp(pct, 0, 100), DateTimeOffset.FromUnixTimeMilliseconds((long)(resets * 1000)));
+            if (Number(w["windowDurationMins"]) is { } minutes && minutes <= 24 * 60) five = value; else seven = value;
+        }
+        List<ModelLimit>? models = null;
+        if (result["rateLimitsByLimitId"] is JsonObject byId)
+        {
+            models = [];
+            foreach (var (id, raw) in byId.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                if (raw is not JsonObject snapshot || id == "codex") continue;
+                var windows = new[] { "primary", "secondary" }.Select(k => snapshot[k] as JsonObject)
+                    .Where(w => w != null && Number(w["usedPercent"]) != null && Number(w["resetsAt"]) != null)
+                    .Select(w => new PlanWindow(Math.Clamp(Number(w!["usedPercent"])!.Value, 0, 100),
+                        DateTimeOffset.FromUnixTimeMilliseconds((long)(Number(w["resetsAt"])!.Value * 1000)))).ToList();
+                if (windows.Count == 0) continue;
+                var worst = windows.MaxBy(w => w.UsedPct)!;
+                var name = snapshot["limitName"] is JsonValue n && n.TryGetValue<string>(out var s) && s.Length > 0 ? s : id;
+                models.Add(new ModelLimit(name, worst));
+            }
+            if (models.Count == 0) models = null;
+        }
+        return five != null || seven != null || models != null ? new PlanUsage(five, seven, now, models) : null;
+    }
+}
+
+/// <summary>Лимиты Claude напрямую у Anthropic: тот же запрос, что делает /usage в Claude Code.
+/// На Windows вход claude лежит в %USERPROFILE%\.claude\.credentials.json. Visor его только читает.</summary>
+public static class ClaudeUsage
+{
+    public const string Endpoint = "https://api.anthropic.com/api/oauth/usage";
+
+    public static string CredentialsPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", ".credentials.json");
+
+    public enum Failure { NotSignedIn, Expired, Network, Rejected }
+
+    public static string Text(Failure f, int code = 0) => f switch
+    {
+        Failure.NotSignedIn => "Вход в приложении Claude сюда не подходит: нужен отдельный вход в claude в терминале.",
+        Failure.Expired => "Вход в claude устарел. Нажмите «Войти» или запустите claude в терминале.",
+        Failure.Network => "Нет связи с Anthropic, попробую позже.",
+        _ => $"Anthropic ответил {code}. Попробуйте войти заново: claude auth login",
+    };
+
+    public static (string Token, DateTimeOffset? Expires)? ParseCredentials(string json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json)?["claudeAiOauth"] is not JsonObject oauth) return null;
+            if (oauth["accessToken"] is not JsonValue t || !t.TryGetValue<string>(out var token) || token.Length == 0) return null;
+            DateTimeOffset? expires = oauth["expiresAt"] is JsonValue e && e.TryGetValue<double>(out var ms)
+                ? DateTimeOffset.FromUnixTimeMilliseconds((long)ms) : null;
+            return (token, expires);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Ответ /api/oauth/usage: five_hour и seven_day с utilization и resets_at (ISO 8601).</summary>
+    public static PlanUsage? Parse(string json, DateTimeOffset now)
+    {
+        JsonObject? root;
+        try { root = JsonNode.Parse(json) as JsonObject; } catch (JsonException) { return null; }
+        if (root == null) return null;
+        var five = Window(root["five_hour"], now, TimeSpan.FromHours(5));
+        var seven = Window(root["seven_day"], now, TimeSpan.FromDays(7));
+        if (five == null && seven == null) return null;
+        return new PlanUsage(five, seven, now, Models(root, now));
+    }
+
+    public static List<ModelLimit> Models(JsonObject root, DateTimeOffset now)
+    {
+        var result = new List<ModelLimit>();
+        if (root["limits"] is JsonArray items)
+        {
+            foreach (var item in items.OfType<JsonObject>())
+            {
+                if (item["kind"]?.GetValue<string>() != "weekly_scoped") continue;
+                var model = item["scope"]?["model"];
+                var name = (model?["display_name"] as JsonValue)?.GetValue<string>() ?? (model?["id"] as JsonValue)?.GetValue<string>();
+                var pct = Num(item["percent_precise"]) ?? Num(item["percent"]);
+                if (string.IsNullOrEmpty(name) || pct is not { } p || p is < 0 or > 200) continue;
+                var resets = Date(item["resets_at"]) ?? now.AddDays(7);
+                result.Add(new ModelLimit(name, new PlanWindow(Math.Min(100, p), resets)));
+            }
+        }
+        foreach (var (key, name) in new[] { ("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet") })
+        {
+            if (result.Any(m => m.Name == name)) continue;
+            if (Window(root[key], now, TimeSpan.FromDays(7)) is { } w) result.Add(new ModelLimit(name, w));
+        }
+        return result;
+    }
+
+    private static double? Num(JsonNode? n) =>
+        n is JsonValue v ? (v.TryGetValue<double>(out var d) ? d : v.TryGetValue<int>(out var i) ? i : null) : null;
+
+    private static DateTimeOffset? Date(JsonNode? n) =>
+        n is JsonValue v && v.TryGetValue<string>(out var s) &&
+        DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d) ? d : null;
+
+    private static PlanWindow? Window(JsonNode? raw, DateTimeOffset now, TimeSpan emptyLength)
+    {
+        if (raw is not JsonObject dict || Num(dict["utilization"]) is not { } pct || pct is < 0 or > 200) return null;
+        // Пустое окно приходит без времени сброса: оно начнётся с первого запроса.
+        return new PlanWindow(Math.Min(100, pct), Date(dict["resets_at"]) ?? now.Add(emptyLength));
+    }
+}
+
+/// <summary>Живая сессия Claude Code по файлу процесса ~/.claude/sessions/&lt;pid&gt;.json.</summary>
+public sealed record ClaudeSessionEntry(int Pid, string SessionId, string Cwd, string Name, string Status, DateTimeOffset Updated);
+
+public static class ClaudeSessionFiles
+{
+    public static string Directory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "sessions");
+
+    public static ClaudeSessionEntry? Parse(string json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject o) return null;
+            if (o["pid"] is not JsonValue p || !p.TryGetValue<int>(out var pid)) return null;
+            var id = o["sessionId"] is JsonValue s && s.TryGetValue<string>(out var sid) ? sid : "";
+            if (id.Length == 0) return null;
+            string Str(string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var x) ? x : "";
+            var updated = o["updatedAt"] is JsonValue u && u.TryGetValue<double>(out var ms)
+                ? DateTimeOffset.FromUnixTimeMilliseconds((long)ms) : DateTimeOffset.UtcNow;
+            return new ClaudeSessionEntry(pid, id, Str("cwd"), Str("name"), Str("status"), updated);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Файлы процессов, у которых процесс жив и это действительно claude.</summary>
+    public static List<ClaudeSessionEntry> Scan(string? directory, Func<int, bool> isAlive)
+    {
+        var dir = directory ?? Directory;
+        if (!System.IO.Directory.Exists(dir)) return [];
+        var result = new List<ClaudeSessionEntry>();
+        foreach (var file in System.IO.Directory.EnumerateFiles(dir, "*.json"))
+        {
+            if (!int.TryParse(Path.GetFileNameWithoutExtension(file), out _)) continue;
+            string text;
+            try { text = File.ReadAllText(file); } catch (IOException) { continue; }
+            if (Parse(text) is { } entry && isAlive(entry.Pid)) result.Add(entry);
+        }
+        return result;
+    }
+}
