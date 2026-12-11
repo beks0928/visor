@@ -276,6 +276,8 @@ final class IslandModel {
             if self.tab == tab { select(.agents) }
         }
         defaults.set(visibleTabs.map(\.rawValue), forKey: Key.tabs)
+        // Вкладку включили: её служба стартует сейчас, и разрешение macOS спрашивается в этот момент.
+        if enabled { TabServices.sync(model: self) }
     }
 
     func setModule(_ module: IslandModule, enabled: Bool) {
@@ -686,12 +688,17 @@ struct OpenIsland: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header
-            if UpdateChecker.shared.promptVisible { UpdateBanner() }
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .id(contentKey)
-                .transition(.opacity)
+            if Onboarding.shared.pending {
+                // Первый запуск новой установки: вместо вкладок один экран выбора.
+                OnboardingPage(model: model)
+            } else {
+                header
+                if UpdateChecker.shared.promptVisible { UpdateBanner() }
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(contentKey)
+                    .transition(.opacity)
+            }
         }
         // Единственное движение при смене вкладки: страница проявляется за 0,15 с.
         .animation(.easeOut(duration: 0.15), value: contentKey)

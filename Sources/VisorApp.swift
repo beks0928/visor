@@ -66,6 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         NSApp.setActivationPolicy(.accessory)
+        // Новая установка определяется первой: дальше запуск сам пишет настройки и создаёт папку данных.
+        Onboarding.shared.detect(domain: Bundle.main.bundleIdentifier.flatMap { UserDefaults.standard.persistentDomain(forName: $0) },
+                                 supportExists: FileManager.default.fileExists(atPath: VisorPaths.supportDir.path))
         SecretStore.delete("medkoalu-link") // связь с MedKoalu убрана: забытый ключ больше не нужен
         UserDefaults.standard.removeObject(forKey: "island.medkoaluTabAdded")
         IslandController.shared.start(openAtLaunch: CommandLine.arguments.contains("--open"))
@@ -76,16 +79,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         applyHotKeyToMenu()
         startAgents()
-        ScreenshotWatcher.shared.start()
+        // Снимки экрана, буфер и опрос плееров: у новых установок только у включённых вкладок (см. TabServices).
+        TabServices.sync(model: IslandController.shared.model)
         SpotifyConnect.shared.startWatching()
         LidAwake.shared.start()
         PowerSaver.shared.start()
         ClosedLidActions.shared.start()
         HotspotFailover.shared.start()
-        ClipboardStore.shared.start()
         _ = TimeStore.shared // идущий таймер продолжается после перезапуска
         CalendarService.shared.start() // без запроса доступа: работает, только если он уже выдан
         UpdateChecker.shared.start()
+        // Первый запуск: остров раскрывается с экраном выбора вкладок.
+        if Onboarding.shared.pending { IslandController.shared.open() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

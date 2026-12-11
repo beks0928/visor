@@ -111,6 +111,7 @@ enum Snapshot {
         print(persistenceSelfTest() ? "persistence: OK" : "persistence: FAIL")
         print(agentFlowSelfTest() ? "agent flow: OK" : "agent flow: FAIL")
         print(socketSelfTest() ? "socket relay: OK" : "socket relay: FAIL")
+        print(uxSelfTest(renderTo: directory) ? "ux: OK" : "ux: FAIL")
         // Вопрос об обновлении над страницей раскрытого острова.
         save(UpdateBanner(checker: UpdateChecker(previewLatest: "9.9.9")).frame(width: 832).padding(14), to: "\(directory)/update-banner.png")
         // Знаки сервисов без приложения на Mac (выбор источника в плеере).
@@ -1971,6 +1972,55 @@ enum Snapshot {
         let fallsBack = second.tab == .agents
         SoundEngine.shared.isMuted = false
         return startsClean && restored && fallsBack
+    }
+
+    /// Экран первого запуска и остальное из ветки visor-ux.
+    private static func uxSelfTest(renderTo directory: String) -> Bool {
+        var failed: [String] = []
+        func expect(_ name: String, _ ok: Bool) { if !ok { failed.append(name) } }
+
+        // 1. Первый запуск: экран только у новой установки, пока вкладки не выбирали.
+        expect("новая установка", Onboarding.isFreshInstall(domain: nil, supportExists: false) && Onboarding.isFreshInstall(domain: [:], supportExists: false)
+               && !Onboarding.isFreshInstall(domain: ["island.tab": "media"], supportExists: false) && !Onboarding.isFreshInstall(domain: nil, supportExists: true))
+        expect("когда показывать экран", Onboarding.shouldShow(tabsKeyExists: false, pendingFlag: false, done: false, fresh: true)
+               && Onboarding.shouldShow(tabsKeyExists: false, pendingFlag: true, done: false, fresh: false)
+               && !Onboarding.shouldShow(tabsKeyExists: false, pendingFlag: false, done: false, fresh: false)
+               && !Onboarding.shouldShow(tabsKeyExists: true, pendingFlag: true, done: false, fresh: true)
+               && !Onboarding.shouldShow(tabsKeyExists: false, pendingFlag: true, done: true, fresh: true))
+        expect("карточки и вкладки", Onboarding.tabs(for: ["time"]) == [.agents, .time, .plans] && Onboarding.tabs(for: []) == [.agents]
+               && Onboarding.tabs(for: Set(Onboarding.cards.map(\.id))) == Set(IslandTab.allCases))
+        expect("службы по вкладкам", TabServices.wanted(lazy: false, pending: false, enabled: [.agents]) == TabServices.gated
+               && TabServices.wanted(lazy: true, pending: true, enabled: Set(IslandTab.allCases)).isEmpty
+               && TabServices.wanted(lazy: true, pending: false, enabled: [.agents, .media, .time]) == [.media])
+        let suite = "visor-ux-test-\(UUID().uuidString)"
+        if let store = UserDefaults(suiteName: suite) {
+            let fresh = Onboarding(defaults: store)
+            fresh.detect(domain: nil, supportExists: false)
+            let model = IslandModel(defaults: store)
+            let before = fresh.pending && model.enabledTabs == Set(IslandTab.allCases) && store.bool(forKey: Onboarding.Key.pending)
+            if let music = Onboarding.cards.first(where: { $0.id == "music" }), let agents = Onboarding.cards.first(where: { $0.id == "agents" }) {
+                fresh.toggle(music)
+                fresh.toggle(agents) // закреплённая карточка не снимается
+            }
+            fresh.finish(model: model)
+            let saved = Set(store.stringArray(forKey: Onboarding.Key.tabs) ?? [])
+            expect("выбор сохраняется", before && !fresh.pending && model.enabledTabs == [.agents, .media] && saved == ["agents", "media"]
+                   && store.bool(forKey: Onboarding.Key.done) && !store.bool(forKey: Onboarding.Key.pending))
+            // Прежняя установка: настройки уже есть, экран не появляется.
+            let old = Onboarding(defaults: store)
+            old.detect(domain: ["island.tab": "media"], supportExists: true)
+            expect("прежняя установка без экрана", !old.pending)
+            let preview = Onboarding(defaults: store)
+            preview.detect(domain: nil, supportExists: false)
+            if let time = Onboarding.cards.first(where: { $0.id == "time" }) { preview.toggle(time) }
+            save(OnboardingPage(model: model, onboarding: preview).frame(width: 832, height: 330).padding(14), to: "\(directory)/onboarding.png")
+            store.removePersistentDomain(forName: suite)
+        } else {
+            failed.append("хранилище для проверки")
+        }
+
+        if !failed.isEmpty { print("ux: не прошли — " + failed.joined(separator: "; ")) }
+        return failed.isEmpty
     }
 
     private static func save<V: View>(_ view: V, to path: String) {

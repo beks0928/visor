@@ -164,14 +164,13 @@ final class IslandController {
             }
         }
 
-        PlayerController.shared.startBackgroundPolling()
+        // Опрос плееров и сайтов запускает TabServices: у новых установок только при включённой вкладке «Медиа».
         // Новая вкладка YouTube, TikTok или другого сайта выходит в таблетку сразу, дальше идёт обычная ротация.
         SiteWatcher.shared.onNew = { [weak self] in
             guard let self, let index = model.capsuleItems.firstIndex(of: .site) else { return }
             model.rotation = index
             rotationTicks = 0
         }
-        SiteWatcher.shared.start()
         updateBattery()
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.updateBattery() }

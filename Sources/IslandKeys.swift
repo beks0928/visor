@@ -22,6 +22,12 @@ enum IslandKeys {
         // Удерживаемая клавиша повторяется: пробел не должен переключать воспроизведение десять раз подряд.
         if event.isARepeat, ![Code.left, Code.right, Code.up, Code.down].contains(key) { return true }
 
+        // Экран первого запуска: Enter подтверждает выбор, Esc сворачивает остров, остальные клавиши вкладок не работают.
+        if Onboarding.shared.pending {
+            if key == Code.escape { close() } else if key == Code.enter { Onboarding.shared.finish(model: model) } else { return false }
+            return true
+        }
+
         if key == Code.escape {
             // Esc идёт на шаг назад: страница, потом список поиска, потом текст песни, и только потом сам остров.
             if model.page != nil {
