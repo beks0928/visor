@@ -180,9 +180,9 @@ struct RateChart: View {
                     .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(trend)
             }
             Chart(data, id: \.date) { item in
-                AreaMark(x: .value("Дата", item.date), yStart: .value("Низ", low - pad), yEnd: .value("Значение", item.value))
+                AreaMark(x: .value(String(localized: "Дата"), item.date), yStart: .value(String(localized: "Низ"), low - pad), yEnd: .value(String(localized: "Значение"), item.value))
                     .foregroundStyle(LinearGradient(colors: [trend.opacity(0.35), trend.opacity(0)], startPoint: .top, endPoint: .bottom))
-                LineMark(x: .value("Дата", item.date), y: .value("Значение", item.value))
+                LineMark(x: .value(String(localized: "Дата"), item.date), y: .value(String(localized: "Значение"), item.value))
                     .foregroundStyle(trend).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .interpolationMethod(.monotone)
             }

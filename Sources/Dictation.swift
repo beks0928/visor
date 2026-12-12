@@ -31,15 +31,15 @@ final class Dictation {
         guard !isListening else { return }
         let speech = await Self.speechAuthorization()
         guard speech == .authorized else {
-            state = .failed("Нет доступа к распознаванию речи. Разрешите его в «Конфиденциальность и безопасность».")
+            state = .failed(String(localized: "Нет доступа к распознаванию речи. Разрешите его в «Конфиденциальность и безопасность»."))
             return
         }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
-            state = .failed("Нет доступа к микрофону. Разрешите его в «Конфиденциальность и безопасность».")
+            state = .failed(String(localized: "Нет доступа к микрофону. Разрешите его в «Конфиденциальность и безопасность»."))
             return
         }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ru-RU")), recognizer.isAvailable else {
-            state = .failed("Распознавание русской речи сейчас недоступно.")
+            state = .failed(String(localized: "Распознавание русской речи сейчас недоступно."))
             return
         }
         self.update = update
@@ -54,7 +54,7 @@ final class Dictation {
             engine.prepare()
             try engine.start()
         } catch {
-            state = .failed("Микрофон не включился.")
+            state = .failed(String(localized: "Микрофон не включился."))
             return
         }
         self.request = request

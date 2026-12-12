@@ -298,14 +298,14 @@ final class MusicSearchModel {
     func saveSpotify(id: String, secret: String) async {
         let id = id.trimmingCharacters(in: .whitespacesAndNewlines)
         let secret = secret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !id.isEmpty, !secret.isEmpty else { message = "Нужны оба значения: Client ID и Client Secret."; return }
+        guard !id.isEmpty, !secret.isEmpty else { message = String(localized: "Нужны оба значения: Client ID и Client Secret."); return }
         do {
             _ = try await fetchToken(id: id, secret: secret)
         } catch let error as SourceError {
             message = error.text
             return
         } catch {
-            message = "Нет ответа от Spotify: \(error.localizedDescription)"
+            message = String(localized: "Нет ответа от Spotify: \(error.localizedDescription)")
             return
         }
         SecretStore.set(id, account: SpotifySearch.idAccount)
@@ -327,8 +327,8 @@ final class MusicSearchModel {
         let (data, response) = try await session.data(for: SpotifySearch.tokenRequest(id: id, secret: secret))
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200, let parsed = SpotifySearch.parseToken(data) else {
-            if status == 400 || status == 401 { throw SourceError(text: "Spotify не принял Client ID или Client Secret. Проверьте, что скопировали оба целиком.") }
-            throw SourceError(text: "Spotify ответил кодом \(status) на запрос ключа.")
+            if status == 400 || status == 401 { throw SourceError(text: String(localized: "Spotify не принял Client ID или Client Secret. Проверьте, что скопировали оба целиком.")) }
+            throw SourceError(text: String(localized: "Spotify ответил кодом \(status) на запрос ключа."))
         }
         token = (parsed.token, Date().addingTimeInterval(parsed.lifetime - 60))
         return parsed.token
@@ -351,14 +351,14 @@ final class MusicSearchModel {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             switch code {
             case 200: return .success(SpotifySearch.parse(data))
-            case 401: self.token = nil; return .failure(SourceError(text: "Spotify: ключ устарел, повторите поиск."))
-            case 429: return .failure(SourceError(text: "Spotify: слишком много запросов, подождите минуту."))
-            default: return .failure(SourceError(text: "Spotify ответил кодом \(code)."))
+            case 401: self.token = nil; return .failure(SourceError(text: String(localized: "Spotify: ключ устарел, повторите поиск.")))
+            case 429: return .failure(SourceError(text: String(localized: "Spotify: слишком много запросов, подождите минуту.")))
+            default: return .failure(SourceError(text: String(localized: "Spotify ответил кодом \(code).")))
             }
         } catch let error as SourceError {
             return .failure(error)
         } catch {
-            return .failure(SourceError(text: "Spotify не отвечает: проверьте интернет."))
+            return .failure(SourceError(text: String(localized: "Spotify не отвечает: проверьте интернет.")))
         }
     }
 
@@ -368,10 +368,10 @@ final class MusicSearchModel {
         guard let url = ITunesSearch.searchURL(text) else { return .success([]) }
         do {
             let (data, response) = try await session.data(from: url)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return .failure(SourceError(text: "Поиск Apple Music не ответил.")) }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return .failure(SourceError(text: String(localized: "Поиск Apple Music не ответил."))) }
             return .success(ITunesSearch.parse(data))
         } catch {
-            return .failure(SourceError(text: "Поиск Apple Music не отвечает: проверьте интернет."))
+            return .failure(SourceError(text: String(localized: "Поиск Apple Music не отвечает: проверьте интернет.")))
         }
     }
 
@@ -440,7 +440,7 @@ final class MusicSearchModel {
                 }
             }
             if target.origin == .history || target.origin == .lyrics {
-                message = "Не нашёл «\(hit.title)» в этом сервисе."
+                message = String(localized: "Не нашёл «\(hit.title)» в этом сервисе.")
                 return
             }
         }
@@ -469,7 +469,7 @@ final class MusicSearchModel {
                     configuration.activates = false
                     _ = try? await NSWorkspace.shared.open(Self.musicAppURL(page), configuration: configuration)
                 }
-                message = "Трека нет в вашей медиатеке, Apple Music не умеет включать такие треки сам. Страница открыта в «Музыке» позади."
+                message = String(localized: "Трека нет в вашей медиатеке, Apple Music не умеет включать такие треки сам. Страница открыта в «Музыке» позади.")
                 return
             }
         case .history, .lyrics:

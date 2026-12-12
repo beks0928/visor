@@ -8,8 +8,8 @@ enum DevSub: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: "Система"
-        case .ports: "Порты"
+        case .system: String(localized: "Система")
+        case .ports: String(localized: "Порты")
         case .github: "GitHub"
         case .vercel: "Vercel"
         }
@@ -121,7 +121,7 @@ struct MeterRow: View {
 
 enum DevFormat {
     static func gigabytes(_ bytes: UInt64) -> String {
-        String(format: "%.1f", Double(bytes) / 1_073_741_824).replacingOccurrences(of: ".", with: ",") + " ГБ"
+        String(format: "%.1f", Double(bytes) / 1_073_741_824).replacingOccurrences(of: ".", with: ",") + String(localized: " ГБ")
     }
 
     static func duration(minutes: Int) -> String {
@@ -147,11 +147,11 @@ struct SystemPanel: View {
         let memory = stats.memoryTotal == 0 ? 0 : Double(stats.memoryUsed) / Double(stats.memoryTotal)
         HStack(alignment: .top, spacing: 12) {
             DevCard(title: "Mac") {
-                MeterRow(title: "Процессор", value: "\(Int((stats.cpu * 100).rounded()))%", fraction: stats.cpu, color: DevFormat.load(stats.cpu))
-                MeterRow(title: "Память", value: "\(DevFormat.gigabytes(stats.memoryUsed)) из \(DevFormat.gigabytes(stats.memoryTotal))",
+                MeterRow(title: String(localized: "Процессор"), value: "\(Int((stats.cpu * 100).rounded()))%", fraction: stats.cpu, color: DevFormat.load(stats.cpu))
+                MeterRow(title: String(localized: "Память"), value: String(localized: "\(DevFormat.gigabytes(stats.memoryUsed)) из \(DevFormat.gigabytes(stats.memoryTotal))"),
                          fraction: memory, color: DevFormat.load(memory))
                 if let percent = stats.batteryPercent {
-                    MeterRow(title: "Батарея", value: batteryText(stats, percent: percent), fraction: Double(percent) / 100,
+                    MeterRow(title: String(localized: "Батарея"), value: batteryText(stats, percent: percent), fraction: Double(percent) / 100,
                              color: stats.onPower ? AgentState.done.color : DevFormat.battery(percent))
                 }
                 HStack {
@@ -165,7 +165,7 @@ struct SystemPanel: View {
             }
             .frame(maxWidth: 270)
             DevCard(title: "Bluetooth") { bluetoothList }
-            DevCard(title: "Что греет Mac") { hotList(stats) }
+            DevCard(title: String(localized: "Что греет Mac")) { hotList(stats) }
         }
         // Значения меняются скачком, без анимации: иначе после долгого перерыва полосы «проигрывают» всё накопленное.
         .transaction { $0.animation = nil }
@@ -185,12 +185,12 @@ struct SystemPanel: View {
     private func batteryText(_ stats: SystemSnapshot, percent: Int) -> String {
         var text = "\(percent)%"
         if stats.isCharging {
-            text += " · заряжается"
+            text += String(localized: " · заряжается")
             if let minutes = stats.minutesRemaining { text += " · \(DevFormat.duration(minutes: minutes))" }
         } else if stats.onPower {
-            text += " · от сети"
+            text += String(localized: " · от сети")
         } else {
-            text += " · от батареи"
+            text += String(localized: " · от батареи")
             if let minutes = stats.minutesRemaining { text += " · \(DevFormat.duration(minutes: minutes))" }
         }
         return text
@@ -230,7 +230,7 @@ struct SystemPanel: View {
             } else {
                 HStack(spacing: 8) {
                     ForEach(Array(device.batteries.enumerated()), id: \.offset) { _, battery in
-                        Text(battery.label == "Заряд" ? "\(battery.percent)%" : "\(battery.label) \(battery.percent)%")
+                        Text(battery.label == String(localized: "Заряд") ? "\(battery.percent)%" : "\(battery.label) \(battery.percent)%")
                             .font(.system(size: 11.5).monospacedDigit())
                             .foregroundStyle(dimmed ? Palette.muted : DevFormat.battery(battery.percent))
                     }
@@ -273,7 +273,7 @@ struct PortsPanel: View {
     @State private var confirming: String?
 
     var body: some View {
-        DevCard(title: services.ports.isEmpty ? "Серверы на этом Mac" : "Слушают порты: \(services.ports.count)") {
+        DevCard(title: services.ports.isEmpty ? String(localized: "Серверы на этом Mac") : String(localized: "Слушают порты: \(services.ports.count)")) {
             if services.ports.isEmpty {
                 Text("Ни один сервер не запущен.").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
             }
@@ -305,7 +305,7 @@ struct PortsPanel: View {
                 if let url = URL(string: "http://localhost:\(port.port)") { NSWorkspace.shared.open(url) }
             }
             .buttonStyle(VisorButtonStyle())
-            Button(confirming == port.id ? "Точно остановить?" : "Остановить") {
+            Button(confirming == port.id ? String(localized: "Точно остановить?") : String(localized: "Остановить")) {
                 if confirming == port.id {
                     confirming = nil
                     services.stop(port)
@@ -370,11 +370,11 @@ struct GitHubPanel: View {
 
     var body: some View {
         if !services.hasGitHubToken {
-            TokenCard(model: model, services: services, service: "github", title: "GitHub: подключение",
-                      steps: "Нужен токен, чтобы показывать ваши открытые PR и состояние проверок. Нажмите «Создать токен», подтвердите право repo внизу страницы и вставьте токен сюда.",
+            TokenCard(model: model, services: services, service: "github", title: String(localized: "GitHub: подключение"),
+                      steps: String(localized: "Нужен токен, чтобы показывать ваши открытые PR и состояние проверок. Нажмите «Создать токен», подтвердите право repo внизу страницы и вставьте токен сюда."),
                       tokenPage: "https://github.com/settings/tokens/new?scopes=repo&description=Visor")
         } else {
-            DevCard(title: "Ваши открытые PR") {
+            DevCard(title: String(localized: "Ваши открытые PR")) {
                 switch services.pulls {
                 case .idle, .loading:
                     Text("Загружаю…").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
@@ -439,11 +439,11 @@ struct VercelPanel: View {
 
     var body: some View {
         if !services.hasVercelToken {
-            TokenCard(model: model, services: services, service: "vercel", title: "Vercel: подключение",
-                      steps: "Нужен токен, чтобы показывать последние деплои. Нажмите «Создать токен», создайте токен с любым названием и вставьте его сюда.",
+            TokenCard(model: model, services: services, service: "vercel", title: String(localized: "Vercel: подключение"),
+                      steps: String(localized: "Нужен токен, чтобы показывать последние деплои. Нажмите «Создать токен», создайте токен с любым названием и вставьте его сюда."),
                       tokenPage: "https://vercel.com/account/tokens")
         } else {
-            DevCard(title: "Последние деплои") {
+            DevCard(title: String(localized: "Последние деплои")) {
                 switch services.deployments {
                 case .idle, .loading:
                     Text("Загружаю…").font(.system(size: 12.5)).foregroundStyle(Palette.muted)

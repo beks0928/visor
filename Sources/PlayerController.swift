@@ -44,8 +44,8 @@ struct WebService: Sendable {
         WebService(match: "music.yandex", source: MediaSource(id: "web-yandex", name: "Яндекс Музыка", bundleID: nil, domain: "music.yandex.ru", tint: 0xFFDD00, darkGlyph: true, scriptName: nil)),
         WebService(match: "music.youtube.com", source: MediaSource(id: "web-ytmusic", name: "YouTube Music", bundleID: nil, domain: "music.youtube.com", tint: 0xFF0033, darkGlyph: false, scriptName: nil)),
         WebService(match: "soundcloud.com", source: MediaSource(id: "web-soundcloud", name: "SoundCloud", bundleID: nil, domain: "soundcloud.com", tint: 0xFF5500, darkGlyph: false, scriptName: nil)),
-        WebService(match: "vk.com/audio", source: MediaSource(id: "web-vk", name: "VK Музыка", bundleID: nil, domain: "vk.com", tint: 0x0077FF, darkGlyph: false, scriptName: nil)),
-        WebService(match: "vk.com/music", source: MediaSource(id: "web-vk", name: "VK Музыка", bundleID: nil, domain: "vk.com", tint: 0x0077FF, darkGlyph: false, scriptName: nil)),
+        WebService(match: "vk.com/audio", source: MediaSource(id: "web-vk", name: String(localized: "VK Музыка"), bundleID: nil, domain: "vk.com", tint: 0x0077FF, darkGlyph: false, scriptName: nil)),
+        WebService(match: "vk.com/music", source: MediaSource(id: "web-vk", name: String(localized: "VK Музыка"), bundleID: nil, domain: "vk.com", tint: 0x0077FF, darkGlyph: false, scriptName: nil)),
         WebService(match: "deezer.com", source: MediaSource(id: "web-deezer", name: "Deezer", bundleID: nil, domain: "deezer.com", tint: 0xA238FF, darkGlyph: false, scriptName: nil)),
         WebService(match: "tidal.com", source: MediaSource(id: "web-tidal", name: "Tidal", bundleID: nil, domain: "tidal.com", tint: 0xFFFFFF, darkGlyph: true, scriptName: nil)),
         WebService(match: "open.spotify.com", source: MediaSource(id: "web-spotify", name: "Spotify", bundleID: nil, domain: "spotify.com", tint: 0x1DB954, darkGlyph: true, scriptName: nil)),
@@ -246,7 +246,7 @@ final class PlayerController {
             guard let result = answer, !result.timedOut else { continue }
             if Shell.isAutomationDenied(result.error) {
                 deniedSource = source
-                denied = "Visor не может читать «\(source.name)»: нет разрешения в «Автоматизации»."
+                denied = String(localized: "Visor не может читать «\(source.name)»: нет разрешения в «Автоматизации».")
             } else if var parsed = Self.parseNative(result.output, source: source) {
                 // Приложение только что сообщило о старте или паузе, а на вопрос ещё отвечает по-старому: верим событию.
                 if let at = eventAt[source.id], Date().timeIntervalSince(at) < 1.5, let playing = eventPlaying[source.id] { parsed.isPlaying = playing }
@@ -279,7 +279,7 @@ final class PlayerController {
         if includeWeb { found += await webTracks() }
         mark("вкладки")
         if includeWeb, !background, found.isEmpty, Self.yandexAppRunning {
-            found.append(NowPlaying(source: .yandexApp, title: "Яндекс Музыка", artist: "Приложение не сообщает название трека",
+            found.append(NowPlaying(source: .yandexApp, title: "Яндекс Музыка", artist: String(localized: "Приложение не сообщает название трека"),
                                     album: "", duration: nil, position: nil, artworkURL: nil, isPlaying: nil, fetchedAt: Date()))
         }
         // Вкладки опрашиваются не каждый раз: между опросами берутся прежние, иначе они «пропадали бы» и заново считались заигравшими.
@@ -801,7 +801,7 @@ final class PlayerController {
             """
             guard let result = await Shell.osascript(script, timeout: 3), !result.timedOut, result.error.isEmpty || !result.output.isEmpty else {
                 // Браузер не ответил: его вкладки остаются прежними, а не пропадают.
-                webError = "\(browser.name): нет ответа"
+                webError = String(localized: "\(browser.name): нет ответа")
                 tabs += webTabs.filter { $0.browser == browser.bundleID }
                 tracks += lastWeb.filter { old in !tracks.contains { $0.source.id == old.source.id } }
                 continue

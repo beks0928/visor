@@ -91,7 +91,7 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
 }
 
 enum ChatAPI {
-    static let system = "Отвечай по-русски, коротко и по делу, если не просят иначе."
+    static let system = String(localized: "Отвечай по-русски, коротко и по делу, если не просят иначе.")
     /// Сколько последних сообщений уходит модели как контекст.
     static let contextLimit = 20
 
@@ -170,8 +170,8 @@ enum ChatAPI {
         do { (data, response) = try await session.data(for: request) } catch { throw Failure.network }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 || status == 403 { throw Failure.key }
-        guard status == 200 else { throw Failure.api(errorMessage(data) ?? "Ошибка \(status)") }
-        guard let text = parse(provider: provider, data: data) else { throw Failure.api("Пустой ответ") }
+        guard status == 200 else { throw Failure.api(errorMessage(data) ?? String(localized: "Ошибка \(status)")) }
+        guard let text = parse(provider: provider, data: data) else { throw Failure.api(String(localized: "Пустой ответ")) }
         return text
     }
 }
@@ -272,11 +272,11 @@ final class ChatStore {
             let reply = try await ChatAPI.send(provider: target, key: key, messages: conversations[target] ?? [], model: model(for: target), session: session)
             conversations[target, default: []].append(ChatMessage(role: .assistant, text: reply))
         } catch ChatAPI.Failure.key {
-            error = "\(target.title) не принял ключ. Вставьте новый."
+            error = String(localized: "\(target.title) не принял ключ. Вставьте новый.")
         } catch ChatAPI.Failure.api(let message) {
             error = "\(target.title): \(message)"
         } catch {
-            self.error = "Нет связи с \(target.title)."
+            self.error = String(localized: "Нет связи с \(target.title).")
         }
     }
 

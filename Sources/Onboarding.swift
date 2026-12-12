@@ -17,15 +17,15 @@ final class Onboarding {
     }
 
     nonisolated static let cards: [Card] = [
-        Card(id: "agents", title: "Агенты", detail: "Что делают Claude Code и Codex",
+        Card(id: "agents", title: String(localized: "Агенты"), detail: String(localized: "Что делают Claude Code и Codex"),
              symbol: IslandTab.agents.symbol, tabs: [.agents], locked: true),
-        Card(id: "music", title: "Музыка", detail: "Плеер и текст песни", symbol: IslandTab.media.symbol, tabs: [.media]),
-        Card(id: "time", title: "Время и планы", detail: "Таймер, Pomodoro, дела и календарь", symbol: IslandTab.time.symbol, tabs: [.time, .plans]),
-        Card(id: "tools", title: "Инструменты", detail: "Калькулятор, единицы, валюты, перевод", symbol: IslandTab.tools.symbol, tabs: [.tools]),
-        Card(id: "shelf", title: "Полка", detail: "Файлы и снимки экрана под рукой", symbol: IslandTab.shelf.symbol, tabs: [.shelf]),
-        Card(id: "clipboard", title: "Буфер", detail: "История копирований и сниппеты", symbol: IslandTab.clipboard.symbol, tabs: [.clipboard]),
-        Card(id: "dev", title: "Dev", detail: "Нагрузка, порты, PR и деплои", symbol: IslandTab.dev.symbol, tabs: [.dev]),
-        Card(id: "chat", title: "Чат", detail: "Вопрос модели по своему ключу", symbol: IslandTab.chat.symbol, tabs: [.chat]),
+        Card(id: "music", title: String(localized: "Музыка"), detail: String(localized: "Плеер и текст песни"), symbol: IslandTab.media.symbol, tabs: [.media]),
+        Card(id: "time", title: String(localized: "Время и планы"), detail: String(localized: "Таймер, Pomodoro, дела и календарь"), symbol: IslandTab.time.symbol, tabs: [.time, .plans]),
+        Card(id: "tools", title: String(localized: "Инструменты"), detail: String(localized: "Калькулятор, единицы, валюты, перевод"), symbol: IslandTab.tools.symbol, tabs: [.tools]),
+        Card(id: "shelf", title: String(localized: "Полка"), detail: String(localized: "Файлы и снимки экрана под рукой"), symbol: IslandTab.shelf.symbol, tabs: [.shelf]),
+        Card(id: "clipboard", title: String(localized: "Буфер"), detail: String(localized: "История копирований и сниппеты"), symbol: IslandTab.clipboard.symbol, tabs: [.clipboard]),
+        Card(id: "dev", title: "Dev", detail: String(localized: "Нагрузка, порты, PR и деплои"), symbol: IslandTab.dev.symbol, tabs: [.dev]),
+        Card(id: "chat", title: String(localized: "Чат"), detail: String(localized: "Вопрос модели по своему ключу"), symbol: IslandTab.chat.symbol, tabs: [.chat]),
     ]
 
     enum Key {
@@ -147,10 +147,10 @@ struct OnboardingPage: View {
             }
             HStack(spacing: 8) {
                 Button("Выбрать всё") { onboarding.chooseAll() }.buttonStyle(VisorButtonStyle())
-                    .hint("Выбрать всё", "Включить все вкладки сразу.")
+                    .hint(String(localized: "Выбрать всё"), String(localized: "Включить все вкладки сразу."))
                 Spacer(minLength: 8)
                 Button("Готово") { onboarding.finish(model: model) }.buttonStyle(VisorButtonStyle(kind: .primary))
-                    .hint("Готово", "Включить выбранные вкладки.", keys: ["↵"])
+                    .hint(String(localized: "Готово"), String(localized: "Включить выбранные вкладки."), keys: ["↵"])
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -174,7 +174,7 @@ private struct OnboardingCard: View {
                         .font(.system(size: 15)).foregroundStyle(selected ? Palette.accent : Palette.muted)
                 }
                 .foregroundStyle(Palette.text)
-                Text(card.locked ? "\(card.detail). Есть всегда." : card.detail)
+                Text(card.locked ? String(localized: "\(card.detail). Есть всегда.") : card.detail)
                     .font(.system(size: 11)).foregroundStyle(Palette.muted)
                     .lineLimit(2).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -189,6 +189,6 @@ private struct OnboardingCard: View {
         .buttonStyle(PressStyle())
         .onHover { hovering = $0 }
         .accessibilityLabel(card.title)
-        .accessibilityValue(selected ? "выбрано" : "не выбрано")
+        .accessibilityValue(selected ? String(localized: "выбрано") : String(localized: "не выбрано"))
     }
 }

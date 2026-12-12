@@ -105,7 +105,7 @@ final class EventKitSource: CalendarSource {
     private func convert(_ event: EKEvent) -> CalendarEvent {
         let id = (event.eventIdentifier ?? UUID().uuidString) + "@\(event.startDate.timeIntervalSince1970)"
         return CalendarEvent(
-            id: id, title: event.title ?? "Без названия", start: event.startDate, end: event.endDate,
+            id: id, title: event.title ?? String(localized: "Без названия"), start: event.startDate, end: event.endDate,
             isAllDay: event.isAllDay, calendar: event.calendar?.title ?? "",
             joinURL: ConferenceLink.find(in: [event.url?.absoluteString, event.location, event.notes]),
             calendarID: event.calendar?.calendarIdentifier ?? ""
@@ -271,7 +271,7 @@ final class CalendarService {
     enum CalendarError: LocalizedError {
         case noTime
 
-        var errorDescription: String? { "В строке нет времени." }
+        var errorDescription: String? { String(localized: "В строке нет времени.") }
     }
 
     /// Ссылка на календарь по подписке: webcal://, https://…ics. Без разбора и без запросов из Visor, подписку оформляет «Календарь».

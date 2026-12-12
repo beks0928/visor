@@ -112,44 +112,44 @@ struct GeneralSettings: View {
     var body: some View {
         VScroll {
             VStack(alignment: .leading, spacing: 0) {
-                SettingRow(title: "Запускать при входе в систему", toggle: Binding(get: { prefs.launchAtLogin }, set: { prefs.setLaunchAtLogin($0) }))
+                SettingRow(title: String(localized: "Запускать при входе в систему"), toggle: Binding(get: { prefs.launchAtLogin }, set: { prefs.setLaunchAtLogin($0) }))
                 if let error = prefs.launchError {
                     caption(error, color: AgentState.waiting.color)
                 } else if prefs.launchNeedsApproval {
-                    caption("Разрешите Visor в «Системные настройки → Основные → Объекты входа».", color: AgentState.waiting.color)
+                    caption(String(localized: "Разрешите Visor в «Системные настройки → Основные → Объекты входа»."), color: AgentState.waiting.color)
                 } else if !LaunchAtLogin.isInApplications {
-                    caption("Visor сейчас лежит не в «Программах». Автозапуск запомнит это место: после переноса включите его заново.")
+                    caption(String(localized: "Visor сейчас лежит не в «Программах». Автозапуск запомнит это место: после переноса включите его заново."))
                 }
-                SettingRow(title: "Управлять островом с клавиатуры", subtitle: "стрелки, пробел, цифры", toggle: Binding(get: { prefs.keyboardControl }, set: { prefs.keyboardControl = $0 }))
-                SettingRow(title: "Сворачивать кликом вне острова", subtitle: "клик проходит в окно, на которое нажали", toggle: Binding(get: { prefs.closeOnOutsideClick }, set: { prefs.closeOnOutsideClick = $0 }))
-                SettingRow(title: "Экран") {
+                SettingRow(title: String(localized: "Управлять островом с клавиатуры"), subtitle: String(localized: "стрелки, пробел, цифры"), toggle: Binding(get: { prefs.keyboardControl }, set: { prefs.keyboardControl = $0 }))
+                SettingRow(title: String(localized: "Сворачивать кликом вне острова"), subtitle: String(localized: "клик проходит в окно, на которое нажали"), toggle: Binding(get: { prefs.closeOnOutsideClick }, set: { prefs.closeOnOutsideClick = $0 }))
+                SettingRow(title: String(localized: "Экран")) {
                     ChoiceChips(options: ScreenChoice.allCases.map { ($0, $0.title) }, selection: prefs.screen) { prefs.screen = $0 }
                 }
                 caption(prefs.screen.hint)
-                SettingRow(title: "Сворачивать, если курсор ушёл") {
-                    ChoiceChips(options: IslandPrefs.autoCloseOptions.map { ($0, $0 == 0 ? "Никогда" : "\($0) с") },
+                SettingRow(title: String(localized: "Сворачивать, если курсор ушёл")) {
+                    ChoiceChips(options: IslandPrefs.autoCloseOptions.map { ($0, $0 == 0 ? String(localized: "Никогда") : String(localized: "\($0) с")) },
                                 selection: prefs.autoCloseSeconds) { prefs.autoCloseSeconds = $0 }
                 }
-                SettingRow(title: "Глазок", subtitle: "правый клик по острову: быстрые настройки", toggle: Binding(get: { prefs.showEye }, set: { prefs.showEye = $0 }))
-                SettingRow(title: "Таблетка", subtitle: "спрячьте, если закрывает значки в строке меню", toggle: Binding(get: { prefs.showCapsule }, set: { prefs.showCapsule = $0 }))
-                SettingRow(title: "Стороны", subtitle: "что слева от выреза, а что справа") {
-                    ChoiceChips(options: [(false, "Глазок слева"), (true, "Таблетка слева")], selection: prefs.swapSides) { prefs.swapSides = $0 }
+                SettingRow(title: String(localized: "Глазок"), subtitle: String(localized: "правый клик по острову: быстрые настройки"), toggle: Binding(get: { prefs.showEye }, set: { prefs.showEye = $0 }))
+                SettingRow(title: String(localized: "Таблетка"), subtitle: String(localized: "спрячьте, если закрывает значки в строке меню"), toggle: Binding(get: { prefs.showCapsule }, set: { prefs.showCapsule = $0 }))
+                SettingRow(title: String(localized: "Стороны"), subtitle: String(localized: "что слева от выреза, а что справа")) {
+                    ChoiceChips(options: [(false, String(localized: "Глазок слева")), (true, String(localized: "Таблетка слева"))], selection: prefs.swapSides) { prefs.swapSides = $0 }
                 }
-                SettingRow(title: "Менять таблетку") {
-                    ChoiceChips(options: IslandPrefs.rotationOptions.map { ($0, "\($0) с") },
+                SettingRow(title: String(localized: "Менять таблетку")) {
+                    ChoiceChips(options: IslandPrefs.rotationOptions.map { ($0, String(localized: "\($0) с")) },
                                 selection: prefs.rotationSeconds) { prefs.rotationSeconds = $0 }
                 }
-                SettingRow(title: "Открывать остров с клавиатуры") {
+                SettingRow(title: String(localized: "Открывать остров с клавиатуры")) {
                     ChoiceChips(options: HotKeyChoice.allCases.map { ($0, $0.title) }, selection: prefs.hotKey) { prefs.hotKey = $0 }
                 }
                 if prefs.hotKeyBusy {
-                    caption("Это сочетание занято другим приложением. Выберите другое.", color: AgentState.error.color)
+                    caption(String(localized: "Это сочетание занято другим приложением. Выберите другое."), color: AgentState.error.color)
                 }
-                SettingRow(title: "Данные Visor", subtitle: "заметки, буфер, полка") {
+                SettingRow(title: String(localized: "Данные Visor"), subtitle: String(localized: "заметки, буфер, полка")) {
                     Button("Показать в Finder") { NSWorkspace.shared.open(VisorPaths.supportDir) }.buttonStyle(VisorButtonStyle())
                 }
                 if Feedback.repository != nil {
-                    SettingRow(title: "Отзыв", subtitle: "форма на GitHub, версия и macOS подставятся сами") {
+                    SettingRow(title: String(localized: "Отзыв"), subtitle: String(localized: "форма на GitHub, версия и macOS подставятся сами")) {
                         Button("Сообщить об ошибке") { Feedback.open(.bug) }.buttonStyle(VisorButtonStyle())
                         Button("Предложить идею") { Feedback.open(.feature) }.buttonStyle(VisorButtonStyle())
                     }
@@ -189,12 +189,12 @@ struct UpdateBanner: View {
                 Spacer(minLength: 8)
                 if let page = checker.pageURL {
                     Button("Что нового") { NSWorkspace.shared.open(page) }.buttonStyle(VisorButtonStyle())
-                        .hint("Что нового", "Открыть страницу версии на GitHub.")
+                        .hint(String(localized: "Что нового"), String(localized: "Открыть страницу версии на GitHub."))
                 }
                 Button("Позже") { checker.postpone() }.buttonStyle(VisorButtonStyle())
-                    .hint("Позже", "Спрошу снова при следующем запуске Visor.")
+                    .hint(String(localized: "Позже"), String(localized: "Спрошу снова при следующем запуске Visor."))
                 Button("Обновить") { checker.install() }.buttonStyle(VisorButtonStyle(kind: .primary))
-                    .hint("Обновить", "Visor сам скачает новую версию, проверит её и перезапустится.")
+                    .hint(String(localized: "Обновить"), String(localized: "Visor сам скачает новую версию, проверит её и перезапустится."))
             }
         }
         .padding(.horizontal, 12)
@@ -210,20 +210,20 @@ struct UpdateRow: View {
     var checker: UpdateChecker = .shared
 
     private var subtitle: String {
-        if checker.installing { return "ставлю новую версию, Visor перезапустится сам" }
-        if checker.available, let latest = checker.latest { return "вышла версия \(latest), у вас \(checker.current)" }
-        if checker.checking { return "проверяю…" }
+        if checker.installing { return String(localized: "ставлю новую версию, Visor перезапустится сам") }
+        if checker.available, let latest = checker.latest { return String(localized: "вышла версия \(latest), у вас \(checker.current)") }
+        if checker.checking { return String(localized: "проверяю…") }
         if let error = checker.error { return error }
-        return "у вас последняя версия \(checker.current)"
+        return String(localized: "у вас последняя версия \(checker.current)")
     }
 
     var body: some View {
-        SettingRow(title: "Обновления", subtitle: subtitle) {
+        SettingRow(title: String(localized: "Обновления"), subtitle: subtitle) {
             if checker.available {
                 if let page = checker.pageURL {
                     Button("Что нового") { NSWorkspace.shared.open(page) }.buttonStyle(VisorButtonStyle())
                 }
-                Button(checker.installing ? "Обновляю…" : "Обновить") { checker.install() }
+                Button(checker.installing ? String(localized: "Обновляю…") : String(localized: "Обновить")) { checker.install() }
                     .buttonStyle(VisorButtonStyle(kind: .primary))
                     .disabled(checker.installing)
             } else {
@@ -238,17 +238,17 @@ struct UpdateRow: View {
 /// Памятка по клавишам. Они работают, когда остров раскрыт горячей клавишей или кликом и фокус не в поле ввода.
 struct KeysSettings: View {
     private static let groups: [(title: String, items: [(keys: String, text: String)])] = [
-        ("Везде", [
-            ("← →", "соседняя вкладка"), ("↑ ↓", "раздел внутри вкладки"), ("1 … 9", "вкладка по номеру"),
-            ("Esc", "закрыть страницу или свернуть остров"), (",", "настройки"), ("=", "вкладки и модули"),
-            ("M", "звук вкл/выкл"), ("?", "эта памятка"),
+        (String(localized: "Везде"), [
+            ("← →", String(localized: "соседняя вкладка")), ("↑ ↓", String(localized: "раздел внутри вкладки")), ("1 … 9", String(localized: "вкладка по номеру")),
+            ("Esc", String(localized: "закрыть страницу или свернуть остров")), (",", String(localized: "настройки")), ("=", String(localized: "вкладки и модули")),
+            ("M", String(localized: "звук вкл/выкл")), ("?", String(localized: "эта памятка")),
         ]),
-        ("Агенты, когда ждут ответа", [("Y  или  ↵", "разрешить"), ("A", "всегда разрешать"), ("N  или  ⌫", "запретить")]),
-        ("Медиа: плеер", [("Пробел", "пауза и воспроизведение"), ("N  или  ⌘→", "следующий трек"), ("P  или  ⌘←", "предыдущий трек"),
-                          ("⇧← ⇧→", "перемотка на 10 секунд")]),
-        ("Медиа: телесуфлёр", [("Пробел", "старт и пауза"), ("R", "в начало"), ("⌘↑ ⌘↓", "скорость")]),
-        ("Время", [("Пробел", "старт, пауза, продолжить"), ("R", "сброс"), ("L", "круг на секундомере")]),
-        ("Полка", [("⌘A", "выбрать всё"), ("⌫", "удалить выбранное"), ("↵", "открыть выбранный файл")]),
+        (String(localized: "Агенты, когда ждут ответа"), [(String(localized: "Y  или  ↵"), String(localized: "разрешить")), ("A", String(localized: "всегда разрешать")), (String(localized: "N  или  ⌫"), String(localized: "запретить"))]),
+        (String(localized: "Медиа: плеер"), [(String(localized: "Пробел"), String(localized: "пауза и воспроизведение")), (String(localized: "N  или  ⌘→"), String(localized: "следующий трек")), (String(localized: "P  или  ⌘←"), String(localized: "предыдущий трек")),
+                          ("⇧← ⇧→", String(localized: "перемотка на 10 секунд"))]),
+        (String(localized: "Медиа: телесуфлёр"), [(String(localized: "Пробел"), String(localized: "старт и пауза")), ("R", String(localized: "в начало")), ("⌘↑ ⌘↓", String(localized: "скорость"))]),
+        (String(localized: "Время"), [(String(localized: "Пробел"), String(localized: "старт, пауза, продолжить")), ("R", String(localized: "сброс")), ("L", String(localized: "круг на секундомере"))]),
+        (String(localized: "Полка"), [("⌘A", String(localized: "выбрать всё")), ("⌫", String(localized: "удалить выбранное")), ("↵", String(localized: "открыть выбранный файл"))]),
     ]
 
     var body: some View {
@@ -291,7 +291,7 @@ struct TabOrderSettings: View {
                 ForEach(model.tabOrder) { tab in
                     SwitchRow(
                         title: tab.title,
-                        subtitle: tab == .agents ? "всегда включена" : nil,
+                        subtitle: tab == .agents ? String(localized: "всегда включена") : nil,
                         symbol: tab.symbol,
                         isOn: Binding(get: { model.enabledTabs.contains(tab) }, set: { model.setTab(tab, enabled: $0) }),
                         locked: tab == .agents,
@@ -368,8 +368,8 @@ struct SoundSettings: View {
         let engine = SoundEngine.shared
         VScroll {
             VStack(spacing: 0) {
-                SettingRow(title: "Звуки включены", toggle: Binding(get: { !engine.isMuted }, set: { _ in model.toggleMute() }))
-                SettingRow(title: "Громкость") {
+                SettingRow(title: String(localized: "Звуки включены"), toggle: Binding(get: { !engine.isMuted }, set: { _ in model.toggleMute() }))
+                SettingRow(title: String(localized: "Громкость")) {
                     Slider(value: Binding(get: { engine.volume }, set: { engine.setVolume($0) }), in: 0...1)
                         .frame(width: 180)
                         .tint(Palette.accent)
@@ -384,11 +384,11 @@ struct SoundSettings: View {
                             .buttonStyle(VisorButtonStyle())
                     }
                 }
-                SettingRow(title: "Не играть, если терминал в фокусе", toggle: Binding(
+                SettingRow(title: String(localized: "Не играть, если терминал в фокусе"), toggle: Binding(
                         get: { engine.skipWhenTerminalFocused }, set: { engine.setSkipWhenTerminalFocused($0) }))
-                SettingRow(title: "Отклик трекпада, когда агент просит разрешение", toggle: Binding(
+                SettingRow(title: String(localized: "Отклик трекпада, когда агент просит разрешение"), toggle: Binding(
                         get: { engine.hapticOnPermission }, set: { engine.setHapticOnPermission($0) }))
-                SettingRow(title: "Тихие часы", toggle: Binding(get: { engine.quietHoursEnabled }, set: { engine.setQuietHours($0) })) {
+                SettingRow(title: String(localized: "Тихие часы"), toggle: Binding(get: { engine.quietHoursEnabled }, set: { engine.setQuietHours($0) })) {
                     if engine.quietHoursEnabled {
                         DatePicker("С", selection: Binding(get: { date(from: engine.quietStart) },
                                                            set: { engine.setQuietStart(minutes(from: $0)) }),
@@ -399,7 +399,7 @@ struct SoundSettings: View {
                                    displayedComponents: .hourAndMinute).labelsHidden()
                     }
                 }
-                SettingRow(title: "Свои звуки", subtitle: "finish, approval, error") {
+                SettingRow(title: String(localized: "Свои звуки"), subtitle: "finish, approval, error") {
                     Button("Открыть папку") { SoundEngine.shared.revealCustomFolder() }
                         .buttonStyle(VisorButtonStyle())
                 }
@@ -427,8 +427,8 @@ struct CalendarSettings: View {
                     Text("Переключатель показывает или скрывает календарь в Visor. Кружок слева задаёт, куда попадают новые события.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Palette.muted)
-                    SettingRow(title: "Сколько календарей показывать", subtitle: "первые из включённых, остальные скрыты") {
-                        ChoiceChips(options: CalendarService.limitOptions.map { ($0, $0 == 0 ? "Все" : "\($0)") },
+                    SettingRow(title: String(localized: "Сколько календарей показывать"), subtitle: String(localized: "первые из включённых, остальные скрыты")) {
+                        ChoiceChips(options: CalendarService.limitOptions.map { ($0, $0 == 0 ? String(localized: "Все") : "\($0)") },
                                     selection: calendar.limit) { calendar.setLimit($0) }
                     }
                     ForEach(calendar.calendarsByAccount, id: \.account) { group in
@@ -491,7 +491,7 @@ struct CalendarSettings: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Circle().fill(calendar.hasGoogle ? AgentState.done.color : Color(white: 0.35)).frame(width: 8, height: 8)
-                Text(calendar.hasGoogle ? "Google Календарь подключён" : "Google Календарь не подключён")
+                Text(calendar.hasGoogle ? String(localized: "Google Календарь подключён") : String(localized: "Google Календарь не подключён"))
                     .font(.system(size: 13, weight: .semibold))
             }
             Text("macOS получает Google Календарь через «Учётные записи интернета»: «Добавить учётную запись», Google, вход, и оставьте включённым «Календари». Вход делаете вы сами, Visor пароль не видит.")
@@ -527,7 +527,7 @@ struct CalendarRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!item.writable)
-            .hint(item.writable ? "Добавлять сюда новые события" : "В этот календарь нельзя писать")
+            .hint(item.writable ? String(localized: "Добавлять сюда новые события") : String(localized: "В этот календарь нельзя писать"))
             .accessibilityLabel("Новые события в календарь \(item.title)")
             Text(item.title).font(.system(size: 13)).lineLimit(1)
                 .foregroundStyle(calendar.isOverLimit(item.id) ? Palette.muted : Palette.text)
@@ -564,24 +564,24 @@ struct AgentSettings: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(AgentTarget.allCases) { target in
                         let on = AgentCenter.shared.installed[target] == true
-                        SettingRow(title: target.title, subtitle: on ? "хуки установлены" : "не подключён",
+                        SettingRow(title: target.title, subtitle: on ? String(localized: "хуки установлены") : String(localized: "не подключён"),
                                    toggle: Binding(get: { AgentPins.shared.pinned.contains(target) }, set: { AgentPins.shared.set(target, $0) })) {
                             Text(target.displayPath).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.muted)
-                            Button(on ? "Отключить" : "Подключить") { preview(target, install: !on) }
+                            Button(on ? String(localized: "Отключить") : String(localized: "Подключить")) { preview(target, install: !on) }
                                 .buttonStyle(VisorButtonStyle(kind: on ? .normal : .primary))
                             Text("во вкладке").font(.system(size: 11)).foregroundStyle(Palette.muted)
                         }
                     }
                     customAgent
                     let limitsOn = AgentCenter.shared.limitsInstalled
-                    SettingRow(title: "Лимиты Claude Code", subtitle: limitsOn ? "подключены" : "не подключены") {
+                    SettingRow(title: String(localized: "Лимиты Claude Code"), subtitle: limitsOn ? String(localized: "подключены") : String(localized: "не подключены")) {
                         Text("строка состояния").font(.system(size: 11)).foregroundStyle(Palette.muted)
-                        Button(limitsOn ? "Отключить" : "Подключить") { preview(.claude, install: !limitsOn, feature: .limits) }
+                        Button(limitsOn ? String(localized: "Отключить") : String(localized: "Подключить")) { preview(.claude, install: !limitsOn, feature: .limits) }
                             .buttonStyle(VisorButtonStyle(kind: limitsOn ? .normal : .primary))
                     }
                     let center = AgentCenter.shared
-                    SettingRow(title: "Лимиты Claude у Anthropic",
-                               subtitle: center.claudeUsageError ?? (center.claudeUsageOn ? "раз в 5 минут, по входу claude" : "для приложения Claude: строку состояния оно не вызывает"),
+                    SettingRow(title: String(localized: "Лимиты Claude у Anthropic"),
+                               subtitle: center.claudeUsageError ?? (center.claudeUsageOn ? String(localized: "раз в 5 минут, по входу claude") : String(localized: "для приложения Claude: строку состояния оно не вызывает")),
                                toggle: Binding(get: { center.claudeUsageOn }, set: { center.setClaudeUsage($0) }))
                     Text("Лимиты Codex Visor спрашивает у самого Codex, если он установлен: настройка не нужна.")
                         .font(.system(size: 11))
@@ -630,7 +630,7 @@ struct AgentSettings: View {
         do {
             let result = try AgentInstaller.plan(target, install: install, feature: feature)
             if result.isNoop {
-                note = install ? "Уже подключено, менять нечего." : "Записей Visor в файле нет, убирать нечего."
+                note = install ? String(localized: "Уже подключено, менять нечего.") : String(localized: "Записей Visor в файле нет, убирать нечего.")
             } else {
                 plan = result
             }
@@ -643,11 +643,11 @@ struct AgentSettings: View {
         do {
             let backup = try AgentInstaller.apply(plan)
             AgentCenter.shared.refreshInstalled()
-            let what = plan.feature == .limits ? "Лимиты" : "Хуки"
-            note = (plan.install ? "\(what) подключены." : "\(what) отключены.")
-                + (backup.map { " Копия: \($0.lastPathComponent)." } ?? "")
-                + (plan.previousStatusLine != nil ? " Ваша прежняя строка состояния продолжит работать." : "")
-                + " Уже запущенные сессии агента подхватят изменения после перезапуска."
+            let what = plan.feature == .limits ? String(localized: "Лимиты") : String(localized: "Хуки")
+            note = (plan.install ? String(localized: "\(what) подключены.") : String(localized: "\(what) отключены."))
+                + (backup.map { String(localized: " Копия: \($0.lastPathComponent).") } ?? "")
+                + (plan.previousStatusLine != nil ? String(localized: " Ваша прежняя строка состояния продолжит работать.") : "")
+                + String(localized: " Уже запущенные сессии агента подхватят изменения после перезапуска.")
         } catch {
             failure = error.localizedDescription
         }
@@ -679,14 +679,16 @@ struct PlanConfirm: View {
         let added = plan.diff.filter { $0.kind == .added }.count
         let removed = plan.diff.count - added
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(plan.install ? "Подключить" : "Отключить") \(plan.feature == .limits ? "лимиты" : "хуки") \(plan.target.title): изменения в \(plan.target.displayPath)")
+            Text(plan.install
+                 ? (plan.feature == .limits ? String(localized: "Подключить лимиты \(plan.target.title): изменения в \(plan.target.displayPath)") : String(localized: "Подключить хуки \(plan.target.title): изменения в \(plan.target.displayPath)"))
+                 : (plan.feature == .limits ? String(localized: "Отключить лимиты \(plan.target.title): изменения в \(plan.target.displayPath)") : String(localized: "Отключить хуки \(plan.target.title): изменения в \(plan.target.displayPath)")))
                 .font(.system(size: 13, weight: .semibold))
             Text("Добавится строк: \(added), уберётся: \(removed). "
-                 + (plan.hasBackup ? "Перед записью рядом создаётся копия файла." : "Файла ещё нет, он будет создан."))
+                 + (plan.hasBackup ? String(localized: "Перед записью рядом создаётся копия файла.") : String(localized: "Файла ещё нет, он будет создан.")))
                 .font(.system(size: 11.5))
                 .foregroundStyle(Palette.muted)
             if plan.install, String(data: plan.original ?? Data(), encoding: .utf8)?.contains("nb-hook") == true {
-                MessageBox(text: "В файле уже есть хуки Coucou, они остаются. Пока Coucou запущен, его остров и Visor получают одни и те же события. Закройте Coucou, чтобы не было двойных карточек запросов.",
+                MessageBox(text: String(localized: "В файле уже есть хуки Coucou, они остаются. Пока Coucou запущен, его остров и Visor получают одни и те же события. Закройте Coucou, чтобы не было двойных карточек запросов."),
                            color: AgentState.waiting.color)
             }
             VScroll {

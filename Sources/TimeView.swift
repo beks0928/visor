@@ -49,8 +49,8 @@ struct CountdownPanel: View {
 
         var presets: [(title: String, minutes: Int)] {
             switch self {
-            case .pomodoro: [("Фокус 25", 25), ("Перерыв 5", 5), ("Урок 40", 40), ("Длинный 15", 15)]
-            case .timer: [("1 мин", 1), ("5 мин", 5), ("10 мин", 10), ("30 мин", 30)]
+            case .pomodoro: [(String(localized: "Фокус 25"), 25), (String(localized: "Перерыв 5"), 5), (String(localized: "Урок 40"), 40), (String(localized: "Длинный 15"), 15)]
+            case .timer: [(String(localized: "1 мин"), 1), (String(localized: "5 мин"), 5), (String(localized: "10 мин"), 10), (String(localized: "30 мин"), 30)]
             }
         }
     }
@@ -64,7 +64,7 @@ struct CountdownPanel: View {
         self.store = store
         self.kind = kind
         _minutes = State(initialValue: kind.presets[0].minutes)
-        _label = State(initialValue: kind == .pomodoro ? "Фокус" : "Таймер")
+        _label = State(initialValue: kind == .pomodoro ? String(localized: "Фокус") : String(localized: "Таймер"))
     }
 
     var body: some View {
@@ -100,9 +100,9 @@ struct CountdownPanel: View {
                 }
                 HStack(spacing: 8) {
                     Text("Свой").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    stepButton("minus") { choose("Свой", max(1, minutes - 1)) }
+                    stepButton("minus") { choose(String(localized: "Свой"), max(1, minutes - 1)) }
                     Text("\(minutes) мин").font(.system(size: 13, design: .rounded).monospacedDigit()).frame(minWidth: 58)
-                    stepButton("plus") { choose("Свой", min(180, minutes + 1)) }
+                    stepButton("plus") { choose(String(localized: "Свой"), min(180, minutes + 1)) }
                 }
             }
             .frame(width: 252, alignment: .leading)
@@ -110,10 +110,10 @@ struct CountdownPanel: View {
     }
 
     private var statusText: String {
-        guard store.countdown != nil else { return "\(minutes) мин" }
-        if store.isFinished { return "Время вышло" }
-        if store.isPaused { return "пауза" }
-        return "идёт"
+        guard store.countdown != nil else { return String(localized: "\(minutes) мин") }
+        if store.isFinished { return String(localized: "Время вышло") }
+        if store.isPaused { return String(localized: "пауза") }
+        return String(localized: "идёт")
     }
 
     @ViewBuilder
@@ -121,17 +121,17 @@ struct CountdownPanel: View {
         if store.countdown == nil {
             Button("Старт") { store.start(seconds: TimeInterval(minutes * 60), label: label) }
                 .buttonStyle(VisorButtonStyle(kind: .primary))
-                .hint("Старт", "Пробел без выбора запускает 25 минут фокуса или 5 минут таймера.", keys: ["Пробел"])
+                .hint(String(localized: "Старт"), String(localized: "Пробел без выбора запускает 25 минут фокуса или 5 минут таймера."), keys: [String(localized: "Пробел")])
         } else if store.isFinished {
-            Button(SoundEngine.shared.alarmRinging ? "Выключить" : "Заново") { store.reset() }
-                .buttonStyle(VisorButtonStyle(kind: .primary)).hint(SoundEngine.shared.alarmRinging ? "Выключить сигнал" : "Заново", nil, keys: ["Пробел"])
+            Button(SoundEngine.shared.alarmRinging ? String(localized: "Выключить") : String(localized: "Заново")) { store.reset() }
+                .buttonStyle(VisorButtonStyle(kind: .primary)).hint(SoundEngine.shared.alarmRinging ? String(localized: "Выключить сигнал") : String(localized: "Заново"), nil, keys: [String(localized: "Пробел")])
         } else {
             if store.isPaused {
-                Button("Продолжить") { store.resume() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint("Продолжить", nil, keys: ["Пробел"])
+                Button("Продолжить") { store.resume() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint(String(localized: "Продолжить"), nil, keys: [String(localized: "Пробел")])
             } else {
-                Button("Пауза") { store.pause() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint("Пауза", nil, keys: ["Пробел"])
+                Button("Пауза") { store.pause() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint(String(localized: "Пауза"), nil, keys: [String(localized: "Пробел")])
             }
-            Button("Сброс") { store.reset() }.buttonStyle(VisorButtonStyle()).hint("Сброс", "Остановить и обнулить.", keys: ["R"])
+            Button("Сброс") { store.reset() }.buttonStyle(VisorButtonStyle()).hint(String(localized: "Сброс"), String(localized: "Остановить и обнулить."), keys: ["R"])
         }
     }
 
@@ -152,8 +152,8 @@ struct CountdownPanel: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .hint(symbol == "plus" ? "Прибавить минуту" : "Убавить минуту")
-        .accessibilityLabel(symbol == "plus" ? "Больше" : "Меньше")
+        .hint(symbol == "plus" ? String(localized: "Прибавить минуту") : String(localized: "Убавить минуту"))
+        .accessibilityLabel(symbol == "plus" ? String(localized: "Больше") : String(localized: "Меньше"))
     }
 }
 
@@ -192,13 +192,13 @@ struct StopwatchPanel: View {
                         .font(.system(size: 52, weight: .medium, design: .rounded).monospacedDigit())
                 }
                 HStack(spacing: 8) {
-                    Button(store.swRunning ? "Стоп" : "Старт") { store.swToggle() }
+                    Button(store.swRunning ? String(localized: "Стоп") : String(localized: "Старт")) { store.swToggle() }
                         .buttonStyle(VisorButtonStyle(kind: .primary))
-                        .hint(store.swRunning ? "Стоп" : "Старт", nil, keys: ["Пробел"])
+                        .hint(store.swRunning ? String(localized: "Стоп") : String(localized: "Старт"), nil, keys: [String(localized: "Пробел")])
                     Button("Круг") { store.swLap() }.buttonStyle(VisorButtonStyle()).disabled(!store.swRunning)
-                        .hint("Круг", "Запомнить время круга, секундомер идёт дальше.", keys: ["L"])
+                        .hint(String(localized: "Круг"), String(localized: "Запомнить время круга, секундомер идёт дальше."), keys: ["L"])
                     Button("Сброс") { store.swReset() }.buttonStyle(VisorButtonStyle())
-                        .hint("Сброс", "Обнулить время и круги.", keys: ["R"])
+                        .hint(String(localized: "Сброс"), String(localized: "Обнулить время и круги."), keys: ["R"])
                 }
             }
             .frame(maxWidth: .infinity)
@@ -276,7 +276,7 @@ struct ClocksPanel: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.cardBorder, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
-        .hint("Добавить город", "Часы и разница во времени с вами.")
+        .hint(String(localized: "Добавить город"), String(localized: "Часы и разница во времени с вами."))
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
     }
@@ -356,7 +356,7 @@ struct ZoneTile: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .hint("Убрать \(TimeStore.name(of: zone))")
+                    .hint(String(localized: "Убрать \(TimeStore.name(of: zone))"))
                     .accessibilityLabel("Убрать \(TimeStore.name(of: zone))")
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -395,8 +395,8 @@ struct ZoneTile: View {
         there.timeZone = tz
         let days = there.ordinality(of: .day, in: .era, for: now) ?? 0
         let here = Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0
-        if days > here { return "завтра" }
-        if days < here { return "вчера" }
+        if days > here { return String(localized: "завтра") }
+        if days < here { return String(localized: "вчера") }
         return nil
     }
 }
@@ -434,11 +434,11 @@ enum ZoneClock {
 
     /// Разница с вашим временем: «то же время», «+5 ч», «−3 ч 30 м».
     nonisolated static func offsetText(minutes: Int) -> String {
-        if minutes == 0 { return "как у вас" }
+        if minutes == 0 { return String(localized: "как у вас") }
         let sign = minutes > 0 ? "+" : "−"
         let value = abs(minutes)
         let hours = value / 60, rest = value % 60
-        return rest == 0 ? "\(sign)\(hours) ч" : "\(sign)\(hours) ч \(rest) м"
+        return rest == 0 ? String(localized: "\(sign)\(hours) ч") : String(localized: "\(sign)\(hours) ч \(rest) м")
     }
 }
 
@@ -468,7 +468,7 @@ struct TimerCapsule: View {
                             .font(.system(size: 7.5, design: .rounded).monospacedDigit())
                     }
                     .frame(width: 22, height: 22)
-                    Text(store.isFinished ? "готово" : TimeFormat.clock(left))
+                    Text(store.isFinished ? String(localized: "готово") : TimeFormat.clock(left))
                         .font(.system(size: 11, design: .rounded).monospacedDigit())
                         .foregroundStyle(store.isPaused ? Palette.muted : Color.white)
                         .fixedSize()

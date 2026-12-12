@@ -151,7 +151,7 @@ final class SpotifyConnect {
     }
 
     func signIn() async {
-        guard let clientID else { message = "Сначала подключите поиск Spotify: нужен Client ID."; return }
+        guard let clientID else { message = String(localized: "Сначала подключите поиск Spotify: нужен Client ID."); return }
         busy = true
         defer { busy = false }
         let verifier = Self.verifier()
@@ -159,17 +159,17 @@ final class SpotifyConnect {
         guard let url = Self.authorizeURL(clientID: clientID, challenge: Self.challenge(verifier), state: state) else { return }
         let server = LoopbackServer(port: 8888)
         guard server.start() else {
-            message = "Порт 8888 занят. Закройте программу, которая его использует, и повторите."
+            message = String(localized: "Порт 8888 занят. Закройте программу, которая его использует, и повторите.")
             return
         }
         NSWorkspace.shared.open(url)
-        message = "Откройте браузер и разрешите доступ в Spotify. Жду ответа до двух минут."
+        message = String(localized: "Откройте браузер и разрешите доступ в Spotify. Жду ответа до двух минут.")
         let result = await server.waitForRequest(timeout: 120)
         server.stop()
-        guard let result else { message = "Вход не завершён: ответа от Spotify не было."; return }
+        guard let result else { message = String(localized: "Вход не завершён: ответа от Spotify не было."); return }
         let parsed = Self.parseCallback(result)
         guard parsed.state == state, let code = parsed.code else {
-            message = parsed.error == "access_denied" ? "Доступ отклонён в Spotify." : "Spotify вернул ошибку входа. Проверьте, что в приложении указан Redirect URI \(Self.redirect)."
+            message = parsed.error == "access_denied" ? String(localized: "Доступ отклонён в Spotify.") : String(localized: "Spotify вернул ошибку входа. Проверьте, что в приложении указан Redirect URI \(Self.redirect).")
             return
         }
         do {
@@ -180,7 +180,7 @@ final class SpotifyConnect {
         } catch let failure as Failure {
             message = failure.text
         } catch {
-            message = "Нет ответа от Spotify: проверьте интернет."
+            message = String(localized: "Нет ответа от Spotify: проверьте интернет.")
         }
     }
 
@@ -196,7 +196,7 @@ final class SpotifyConnect {
         guard code == 200, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let token = object["access_token"] as? String else {
             if code == 400 { SecretStore.delete(Self.refreshAccount); signedIn = false }
-            throw Failure(text: code == 400 ? "Вход в Spotify устарел. Нажмите «Войти в Spotify»." : "Spotify ответил кодом \(code) при входе.")
+            throw Failure(text: code == 400 ? String(localized: "Вход в Spotify устарел. Нажмите «Войти в Spotify».") : String(localized: "Spotify ответил кодом \(code) при входе."))
         }
         access = (token, Date().addingTimeInterval(((object["expires_in"] as? Double) ?? 3600) - 60))
         if let scope = object["scope"] as? String {
@@ -261,17 +261,17 @@ final class SpotifyConnect {
             case 200:
                 devices = SpotifyDevice.parse(data)
                 if let phone = devices.first(where: \.isPhone) { phoneID = phone.id }
-                message = devices.contains(where: \.isPhone) ? nil : "Телефона в списке нет. Откройте Spotify на телефоне (в той же сети или с тем же аккаунтом) и нажмите «Обновить»."
+                message = devices.contains(where: \.isPhone) ? nil : String(localized: "Телефона в списке нет. Откройте Spotify на телефоне (в той же сети или с тем же аккаунтом) и нажмите «Обновить».")
             case 401, 403:
-                message = "Spotify не дал доступ к устройствам. Нужен Premium и вход с правом управления: нажмите «Войти в Spotify» ещё раз."
+                message = String(localized: "Spotify не дал доступ к устройствам. Нужен Premium и вход с правом управления: нажмите «Войти в Spotify» ещё раз.")
                 devices = []
             default:
-                message = "Spotify ответил кодом \(code)."
+                message = String(localized: "Spotify ответил кодом \(code).")
             }
         } catch let failure as Failure {
-            message = failure.text.isEmpty ? "Войдите в Spotify." : failure.text
+            message = failure.text.isEmpty ? String(localized: "Войдите в Spotify.") : failure.text
         } catch {
-            message = "Нет ответа от Spotify: проверьте интернет."
+            message = String(localized: "Нет ответа от Spotify: проверьте интернет.")
         }
     }
 
@@ -284,18 +284,18 @@ final class SpotifyConnect {
             let (code, _) = try await call("PUT", "/me/player", body: body)
             switch code {
             case 200, 202, 204:
-                message = "Играет на «\(device.name)»."
+                message = String(localized: "Играет на «\(device.name)».")
                 try? await Task.sleep(for: .milliseconds(800))
                 await loadDevices()
-                message = "Играет на «\(device.name)»."
-            case 403: message = "Spotify отказал: перенос играющего трека доступен только с Premium."
-            case 404: message = "Устройство «\(device.name)» сейчас недоступно. Откройте на нём Spotify и повторите."
-            default: message = "Spotify ответил кодом \(code)."
+                message = String(localized: "Играет на «\(device.name)».")
+            case 403: message = String(localized: "Spotify отказал: перенос играющего трека доступен только с Premium.")
+            case 404: message = String(localized: "Устройство «\(device.name)» сейчас недоступно. Откройте на нём Spotify и повторите.")
+            default: message = String(localized: "Spotify ответил кодом \(code).")
             }
         } catch let failure as Failure {
-            message = failure.text.isEmpty ? "Войдите в Spotify." : failure.text
+            message = failure.text.isEmpty ? String(localized: "Войдите в Spotify.") : failure.text
         } catch {
-            message = "Нет ответа от Spotify: проверьте интернет."
+            message = String(localized: "Нет ответа от Spotify: проверьте интернет.")
         }
     }
 
@@ -336,11 +336,11 @@ final class SpotifyConnect {
     nonisolated static func syncStatus(code: Int, data: Data) -> String? {
         switch code {
         case 200, 204: nil
-        case 401: "Вход в Spotify устарел: войдите заново, иначе телефон не виден."
-        case 403: (errorMessage(data).map { "Spotify не пускает к плееру: \($0)." } ?? "Spotify не пускает к плееру (403).")
-            + " Выйдите и войдите в Spotify заново."
-        case 429: "Spotify просит подождать, телефон обновится чуть позже."
-        default: "Spotify ответил кодом \(code), телефон не виден."
+        case 401: String(localized: "Вход в Spotify устарел: войдите заново, иначе телефон не виден.")
+        case 403: (errorMessage(data).map { String(localized: "Spotify не пускает к плееру: \($0).") } ?? String(localized: "Spotify не пускает к плееру (403)."))
+            + String(localized: " Выйдите и войдите в Spotify заново.")
+        case 429: String(localized: "Spotify просит подождать, телефон обновится чуть позже.")
+        default: String(localized: "Spotify ответил кодом \(code), телефон не виден.")
         }
     }
 
@@ -385,9 +385,9 @@ final class SpotifyConnect {
             if code == 200 { track = Self.parsePlayback(data) }
             syncStatus = Self.syncStatus(code: code, data: data)
         } catch let failure as Failure {
-            syncStatus = failure.text.isEmpty ? "Вход в Spotify не завершён: телефон не виден." : failure.text
+            syncStatus = failure.text.isEmpty ? String(localized: "Вход в Spotify не завершён: телефон не виден.") : failure.text
         } catch {
-            syncStatus = "Нет связи со Spotify."
+            syncStatus = String(localized: "Нет связи со Spotify.")
         }
         // В журнал попадает только перемена: видно, слышит ли Visor телефон и что именно там играет.
         let line = "player: \(track.map { "\($0.device ?? "?") \($0.isPlaying == true ? "играет" : "пауза") «\($0.title)» громкость \($0.deviceVolume.map { "\($0)" } ?? "недоступна")" } ?? "ничего") \(syncStatus ?? "")"
@@ -428,7 +428,7 @@ final class SpotifyConnect {
             await loadDevices()
         }
         guard let mac = devices.first(where: { $0.type.lowercased() == "computer" }) else {
-            message = "Spotify на этом Mac не нашёлся в списке устройств. Откройте его и повторите."
+            message = String(localized: "Spotify на этом Mac не нашёлся в списке устройств. Откройте его и повторите.")
             return
         }
         await transfer(to: mac)
@@ -463,7 +463,7 @@ final class LoopbackServer: @unchecked Sendable {
             connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
                 let request = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
-                let page = "<html><meta charset=utf-8><body style='font-family:-apple-system;text-align:center;margin-top:80px'><h2>Готово</h2><p>Вернитесь в Visor, эту вкладку можно закрыть.</p></body></html>"
+                let page = String(localized: "<html><meta charset=utf-8><body style='font-family:-apple-system;text-align:center;margin-top:80px'><h2>Готово</h2><p>Вернитесь в Visor, эту вкладку можно закрыть.</p></body></html>")
                 let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\n\r\n\(page)"
                 connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
                 if request.hasPrefix("GET /callback") { self?.finish(request) }

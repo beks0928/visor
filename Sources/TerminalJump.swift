@@ -88,7 +88,7 @@ enum TerminalJump {
 
     /// Подпись кнопки: «Terminal», «iTerm2»… или просто «окно агента», когда программа ещё не найдена.
     nonisolated static func title(for bundleID: String?) -> String {
-        bundleID.flatMap { terminals[$0] } ?? "окно агента"
+        bundleID.flatMap { terminals[$0] } ?? String(localized: "окно агента")
     }
 
     // MARK: Процессы

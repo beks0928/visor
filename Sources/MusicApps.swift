@@ -79,7 +79,7 @@ struct MusicAppButton: View {
                 }
                 .frame(width: 34, height: 34)
                 Text(app.name).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.text).lineLimit(1)
-                Text(installed != nil ? "Открыть" : (app.web != nil ? "В Visor" : "Открыть сайт")).font(.system(size: 10)).foregroundStyle(Palette.muted)
+                Text(installed != nil ? String(localized: "Открыть") : (app.web != nil ? String(localized: "В Visor") : String(localized: "Открыть сайт"))).font(.system(size: 10)).foregroundStyle(Palette.muted)
             }
             .frame(width: 92, height: 88)
             .background(hovered ? Palette.hover : Palette.card, in: RoundedRectangle(cornerRadius: 12))
@@ -88,7 +88,7 @@ struct MusicAppButton: View {
         }
         .buttonStyle(PressStyle())
         .onHover { hovered = $0 }
-        .hint(app.name, installed != nil ? "Открыть приложение и показывать его в плеере." : "Открыть сайт сервиса.")
+        .hint(app.name, installed != nil ? String(localized: "Открыть приложение и показывать его в плеере.") : String(localized: "Открыть сайт сервиса."))
     }
 }
 

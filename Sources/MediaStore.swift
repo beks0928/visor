@@ -13,7 +13,7 @@ struct Note: Identifiable, Codable, Equatable, Sendable {
     var title: String {
         let first = body.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
         let clean = first.trimmingCharacters(in: .whitespaces)
-        return clean.isEmpty ? "Пустая заметка" : String(clean.prefix(40))
+        return clean.isEmpty ? String(localized: "Пустая заметка") : String(clean.prefix(40))
     }
 }
 

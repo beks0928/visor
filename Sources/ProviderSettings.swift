@@ -53,7 +53,7 @@ struct ChatProviderRow: View {
     var body: some View {
         let pinned = store.pinned.contains(provider)
         VStack(spacing: 0) {
-            SettingRow(title: provider.title, subtitle: store.keys.contains(provider) ? "ключ есть" : "нет ключа",
+            SettingRow(title: provider.title, subtitle: store.keys.contains(provider) ? String(localized: "ключ есть") : String(localized: "нет ключа"),
                        toggle: Binding(get: { pinned }, set: { store.setPinned(provider, $0) })) {
                 Text("во вкладке").font(.system(size: 11)).foregroundStyle(Palette.muted)
                 Button { open.toggle() } label: {
@@ -61,8 +61,8 @@ struct ChatProviderRow: View {
                         .foregroundStyle(Palette.muted).frame(width: 26, height: 26).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .hint(open ? "Свернуть" : "Ключ и модель")
-                .accessibilityLabel(open ? "Свернуть" : "Ключ и модель")
+                .hint(open ? String(localized: "Свернуть") : String(localized: "Ключ и модель"))
+                .accessibilityLabel(open ? String(localized: "Свернуть") : String(localized: "Ключ и модель"))
             }
             if open {
                 VStack(alignment: .leading, spacing: 8) {
@@ -76,8 +76,8 @@ struct ChatProviderRow: View {
                                 .frame(width: 24, height: 24).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .hint(showKey ? "Скрыть ключ" : "Показать ключ")
-                        .accessibilityLabel(showKey ? "Скрыть ключ" : "Показать ключ")
+                        .hint(showKey ? String(localized: "Скрыть ключ") : String(localized: "Показать ключ"))
+                        .accessibilityLabel(showKey ? String(localized: "Скрыть ключ") : String(localized: "Показать ключ"))
                     }
                     .padding(.horizontal, 10).frame(height: 30)
                     .background(Palette.hover, in: RoundedRectangle(cornerRadius: 8))

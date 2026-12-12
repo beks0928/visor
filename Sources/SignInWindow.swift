@@ -70,7 +70,7 @@ final class SignInWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindow
         IslandController.shared.close(restoreFocus: false)
         let web = webView ?? makeWebView()
         let window = self.window ?? makeWindow(web)
-        window.title = "Вход в \(service.title) для Visor"
+        window.title = String(localized: "Вход в \(service.title) для Visor")
         window.center()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -157,7 +157,7 @@ final class SignInWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindow
                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.contentView = child
-        panel.title = navigationAction.request.url?.host ?? "Вход"
+        panel.title = navigationAction.request.url?.host ?? String(localized: "Вход")
         if let parent = window {
             parent.addChildWindow(panel, ordered: .above)
             let frame = parent.frame

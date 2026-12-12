@@ -117,7 +117,7 @@ final class UpdateChecker {
             request.setValue("Visor", forHTTPHeaderField: "User-Agent")
             guard let (body, response) = try? await URLSession.shared.data(for: request),
                   let code = (response as? HTTPURLResponse)?.statusCode else {
-                error = "Нет связи с GitHub, проверю позже."
+                error = String(localized: "Нет связи с GitHub, проверю позже.")
                 return
             }
             (data, status) = (body, code)
@@ -126,7 +126,7 @@ final class UpdateChecker {
         defaults.set(checkedAt, forKey: "updates.checkedAt")
         // 404: опубликованных релизов нет (есть только черновик).
         guard status == 200, let found = Self.parse(data, asset: Self.asset) else {
-            error = status == 200 || status == 404 ? nil : "GitHub ответил \(status)."
+            error = status == 200 || status == 404 ? nil : String(localized: "GitHub ответил \(status).")
             return
         }
         error = nil
@@ -137,7 +137,7 @@ final class UpdateChecker {
         // Сообщение один раз за запуск на каждую версию: таблетка на полминуты, а при запуске ещё и раскрытый остров с вопросом.
         if promptVisible, announced != found.version {
             announced = found.version
-            AlertCenter.shared.flash(CapsuleAlert(kind: .update, text: "Вышла версия \(found.version)", symbol: "arrow.down.circle.fill",
+            AlertCenter.shared.flash(CapsuleAlert(kind: .update, text: String(localized: "Вышла версия \(found.version)"), symbol: "arrow.down.circle.fill",
                                                   state: .done, blink: false), seconds: 30)
             if atLaunch { IslandController.shared.showUpdatePrompt() }
         }
@@ -158,7 +158,7 @@ final class UpdateChecker {
             try process.run()
         } catch {
             installing = false
-            self.error = "Не удалось запустить обновление. Выполните команду из README в Терминале."
+            self.error = String(localized: "Не удалось запустить обновление. Выполните команду из README в Терминале.")
             return
         }
         // Установщик сам закрывает Visor. Если через три минуты Visor ещё жив, обновление не прошло (нет сети, сумма не сошлась).
@@ -167,7 +167,7 @@ final class UpdateChecker {
             guard installing else { return }
             installing = false
             let tail = (try? String(contentsOfFile: log, encoding: .utf8))?.split(separator: "\n").last.map(String.init) ?? ""
-            self.error = "Обновление не завершилось. \(tail)".trimmingCharacters(in: .whitespaces)
+            self.error = String(localized: "Обновление не завершилось. \(tail)").trimmingCharacters(in: .whitespaces)
             IslandController.shared.updatePromptChanged()
         }
     }

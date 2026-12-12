@@ -176,7 +176,7 @@ enum IslandKeys {
                     if current.finishedAt != nil { store.reset() } else if current.endAt != nil { store.pause() } else { store.resume() }
                 } else {
                     let focus = store.sub == .pomodoro
-                    store.start(seconds: focus ? 25 * 60 : 5 * 60, label: focus ? "Фокус" : "Таймер")
+                    store.start(seconds: focus ? 25 * 60 : 5 * 60, label: focus ? String(localized: "Фокус") : String(localized: "Таймер"))
                 }
             case Code.r: store.reset()
             default: return false

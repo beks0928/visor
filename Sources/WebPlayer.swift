@@ -278,21 +278,21 @@ struct WebPlayerPanel: View {
             HStack(spacing: 8) {
                 ChoiceChips(options: WebService2.allCases.map { ($0, $0.title) }, selection: player.service) { player.open($0) }
                 Spacer()
-                Text(player.track.map { "Visor видит: \($0.title)" } ?? "Трек не определён: включите песню в окне")
+                Text(player.track.map { String(localized: "Visor видит: \($0.title)") } ?? String(localized: "Трек не определён: включите песню в окне"))
                     .font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
                 Button("В браузере") { NSWorkspace.shared.open(player.service.url) }
                     .buttonStyle(VisorButtonStyle())
-                    .hint("Слушать в своём браузере", "Откроется ваш браузер, вход там ваш обычный. Visor покажет трек и кнопки из вкладки браузера.")
+                    .hint(String(localized: "Слушать в своём браузере"), String(localized: "Откроется ваш браузер, вход там ваш обычный. Visor покажет трек и кнопки из вкладки браузера."))
                 if player.signedIn[player.service] == true {
                     Button("Выйти из аккаунта") { Task { await player.signOut() } }
                         .buttonStyle(.plain)
                         .font(.system(size: 11.5))
                         .foregroundStyle(Palette.muted)
-                        .hint("Выйти из \(player.service.title)", "Стираются данные входа этого сервиса в Visor.")
+                        .hint(String(localized: "Выйти из \(player.service.title)"), String(localized: "Стираются данные входа этого сервиса в Visor."))
                 } else {
                     Button("Войти") { SignInWindow.shared.show(player.service) }
                         .buttonStyle(VisorButtonStyle(kind: .primary))
-                        .hint("Войти в \(player.service.title)", "Откроется большое окно. После входа оно закроется само, а сервис здесь будет уже в вашем аккаунте.")
+                        .hint(String(localized: "Войти в \(player.service.title)"), String(localized: "Откроется большое окно. После входа оно закроется само, а сервис здесь будет уже в вашем аккаунте."))
                 }
             }
             if player.started {

@@ -50,9 +50,9 @@ enum WebMusic {
             switch self {
             case .browserSetting(let browser):
                 browser == "Safari"
-                    ? "Чтобы ставить лайки и работать с плейлистами во вкладке Safari, включите «Разработка → Разрешить JavaScript из Apple Events»."
-                    : "Чтобы ставить лайки и работать с плейлистами во вкладке \(browser), включите в \(browser): «Вид → Разработчик → Разрешить JavaScript из Apple Events». Один раз."
-            case .noTab: "Вкладка сервиса не найдена."
+                    ? String(localized: "Чтобы ставить лайки и работать с плейлистами во вкладке Safari, включите «Разработка → Разрешить JavaScript из Apple Events».")
+                    : String(localized: "Чтобы ставить лайки и работать с плейлистами во вкладке \(browser), включите в \(browser): «Вид → Разработчик → Разрешить JavaScript из Apple Events». Один раз.")
+            case .noTab: String(localized: "Вкладка сервиса не найдена.")
             case .site(let text): text
             }
         }
@@ -104,7 +104,7 @@ enum WebMusic {
                 return .success(())
             }
         }
-        return .failure(.site("Плейлист открылся, но не заиграл: нажмите «Играть» на странице."))
+        return .failure(.site(String(localized: "Плейлист открылся, но не заиграл: нажмите «Играть» на странице.")))
     }
 
     /// Песни плейлиста: номер на сайте, название, артист.
@@ -134,7 +134,7 @@ enum WebMusic {
                 return .success(())
             }
         }
-        return .failure(.site("Плейлист открылся, но песня не заиграла: нажмите на неё на странице."))
+        return .failure(.site(String(localized: "Плейлист открылся, но песня не заиграла: нажмите на неё на странице.")))
     }
 
     nonisolated static func parsePlaylists(_ value: Any) -> [Playlist] {
@@ -163,10 +163,10 @@ enum WebMusic {
 
     nonisolated static func decode(_ text: String) -> Result<Any, Failure> {
         guard let root = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
-            return .failure(.site("Сайт не ответил."))
+            return .failure(.site(String(localized: "Сайт не ответил.")))
         }
         if root["ok"] as? Bool == true { return .success(root["r"] ?? [:]) }
-        return .failure(.site(root["e"] as? String ?? "Сайт не принял действие."))
+        return .failure(.site(root["e"] as? String ?? String(localized: "Сайт не принял действие.")))
     }
 
     private static func runEmbedded(_ adapter: String, op: String, arg: String) async -> Result<String, Failure> {
@@ -175,7 +175,7 @@ enum WebMusic {
             let value = try await WebPlayer.shared.webView.callAsyncJavaScript(body, arguments: ["op": op, "arg": arg], contentWorld: .page)
             return .success(value as? String ?? "")
         } catch {
-            return .failure(.site("Страница в окне Visor не ответила."))
+            return .failure(.site(String(localized: "Страница в окне Visor не ответила.")))
         }
     }
 
@@ -197,7 +197,7 @@ enum WebMusic {
             if case .success(let text) = result, text.isEmpty { continue }
             return result
         }
-        return .failure(.site("\(service.title) не ответила вовремя."))
+        return .failure(.site(String(localized: "\(service.title) не ответила вовремя.")))
     }
 
     private static func navigate(_ track: NowPlaying, to url: String) async -> Result<Void, Failure> {
@@ -238,7 +238,7 @@ enum WebMusic {
             }
             if !result.error.isEmpty { sawTab = true }
         }
-        return .failure(sawTab ? .site("Браузер не выполнил действие.") : .noTab)
+        return .failure(sawTab ? .site(String(localized: "Браузер не выполнил действие.")) : .noTab)
     }
 
     /// Ставит на паузу музыку во вкладках браузеров: всех сервисов, кроме `keep` (той вкладки, что только что заиграла).

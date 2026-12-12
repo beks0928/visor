@@ -137,17 +137,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image?.isTemplate = true
         }
         let menu = NSMenu()
-        let toggle = NSMenuItem(title: "Открыть остров", action: #selector(toggleIsland), keyEquivalent: " ")
+        let toggle = NSMenuItem(title: String(localized: "Открыть остров"), action: #selector(toggleIsland), keyEquivalent: " ")
         toggle.keyEquivalentModifierMask = [.option]
         toggle.target = self
         menu.addItem(toggle)
         menu.addItem(.separator())
         if Feedback.repository != nil {
-            let report = NSMenuItem(title: "Сообщить о проблеме…", action: #selector(reportProblem), keyEquivalent: "")
+            let report = NSMenuItem(title: String(localized: "Сообщить о проблеме…"), action: #selector(reportProblem), keyEquivalent: "")
             report.target = self
             menu.addItem(report)
         }
-        let quit = NSMenuItem(title: "Выйти из Visor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: String(localized: "Выйти из Visor"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
         menu.delegate = self
         item.menu = menu
@@ -171,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension AppDelegate: NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
-        toggleItem?.title = IslandController.shared.model.isOpen ? "Свернуть остров" : "Открыть остров"
+        toggleItem?.title = IslandController.shared.model.isOpen ? String(localized: "Свернуть остров") : String(localized: "Открыть остров")
     }
 }
 

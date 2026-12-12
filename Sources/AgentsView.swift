@@ -93,14 +93,14 @@ struct PermissionCard: View {
             HStack(spacing: 8) {
                 Button("Запретить") { AgentCenter.shared.decide(permission.id, .deny) }
                     .buttonStyle(VisorButtonStyle(kind: .danger))
-                    .hint("Запретить", "Агент не выполнит это действие.", keys: ["N", "⌫"])
+                    .hint(String(localized: "Запретить"), String(localized: "Агент не выполнит это действие."), keys: ["N", "⌫"])
                 Button("Разрешить") { AgentCenter.shared.decide(permission.id, .allow) }
                     .buttonStyle(VisorButtonStyle(kind: .primary))
-                    .hint("Разрешить один раз", "В следующий раз агент спросит снова.", keys: ["Y", "↩"])
+                    .hint(String(localized: "Разрешить один раз"), String(localized: "В следующий раз агент спросит снова."), keys: ["Y", "↩"])
                 if permission.agent == .claude {
                     Button("Всегда") { AgentCenter.shared.decide(permission.id, .always) }
                         .buttonStyle(VisorButtonStyle())
-                        .hint("Разрешать всегда", "Claude Code запомнит правило и больше не спросит про такое действие.", keys: ["A"])
+                        .hint(String(localized: "Разрешать всегда"), String(localized: "Claude Code запомнит правило и больше не спросит про такое действие."), keys: ["A"])
                 }
             }
         }
@@ -145,12 +145,12 @@ struct QuestionCard: View {
             HStack(spacing: 8) {
                 Button("В терминале") { AgentCenter.shared.answerInTerminal(permission.id, focus: true) }
                     .buttonStyle(VisorButtonStyle())
-                    .hint("Ответить в терминале", "Вопрос появится в окне агента: там можно написать свой вариант.")
+                    .hint(String(localized: "Ответить в терминале"), String(localized: "Вопрос появится в окне агента: там можно написать свой вариант."))
                 if question.multiSelect {
                     Button("Ответить") { submit(AgentCenter.joined(question.options.map(\.label).filter(picked.contains))) }
                         .buttonStyle(VisorButtonStyle(kind: .primary))
                         .disabled(picked.isEmpty)
-                        .hint("Ответить", "Отправить агенту выбранные варианты.")
+                        .hint(String(localized: "Ответить"), String(localized: "Отправить агенту выбранные варианты."))
                 }
             }
         }
@@ -236,10 +236,10 @@ struct PlanCard: View {
             HStack(spacing: 8) {
                 Button("В терминале") { AgentCenter.shared.answerInTerminal(permission.id, focus: true) }
                     .buttonStyle(VisorButtonStyle())
-                    .hint("Ответить в терминале", "Там можно отклонить план или попросить его доработать.")
+                    .hint(String(localized: "Ответить в терминале"), String(localized: "Там можно отклонить план или попросить его доработать."))
                 Button("Принять план") { AgentCenter.shared.acceptPlan(permission.id) }
                     .buttonStyle(VisorButtonStyle(kind: .primary))
-                    .hint("Принять план", "Агент выйдет из режима планирования и начнёт работу.", keys: ["Y", "↩"])
+                    .hint(String(localized: "Принять план"), String(localized: "Агент выйдет из режима планирования и начнёт работу."), keys: ["Y", "↩"])
             }
         }
         .padding(12)
@@ -272,7 +272,7 @@ struct SessionRow: View {
                         .foregroundStyle(Palette.text)
                 }
             }
-            Text(missing ? "окно не найдено" : session.agent.name).font(.system(size: 11)).foregroundStyle(Palette.muted)
+            Text(missing ? String(localized: "окно не найдено") : session.agent.name).font(.system(size: 11)).foregroundStyle(Palette.muted)
             Button {
                 Task {
                     let found = await TerminalJump.focus(session)
@@ -286,7 +286,7 @@ struct SessionRow: View {
                     .frame(width: 26, height: 26).contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .hint("Перейти к агенту", "Вывести вперёд окно Terminal, iTerm2, Ghostty или Warp с этой сессией.")
+            .hint(String(localized: "Перейти к агенту"), String(localized: "Вывести вперёд окно Terminal, iTerm2, Ghostty или Warp с этой сессией."))
             .accessibilityLabel("Перейти к агенту")
         }
         .padding(.horizontal, 12)
@@ -315,8 +315,8 @@ struct EmptyAgents: View {
         VStack(spacing: 8) {
             Text("Нет активных сессий").font(.system(size: 13, weight: .medium))
             Text(connected
-                 ? "Запустите агента в терминале: он появится здесь."
-                 : "Подключите агента (Claude Code, Codex, Gemini CLI и другие), и его сессии появятся здесь.")
+                 ? String(localized: "Запустите агента в терминале: он появится здесь.")
+                 : String(localized: "Подключите агента (Claude Code, Codex, Gemini CLI и другие), и его сессии появятся здесь."))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
@@ -338,11 +338,11 @@ enum PlanStyle {
 
     static func reset(_ date: Date, now: Date = Date()) -> String {
         let seconds = Int(date.timeIntervalSince(now))
-        if seconds <= 0 { return "уже сброшено" }
+        if seconds <= 0 { return String(localized: "уже сброшено") }
         let days = seconds / 86400, hours = seconds % 86400 / 3600, minutes = seconds % 3600 / 60
-        if days > 0 { return "сброс через \(days) д \(hours) ч" }
-        if hours > 0 { return "сброс через \(hours) ч \(minutes) мин" }
-        return "сброс через \(max(minutes, 1)) мин"
+        if days > 0 { return String(localized: "сброс через \(days) д \(hours) ч") }
+        if hours > 0 { return String(localized: "сброс через \(hours) ч \(minutes) мин") }
+        return String(localized: "сброс через \(max(minutes, 1)) мин")
     }
 }
 
@@ -364,7 +364,7 @@ struct LimitsCard: View {
                 HStack(spacing: 6) {
                     if center.claudeUsageOn {
                         Button("Войти") { center.loginForClaudeUsage() }.buttonStyle(VisorButtonStyle(kind: .primary))
-                            .hint("Войти в claude", "Откроется Терминал и браузер. Лимиты появятся сами, как только вход пройдёт.")
+                            .hint(String(localized: "Войти в claude"), String(localized: "Откроется Терминал и браузер. Лимиты появятся сами, как только вход пройдёт."))
                         Button("Проверить") { center.refreshClaudeUsage() }.buttonStyle(VisorButtonStyle())
                     } else {
                         Button("Брать у Anthropic") { center.setClaudeUsage(true) }.buttonStyle(VisorButtonStyle(kind: .primary))
@@ -385,8 +385,8 @@ struct LimitsCard: View {
                                 Text(age).font(.system(size: 10)).foregroundStyle(Palette.muted)
                             }
                         }
-                        if let window = center.usage[agent]?.fiveHour { LimitRow(title: "5 часов", window: window) }
-                        if let window = center.usage[agent]?.sevenDay { LimitRow(title: "Неделя", window: window) }
+                        if let window = center.usage[agent]?.fiveHour { LimitRow(title: String(localized: "5 часов"), window: window) }
+                        if let window = center.usage[agent]?.sevenDay { LimitRow(title: String(localized: "Неделя"), window: window) }
                         ForEach(center.usage[agent]?.models ?? [], id: \.name) { model in
                             LimitRow(title: model.name, window: model.window)
                         }
@@ -397,7 +397,7 @@ struct LimitsCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     // Вход claude живёт 8 часов: когда он устарел, войти заново можно прямо отсюда.
                     Button("Войти заново") { center.loginForClaudeUsage() }.buttonStyle(VisorButtonStyle())
-                        .hint("Войти в claude", "Лимиты обновятся сами, как только вход пройдёт.")
+                        .hint(String(localized: "Войти в claude"), String(localized: "Лимиты обновятся сами, как только вход пройдёт."))
                 }
             }
         }
@@ -414,16 +414,16 @@ extension LimitsCard {
     nonisolated static func ageText(updated: Date, now: Date = Date()) -> String? {
         let minutes = Int(now.timeIntervalSince(updated) / 60)
         guard minutes >= 10 else { return nil }
-        if minutes < 60 { return "\(minutes) мин назад" }
+        if minutes < 60 { return String(localized: "\(minutes) мин назад") }
         let hours = minutes / 60
-        if hours < 24 { return "\(hours) ч назад" }
-        return "\(hours / 24) д назад"
+        if hours < 24 { return String(localized: "\(hours) ч назад") }
+        return String(localized: "\(hours / 24) д назад")
     }
 
     /// Честно говорит, откуда возьмутся лимиты: приложение Claude строку состояния не вызывает.
     func emptyText(_ center: AgentCenter) -> String {
-        if center.claudeUsageOn { return center.claudeUsageError ?? "Спрашиваю у Anthropic…" }
-        return "Приложение Claude лимиты не присылает, они приходят только из claude в терминале. Visor может спрашивать их у Anthropic по вашему входу в claude."
+        if center.claudeUsageOn { return center.claudeUsageError ?? String(localized: "Спрашиваю у Anthropic…") }
+        return String(localized: "Приложение Claude лимиты не присылает, они приходят только из claude в терминале. Visor может спрашивать их у Anthropic по вашему входу в claude.")
     }
 }
 
@@ -465,7 +465,7 @@ struct ConnectionCard: View {
                     Circle().fill(on ? AgentState.done.color : Color(white: 0.3)).frame(width: 8, height: 8)
                     Text(target.title).font(.system(size: 13))
                     Spacer()
-                    Text(on ? "хуки установлены" : "не подключён")
+                    Text(on ? String(localized: "хуки установлены") : String(localized: "не подключён"))
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.muted)
                 }

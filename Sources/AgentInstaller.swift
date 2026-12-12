@@ -9,12 +9,12 @@ enum SafeJSONFile {
 
         var errorDescription: String? {
             switch self {
-            case .unreadable(let n): "Файл \(n) не читается. Visor его не трогал."
-            case .invalid(let n): "Файл \(n) не является корректным JSON. Visor его не трогал."
-            case .changed(let n): "Файл \(n) изменился после показа. Ничего не записано: посмотрите изменения ещё раз."
-            case .backupFailed(let n): "Не удалось сделать копию \(n). Ничего не записано."
-            case .writeFailed(let n): "Не удалось записать \(n). Оригинал не тронут."
-            case .unexpected(let n): "В \(n) раздел hooks имеет неожиданный вид. Visor его не трогал."
+            case .unreadable(let n): String(localized: "Файл \(n) не читается. Visor его не трогал.")
+            case .invalid(let n): String(localized: "Файл \(n) не является корректным JSON. Visor его не трогал.")
+            case .changed(let n): String(localized: "Файл \(n) изменился после показа. Ничего не записано: посмотрите изменения ещё раз.")
+            case .backupFailed(let n): String(localized: "Не удалось сделать копию \(n). Ничего не записано.")
+            case .writeFailed(let n): String(localized: "Не удалось записать \(n). Оригинал не тронут.")
+            case .unexpected(let n): String(localized: "В \(n) раздел hooks имеет неожиданный вид. Visor его не трогал.")
             }
         }
     }
@@ -170,7 +170,7 @@ enum AgentTarget: String, CaseIterable, Identifiable, Hashable, Sendable {
             [HookEvent(name: "SessionStart", timeout: 10, wait: 3, status: nil),
              HookEvent(name: "UserPromptSubmit", timeout: 10, wait: 3, status: nil),
              HookEvent(name: "PreToolUse", timeout: 10, wait: 3, status: nil),
-             HookEvent(name: "PermissionRequest", timeout: 120, wait: 118, status: "Ждёт ответа в Visor"),
+             HookEvent(name: "PermissionRequest", timeout: 120, wait: 118, status: String(localized: "Ждёт ответа в Visor")),
              HookEvent(name: "PostToolUse", timeout: 10, wait: 3, status: nil),
              HookEvent(name: "Stop", timeout: 10, wait: 3, status: nil),
              HookEvent(name: "Interrupt", timeout: 3, wait: 2, status: nil),

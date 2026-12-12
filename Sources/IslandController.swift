@@ -283,7 +283,7 @@ final class IslandController {
         case .clock, .site: break
         case .timer:
             tab = .time
-            TimeStore.shared.sub = TimeStore.shared.countdown?.label == "Таймер" ? .timer : .pomodoro
+            TimeStore.shared.sub = TimeStore.shared.countdown?.label == String(localized: "Таймер") ? .timer : .pomodoro
         case .stopwatch:
             tab = .time
             TimeStore.shared.sub = .stopwatch

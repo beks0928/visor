@@ -87,7 +87,7 @@ enum LidPmset {
 
     /// Длительности для выбора: секунды, 0 значит «пока не выключу».
     static let durations: [(seconds: Int, title: String)] = [
-        (1800, "30 мин"), (3600, "1 ч"), (7200, "2 ч"), (14400, "4 ч"), (28800, "8 ч"), (0, "Пока не выключу"),
+        (1800, String(localized: "30 мин")), (3600, String(localized: "1 ч")), (7200, String(localized: "2 ч")), (14400, String(localized: "4 ч")), (28800, String(localized: "8 ч")), (0, String(localized: "Пока не выключу")),
     ]
 
     /// Ползунок срока: от 5 минут до 12 часов с шагом 5 минут, последнее деление — «пока не выключу».
@@ -105,11 +105,11 @@ enum LidPmset {
 
     /// «1 ч 25 мин», «45 мин», «Пока не выключу».
     static func title(seconds: Int) -> String {
-        guard seconds > 0 else { return "Пока не выключу" }
+        guard seconds > 0 else { return String(localized: "Пока не выключу") }
         let minutes = seconds / 60
         let hours = minutes / 60, rest = minutes % 60
-        if hours == 0 { return "\(rest) мин" }
-        return rest == 0 ? "\(hours) ч" : "\(hours) ч \(rest) мин"
+        if hours == 0 { return String(localized: "\(rest) мин") }
+        return rest == 0 ? String(localized: "\(hours) ч") : String(localized: "\(hours) ч \(rest) мин")
     }
 
     /// Срок из настроек: кратный 5 минутам, не больше 12 часов. 0 — без срока.
@@ -206,11 +206,11 @@ final class LidAwake {
         await refresh()
         guard active, owned else { return }
         if let endsAt, endsAt <= Date() {
-            await stop(reason: "Время режима вышло: Mac снова засыпает при закрытии крышки.")
-            AlertCenter.shared.lidModeEnded(because: "Не спит: время вышло")
+            await stop(reason: String(localized: "Время режима вышло: Mac снова засыпает при закрытии крышки."))
+            AlertCenter.shared.lidModeEnded(because: String(localized: "Не спит: время вышло"))
         } else if batteryFloor > 0, let battery = SystemMonitor.battery(), !battery.onPower, battery.percent < batteryFloor {
-            await stop(reason: "Заряд ниже \(batteryFloor) %: режим выключен, чтобы Mac не сел в ноль в закрытом виде.")
-            AlertCenter.shared.lidModeEnded(because: "Не спит: мало заряда")
+            await stop(reason: String(localized: "Заряд ниже \(batteryFloor) %: режим выключен, чтобы Mac не сел в ноль в закрытом виде."))
+            AlertCenter.shared.lidModeEnded(because: String(localized: "Не спит: мало заряда"))
         }
     }
 
@@ -269,19 +269,19 @@ final class LidAwake {
         message = nil
         await checkRule()
         guard ruleReady == true else {
-            message = "Нужно правило, которое разрешает включать режим без пароля. Нажмите «Разрешить без пароля»."
+            message = String(localized: "Нужно правило, которое разрешает включать режим без пароля. Нажмите «Разрешить без пароля».")
             return
         }
         let result = await Self.run(LidPmset.sudo, LidPmset.arguments(disabled: true))
         guard result.status == 0 else {
-            message = "Не получилось включить режим: \(result.output.trimmingCharacters(in: .whitespacesAndNewlines))"
+            message = String(localized: "Не получилось включить режим: \(result.output.trimmingCharacters(in: .whitespacesAndNewlines))")
             return
         }
         // Читаем обратно: другая программа могла тут же сбросить значение, и закрытая крышка всё равно усыпила бы Mac.
         try? await Task.sleep(for: .seconds(3))
         let reading = await Self.run(LidPmset.pmset, ["-g"])
         guard LidPmset.readSleepDisabled(reading.output) == true else {
-            message = "macOS сразу вернула сон: возможно, другая программа управляет им. Закрытая крышка усыпит Mac."
+            message = String(localized: "macOS сразу вернула сон: возможно, другая программа управляет им. Закрытая крышка усыпит Mac.")
             return
         }
         active = true
@@ -292,8 +292,8 @@ final class LidAwake {
         clearTimer()
         if ClosedLidActions.shared.closed { lidDidClose() }
         message = seconds > 0
-            ? "Режим включён. Отсчёт \(LidPmset.title(seconds: seconds)) начнётся, когда вы закроете крышку."
-            : "Режим включён без срока. Выключится при выходе из Visor или кнопкой."
+            ? String(localized: "Режим включён. Отсчёт \(LidPmset.title(seconds: seconds)) начнётся, когда вы закроете крышку.")
+            : String(localized: "Режим включён без срока. Выключится при выходе из Visor или кнопкой.")
     }
 
     /// Крышку закрыли: если выбран срок, начинается отсчёт, и страховка launchd будет следить за концом.
@@ -332,9 +332,9 @@ final class LidAwake {
         if let disabled = LidPmset.readSleepDisabled(reading.output) { active = disabled }
         if result.status == 0, !active {
             clearOwnership()
-            message = reason ?? "Режим выключен: Mac снова засыпает при закрытии крышки."
+            message = reason ?? String(localized: "Режим выключен: Mac снова засыпает при закрытии крышки.")
         } else {
-            message = "Не получилось выключить режим: \(result.output.trimmingCharacters(in: .whitespacesAndNewlines)). Выключите его в Терминале: sudo pmset -a disablesleep 0"
+            message = String(localized: "Не получилось выключить режим: \(result.output.trimmingCharacters(in: .whitespacesAndNewlines)). Выключите его в Терминале: sudo pmset -a disablesleep 0")
         }
     }
 
@@ -371,7 +371,7 @@ final class LidAwake {
     func installRule() async {
         guard !busy else { return }
         guard let script = LidPmset.installScript(user: NSUserName()) else {
-            message = "Имя пользователя не подходит для правила: оно должно состоять из латиницы, цифр, точки, дефиса и подчёркивания."
+            message = String(localized: "Имя пользователя не подходит для правила: оно должно состоять из латиницы, цифр, точки, дефиса и подчёркивания.")
             return
         }
         busy = true
@@ -379,8 +379,8 @@ final class LidAwake {
         let result = await Self.run("/usr/bin/osascript", ["-e", "do shell script \(MusicSearchModel.quoted(script)) with administrator privileges"], timeout: 120)
         await checkRule()
         await PowerSaver.shared.checkRule()
-        message = ruleReady == true ? "Правило установлено: режим включается без пароля."
-            : "Правило не установилось. \(result.output.trimmingCharacters(in: .whitespacesAndNewlines))"
+        message = ruleReady == true ? String(localized: "Правило установлено: режим включается без пароля.")
+            : String(localized: "Правило не установилось. \(result.output.trimmingCharacters(in: .whitespacesAndNewlines))")
     }
 
     func removeRule() async {
@@ -389,7 +389,7 @@ final class LidAwake {
         defer { busy = false }
         _ = await Self.run("/usr/bin/osascript", ["-e", "do shell script \(MusicSearchModel.quoted(LidPmset.removeScript)) with administrator privileges"], timeout: 120)
         await checkRule()
-        message = ruleReady == true ? "Правило осталось: его использует и Insomnia. Удалите его оттуда." : "Правило удалено."
+        message = ruleReady == true ? String(localized: "Правило осталось: его использует и Insomnia. Удалите его оттуда.") : String(localized: "Правило удалено.")
     }
 }
 
@@ -406,46 +406,46 @@ struct PowerSettings: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SettingRow(title: "Не засыпать при закрытой крышке", subtitle: status) {
+            SettingRow(title: String(localized: "Не засыпать при закрытой крышке"), subtitle: status) {
                 Button(action: toggle) {
-                    Text(lid.busy ? "Подождите…" : (lid.active ? "Выключить" : "Включить"))
+                    Text(lid.busy ? String(localized: "Подождите…") : (lid.active ? String(localized: "Выключить") : String(localized: "Включить")))
                 }
                 .buttonStyle(VisorButtonStyle())
                 .disabled(lid.busy)
             }
-            SettingRow(title: "На сколько включить") {
+            SettingRow(title: String(localized: "На сколько включить")) {
                 StepSlider(value: LidPmset.step(seconds: lid.durationSeconds), range: 1...LidPmset.lastStep,
                            label: { LidPmset.title(seconds: LidPmset.seconds(step: $0)) }) {
                     lid.durationSeconds = LidPmset.seconds(step: $0)
                 }
-                .hint("Срок", "Шаг 5 минут, до 12 часов. В самом конце — «Пока не выключу».")
+                .hint(String(localized: "Срок"), String(localized: "Шаг 5 минут, до 12 часов. В самом конце — «Пока не выключу»."))
             }
-            SettingRow(title: "Выключать при заряде ниже", subtitle: "только на батарее, пока запущен Visor") {
+            SettingRow(title: String(localized: "Выключать при заряде ниже"), subtitle: String(localized: "только на батарее, пока запущен Visor")) {
                 StepSlider(value: lid.batteryFloor, range: LidAwake.floorRange, step: 2,
-                           label: { $0 == 0 ? "Никогда" : "\($0) %" }) { lid.batteryFloor = $0 }
-                .hint("Порог заряда", "Шаг 2 %. В самом начале — «Никогда».")
+                           label: { $0 == 0 ? String(localized: "Никогда") : "\($0) %" }) { lid.batteryFloor = $0 }
+                .hint(String(localized: "Порог заряда"), String(localized: "Шаг 2 %. В самом начале — «Никогда»."))
             }
             if lid.ruleReady == false {
-                SettingRow(title: "Разрешение", subtitle: "macOS спросит пароль один раз") {
+                SettingRow(title: String(localized: "Разрешение"), subtitle: String(localized: "macOS спросит пароль один раз")) {
                     Button("Разрешить без пароля") { Task { await lid.installRule() } }.buttonStyle(VisorButtonStyle()).disabled(lid.busy)
                 }
-                caption("Правило в /etc/sudoers.d/visor-lid разрешает без пароля четыре команды: pmset -a disablesleep 1 и 0 и pmset -b lowpowermode 1 и 0. Любая программа под вашим пользователем сможет включать и выключать этот режим. У Insomnia то же правило: если оно уже стоит, Visor его использует и это окно не нужно.")
+                caption(String(localized: "Правило в /etc/sudoers.d/visor-lid разрешает без пароля четыре команды: pmset -a disablesleep 1 и 0 и pmset -b lowpowermode 1 и 0. Любая программа под вашим пользователем сможет включать и выключать этот режим. У Insomnia то же правило: если оно уже стоит, Visor его использует и это окно не нужно."))
             }
             if let message = lid.message {
                 caption(message, color: Palette.text)
             }
             PowerExtrasSettings()
-            caption("Ставьте Mac на твёрдую поверхность с вентиляцией, не в сумку: закрытый и работающий Mac греется. Режим с таймером выключит страховка (агент launchd раз в минуту), даже если Visor закрыт. Заряд Visor проверяет только пока запущен.")
+            caption(String(localized: "Ставьте Mac на твёрдую поверхность с вентиляцией, не в сумку: закрытый и работающий Mac греется. Режим с таймером выключит страховка (агент launchd раз в минуту), даже если Visor закрыт. Заряд Visor проверяет только пока запущен."))
         }
     }
 
     private var status: String {
         if lid.active {
-            if let remaining = lid.remaining { return "включён, осталось \(LidPmset.remaining(remaining))" }
-            if lid.owned, lid.durationSeconds > 0 { return "включён, отсчёт начнётся, когда закроете крышку" }
-            return lid.owned ? "включён, без срока" : "включён"
+            if let remaining = lid.remaining { return String(localized: "включён, осталось \(LidPmset.remaining(remaining))") }
+            if lid.owned, lid.durationSeconds > 0 { return String(localized: "включён, отсчёт начнётся, когда закроете крышку") }
+            return lid.owned ? String(localized: "включён, без срока") : String(localized: "включён")
         }
-        return "выключен: при закрытии крышки Mac засыпает"
+        return String(localized: "выключен: при закрытии крышки Mac засыпает")
     }
 
     private func toggle() {

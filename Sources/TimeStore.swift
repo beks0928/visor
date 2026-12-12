@@ -9,9 +9,9 @@ enum TimeSub: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .pomodoro: "Pomodoro"
-        case .timer: "Таймер"
-        case .stopwatch: "Секундомер"
-        case .clocks: "Часы"
+        case .timer: String(localized: "Таймер")
+        case .stopwatch: String(localized: "Секундомер")
+        case .clocks: String(localized: "Часы")
         }
     }
 }
@@ -70,12 +70,12 @@ final class TimeStore {
     static let warnBefore: TimeInterval = 300
 
     static let catalog: [ZoneInfo] = [
-        ZoneInfo(id: "Asia/Almaty", name: "Алматы"), ZoneInfo(id: "Europe/Moscow", name: "Москва"),
-        ZoneInfo(id: "Europe/London", name: "Лондон"), ZoneInfo(id: "Europe/Paris", name: "Париж"),
-        ZoneInfo(id: "Europe/Istanbul", name: "Стамбул"), ZoneInfo(id: "Asia/Dubai", name: "Дубай"),
-        ZoneInfo(id: "Asia/Shanghai", name: "Пекин"), ZoneInfo(id: "Asia/Tokyo", name: "Токио"),
-        ZoneInfo(id: "Asia/Seoul", name: "Сеул"), ZoneInfo(id: "Australia/Sydney", name: "Сидней"),
-        ZoneInfo(id: "America/New_York", name: "Нью-Йорк"), ZoneInfo(id: "America/Los_Angeles", name: "Лос-Анджелес"),
+        ZoneInfo(id: "Asia/Almaty", name: String(localized: "Алматы")), ZoneInfo(id: "Europe/Moscow", name: String(localized: "Москва")),
+        ZoneInfo(id: "Europe/London", name: String(localized: "Лондон")), ZoneInfo(id: "Europe/Paris", name: String(localized: "Париж")),
+        ZoneInfo(id: "Europe/Istanbul", name: String(localized: "Стамбул")), ZoneInfo(id: "Asia/Dubai", name: String(localized: "Дубай")),
+        ZoneInfo(id: "Asia/Shanghai", name: String(localized: "Пекин")), ZoneInfo(id: "Asia/Tokyo", name: String(localized: "Токио")),
+        ZoneInfo(id: "Asia/Seoul", name: String(localized: "Сеул")), ZoneInfo(id: "Australia/Sydney", name: String(localized: "Сидней")),
+        ZoneInfo(id: "America/New_York", name: String(localized: "Нью-Йорк")), ZoneInfo(id: "America/Los_Angeles", name: String(localized: "Лос-Анджелес")),
     ]
 
     private enum Key {

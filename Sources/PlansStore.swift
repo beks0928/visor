@@ -8,9 +8,9 @@ enum PlanHorizon: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .day: "Сегодня"
-        case .week: "Неделя"
-        case .month: "Месяц"
+        case .day: String(localized: "Сегодня")
+        case .week: String(localized: "Неделя")
+        case .month: String(localized: "Месяц")
         }
     }
 }

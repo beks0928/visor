@@ -11,13 +11,13 @@ struct DevicesScreen: View {
                 Text("Играть на устройстве").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button("Обновить") { Task { await connect.loadDevices() } }.font(.system(size: 12)).disabled(!connect.signedIn || connect.busy)
-                    .hint("Обновить устройства", "Телефон появится, если на нём открыт Spotify с тем же аккаунтом.")
+                    .hint(String(localized: "Обновить устройства"), String(localized: "Телефон появится, если на нём открыт Spotify с тем же аккаунтом."))
                 Button { player.showDevices = false } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
                         .background(Palette.hover, in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .hint("Назад к плееру", nil, keys: ["Esc"])
+                .hint(String(localized: "Назад к плееру"), nil, keys: ["Esc"])
             }
             if connect.signedIn {
                 ScrollView {
@@ -29,7 +29,7 @@ struct DevicesScreen: View {
             } else {
                 Text("Чтобы переносить песню на телефон, войдите в Spotify (нужен Premium). Пароль Visor не видит: вход идёт на сайте Spotify.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 420)
-                Button(connect.busy ? "Жду входа…" : "Войти в Spotify") { Task { await connect.signIn() } }.disabled(connect.busy)
+                Button(connect.busy ? String(localized: "Жду входа…") : String(localized: "Войти в Spotify")) { Task { await connect.signIn() } }.disabled(connect.busy)
             }
             if connect.signedIn {
                 Toggle("Переносить песню на телефон, когда Mac засыпает или выключается", isOn: Bindable(connect).autoHandoff)
@@ -51,7 +51,7 @@ struct DevicesScreen: View {
                 Image(systemName: device.symbol).font(.system(size: 16)).frame(width: 26)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(device.name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.text)
-                    Text(device.isActive ? "Сейчас играет здесь" : (device.isPhone ? "Телефон" : device.type))
+                    Text(device.isActive ? String(localized: "Сейчас играет здесь") : (device.isPhone ? String(localized: "Телефон") : device.type))
                         .font(.system(size: 11)).foregroundStyle(device.isActive ? MediaSource.spotify.color : Palette.muted)
                 }
                 Spacer()

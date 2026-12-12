@@ -17,10 +17,10 @@ struct ClipboardPage: View {
                     let pinned = store.items.filter(\.pinned)
                     let recent = store.items.filter { !$0.pinned }
                     if !pinned.isEmpty {
-                        label("Закреплено")
+                        label(String(localized: "Закреплено"))
                         ForEach(pinned) { ClipRow(item: $0, store: store) }
                     }
-                    label("Недавние · последние \(ClipboardStore.limit), закреплённые не вытесняются")
+                    label(String(localized: "Недавние · последние \(ClipboardStore.limit), закреплённые не вытесняются"))
                     if recent.isEmpty {
                         Text("Пока пусто: скопируйте что-нибудь, и оно появится здесь.")
                             .font(.system(size: 12))
@@ -28,7 +28,7 @@ struct ClipboardPage: View {
                     } else {
                         ForEach(recent) { ClipRow(item: $0, store: store) }
                     }
-                    label("Сниппеты")
+                    label(String(localized: "Сниппеты"))
                     snippetsArea
                 }
             }
@@ -97,8 +97,8 @@ struct ClipboardPage: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .hint(snippet.pinned ? "Открепить сниппет \(snippet.title)" : "Закрепить сниппет \(snippet.title)")
-                        .accessibilityLabel(snippet.pinned ? "Открепить сниппет \(snippet.title)" : "Закрепить сниппет \(snippet.title)")
+                        .hint(snippet.pinned ? String(localized: "Открепить сниппет \(snippet.title)") : String(localized: "Закрепить сниппет \(snippet.title)"))
+                        .accessibilityLabel(snippet.pinned ? String(localized: "Открепить сниппет \(snippet.title)") : String(localized: "Закрепить сниппет \(snippet.title)"))
                         Text(snippet.title).font(.system(size: 12)).lineLimit(1)
                         Spacer(minLength: 2)
                         Button { store.removeSnippet(snippet.id) } label: {
@@ -109,7 +109,7 @@ struct ClipboardPage: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .hint("Удалить сниппет \(snippet.title)")
+                        .hint(String(localized: "Удалить сниппет \(snippet.title)"))
                         .accessibilityLabel("Удалить сниппет \(snippet.title)")
                     }
                     .padding(.horizontal, 6)
@@ -120,7 +120,7 @@ struct ClipboardPage: View {
                     .onTapGesture { store.copy(snippet) }
                 }
                 Button { adding.toggle() } label: {
-                    Text(adding ? "Отмена" : "+ Добавить").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    Text(adding ? String(localized: "Отмена") : String(localized: "+ Добавить")).font(.system(size: 12)).foregroundStyle(Palette.muted)
                         .padding(.horizontal, 10)
                         .frame(height: 28)
                         .overlay(Capsule().stroke(Palette.cardBorder, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
@@ -129,8 +129,8 @@ struct ClipboardPage: View {
             }
             if adding {
                 VStack(alignment: .leading, spacing: 6) {
-                    field("Название, например «Адрес»", text: $title)
-                    field("Текст, который вставляется", text: $text)
+                    field(String(localized: "Название, например «Адрес»"), text: $title)
+                    field(String(localized: "Текст, который вставляется"), text: $text)
                     HStack {
                         Button("Сохранить") {
                             store.addSnippet(title: title, text: text)
@@ -189,7 +189,7 @@ struct ClipRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .hint("Сохранить как сниппет")
+            .hint(String(localized: "Сохранить как сниппет"))
             .accessibilityLabel("Сохранить как сниппет")
             Button { store.togglePin(item.id) } label: {
                 Image(systemName: item.pinned ? "pin.fill" : "pin")
@@ -199,8 +199,8 @@ struct ClipRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .hint(item.pinned ? "Открепить" : "Закрепить", "Закреплённое не вытесняется новыми копиями.")
-            .accessibilityLabel(item.pinned ? "Открепить" : "Закрепить")
+            .hint(item.pinned ? String(localized: "Открепить") : String(localized: "Закрепить"), String(localized: "Закреплённое не вытесняется новыми копиями."))
+            .accessibilityLabel(item.pinned ? String(localized: "Открепить") : String(localized: "Закрепить"))
             Button { store.remove(item.id) } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
@@ -209,7 +209,7 @@ struct ClipRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .hint("Удалить из истории")
+            .hint(String(localized: "Удалить из истории"))
             .accessibilityLabel("Удалить")
         }
         .padding(.horizontal, 12)

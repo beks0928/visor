@@ -11,7 +11,7 @@ enum AgentKind: String, CaseIterable, Sendable {
         case .codex: "Codex"
         case .gemini: "Gemini CLI"
         case .qwen: "Qwen Code"
-        case .custom: "Другой агент"
+        case .custom: String(localized: "Другой агент")
         }
     }
 
@@ -51,10 +51,10 @@ enum SessionState {
 
     var title: String {
         switch self {
-        case .working: "работает"
-        case .waiting: "ждёт вас"
-        case .done: "готово"
-        case .error: "ошибка"
+        case .working: String(localized: "работает")
+        case .waiting: String(localized: "ждёт вас")
+        case .done: String(localized: "готово")
+        case .error: String(localized: "ошибка")
         }
     }
 }
@@ -75,7 +75,7 @@ struct AgentSession: Identifiable {
     var project: String {
         if let name, !name.isEmpty { return name }
         let folder = (cwd as NSString).lastPathComponent
-        return folder.isEmpty ? "сессия" : folder
+        return folder.isEmpty ? String(localized: "сессия") : folder
     }
 }
 
@@ -531,7 +531,7 @@ final class AgentCenter {
                 verdict["updatedPermissions"] = rules
             }
         case .deny:
-            verdict = ["behavior": "deny", "message": "Отклонено в Visor"]
+            verdict = ["behavior": "deny", "message": String(localized: "Отклонено в Visor")]
         }
         let root: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": verdict]]
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes]) else { return nil }

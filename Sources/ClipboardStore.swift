@@ -171,7 +171,7 @@ final class ClipboardStore {
         var text = item.text
         if item.kind == .color, let color = ClipColor.parse(item.text) { text = ClipColor.format(color, as: colorFormat) }
         write(text)
-        showFlash("Скопировано")
+        showFlash(String(localized: "Скопировано"))
     }
 
     /// Кладёт обычный текст в буфер и в историю: так копируются результаты инструментов.
@@ -259,7 +259,7 @@ final class ClipboardStore {
     /// Запись из истории становится сниппетом: остаётся в списке, даже когда история вытеснит её.
     func saveAsSnippet(_ item: ClipItem) {
         let added = addSnippet(title: "", text: item.text)
-        showFlash(added ? "Добавлено в сниппеты" : "Уже в сниппетах")
+        showFlash(added ? String(localized: "Добавлено в сниппеты") : String(localized: "Уже в сниппетах"))
     }
 
     /// Закреплённые первыми, внутри групп порядок добавления.
@@ -280,7 +280,7 @@ final class ClipboardStore {
 
     func copy(_ snippet: Snippet) {
         write(snippet.text)
-        showFlash("Скопировано: \(snippet.title)")
+        showFlash(String(localized: "Скопировано: \(snippet.title)"))
     }
 
     /// Сниппеты можно править руками в snippets.json: файл перечитывается при открытии вкладки.

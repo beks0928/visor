@@ -25,7 +25,7 @@ struct PlayerSearchField: View {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.muted)
                 }
                 .buttonStyle(.plain)
-                .hint("Очистить поиск", nil, keys: ["Esc"])
+                .hint(String(localized: "Очистить поиск"), nil, keys: ["Esc"])
             }
         }
         .padding(.horizontal, 10)
@@ -130,7 +130,7 @@ struct PlayerSearchDropdown: View {
             .font(.system(size: 11))
             TextField("Client ID", text: $clientID).textFieldStyle(.roundedBorder).font(.system(size: 12))
             SecureField("Client Secret", text: $secret).textFieldStyle(.roundedBorder).font(.system(size: 12))
-            Button(saving ? "Проверяю…" : "Сохранить и проверить") {
+            Button(saving ? String(localized: "Проверяю…") : String(localized: "Сохранить и проверить")) {
                 saving = true
                 Task { await model.saveSpotify(id: clientID, secret: secret); saving = false }
             }
@@ -176,8 +176,8 @@ private struct SearchRow: View {
         switch hit.origin {
         case .spotify: "Spotify"
         case .apple: "Apple Music"
-        case .history: "Слушали"
-        case .lyrics: "В тексте"
+        case .history: String(localized: "Слушали")
+        case .lyrics: String(localized: "В тексте")
         }
     }
 

@@ -51,7 +51,8 @@ jobs:
         run: |
           mkdir -p strings
           find build/dd -name '*.stringsdata' -exec cp {} strings/ \; || true
-          ls strings | head
+          ls strings | wc -l
+          for f in strings/*.stringsdata; do echo "@@SD $(basename "$f")"; (plutil -convert json -o - "$f" 2>/dev/null || cat "$f"); echo; done
 
       - name: Снимки
         if: success()
