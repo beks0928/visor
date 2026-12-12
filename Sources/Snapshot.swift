@@ -2160,6 +2160,33 @@ enum Snapshot {
                && PlayerController.holdSeconds(for: .native(app: "Spotify", fadePause: true)) > PlayerController.manualFade.total
                && PlayerController.holdSeconds(for: .none) == 0)
 
+        // Недельная карточка: итоги 7 дней, подписи на двух языках и сама картинка.
+        var cardCalendar = Calendar(identifier: .gregorian)
+        cardCalendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let cardEnd = Date(timeIntervalSince1970: 1_797_076_800) // 12.12.2026 12:00 UTC
+        let cardDays = [DayRecord(pomodoros: 3, focusMinutes: 75, agentSeconds: 3_600), DayRecord(pomodoros: 2, focusMinutes: 50, agentSeconds: 41_400)]
+        let cardSongs: [(artist: String, date: Date)] = [("Kanye West", cardEnd), ("Kanye West", cardEnd.addingTimeInterval(-86400)), ("Drake", cardEnd),
+                                                         ("Old", cardEnd.addingTimeInterval(-9 * 86400))]
+        let week = WeeklyCards.summary(days: cardDays, songs: cardSongs, end: cardEnd, calendar: cardCalendar)
+        expect("недельная карточка", week.agentSeconds == 45_000 && week.pomodoros == 5 && week.focusMinutes == 125 && week.songs == 3
+               && week.topArtist == "Kanye West" && WeeklyCards.hours(45_000, russian: true) == "12 ч 30 мин" && WeeklyCards.hours(3_600, russian: false) == "1 h"
+               && WeeklyCards.range(week.start, week.end, russian: true, calendar: cardCalendar) == "6–12 декабря"
+               && WeeklyCards.range(week.start, week.end, russian: false, calendar: cardCalendar) == "Dec 6–12"
+               && WeeklyCards.range(cardEnd.addingTimeInterval(-15 * 86400), cardEnd, russian: true, calendar: cardCalendar) == "27 ноября – 12 декабря"
+               && WeeklyCards.songsCaption(week, russian: true) == "песни · чаще всех Kanye West"
+               && WeeklyCards.pomodoroCaption(week, russian: true) == "помидоров · 2 ч 5 мин фокуса"
+               && WeeklyCards.songsCaption(week, russian: false) == "songs · most played Kanye West"
+               && WeeklyCards.word(21, "песня", "песни", "песен") == "песня" && WeeklyCards.word(12, "песня", "песни", "песен") == "песен")
+        save(WeeklyCardView(week: week, russian: true).frame(width: 1080, height: 1350), to: "\(directory)/weekly-card.png")
+        let statsSuite = "visor-ux-agent-\(UUID().uuidString)"
+        if let store = UserDefaults(suiteName: statsSuite) {
+            let stats = DayStats(defaults: store)
+            stats.addAgentWork(seconds: 600, at: cardEnd)
+            stats.addAgentWork(seconds: -5, at: cardEnd)
+            expect("время агентов в итогах дня", DayStats(defaults: store).record(for: cardEnd).agentSeconds == 600 && DayStats.isFocusLabel("Focus 25") && !DayStats.isFocusLabel("Break"))
+            store.removePersistentDomain(forName: statsSuite)
+        }
+
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
             let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())
