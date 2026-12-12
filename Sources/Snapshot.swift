@@ -2160,6 +2160,34 @@ enum Snapshot {
                && PlayerController.holdSeconds(for: .native(app: "Spotify", fadePause: true)) > PlayerController.manualFade.total
                && PlayerController.holdSeconds(for: .none) == 0)
 
+        // Расход: строки журналов, цена по тарифам, итоги за сегодня и неделю, подписи на двух языках.
+        let claudeJSON = #"{"timestamp":"2026-12-12T08:00:00.000Z","cwd":"/Users/demo/visor","requestId":"r1","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000000,"output_tokens":100000,"cache_creation_input_tokens":200000,"cache_read_input_tokens":1000000,"cache_creation":{"ephemeral_1h_input_tokens":100000}}}}"#
+        let parsedLine = UsageStats.claudeLine(Substring(claudeJSON), session: "s1")
+        let codexJSON = [#"{"timestamp":"2026-12-12T07:00:00Z","type":"turn_context","payload":{"model":"gpt-5-codex","cwd":"/Users/demo/site"}}"#,
+                         #"{"timestamp":"2026-12-12T07:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":5000,"cached_input_tokens":4000,"output_tokens":300}}}}"#].joined(separator: "\n")
+        let codexEntries = UsageStats.codexLines(codexJSON, session: "c1")
+        let usageNow = UsageStats.date("2026-12-12T12:00:00Z") ?? Date()
+        var usageCalendar = Calendar(identifier: .gregorian)
+        usageCalendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let old = UsageEntry(date: usageNow.addingTimeInterval(-10 * 86400), agent: .claude, session: "old", project: "x", model: "claude-opus-5-5",
+                             input: 9, output: 9, cacheWrite: 0, cacheRead: 0, cacheWriteHour: 0)
+        let usage = UsageStats.summarize((parsedLine.map { [$0.entry] } ?? []) + codexEntries + [old], now: usageNow, calendar: usageCalendar, russian: true)
+        // 1 млн входа × $4 + 0,1 млн выхода × $20 + 0,1 млн записи на 5 мин × $5 + 0,1 млн на час × $8 + 1 млн чтения × $0,20 = $7,50
+        let opusCost = parsedLine.flatMap { UsageStats.cost(of: $0.entry) } ?? 0
+        expect("расход по дням", parsedLine?.id == "m1" && parsedLine?.entry.project == "visor" && abs(opusCost - 7.5) < 0.0001
+               && codexEntries.count == 1 && codexEntries.first?.input == 1000 && codexEntries.first?.cacheRead == 4000 && codexEntries.first?.model == "gpt-5-codex"
+               && UsageStats.cost(of: codexEntries[0]) == nil
+               && usage.today.tokens == 2_300_000 + 5_300 && abs((usage.today.cost ?? 0) - 7.5) < 0.0001 && usage.week.tokens == usage.today.tokens
+               && usage.agents.map(\.title) == ["Claude Code", "Codex"] && usage.agents.last?.cost == nil
+               && usage.sessions.first?.title == "visor" && usage.sessions.count == 2
+               && UsageStats.tokensText(1_234_567, russian: true) == "1,2 млн" && UsageStats.tokensText(340_000, russian: false) == "340K"
+               && UsageStats.tokensText(950, russian: true) == "950" && UsageStats.costText(7.5) == "≈ $7.50" && UsageStats.costText(nil) == "—"
+               && UsageStats.claudeLine(Substring(#"{"type":"user","message":{"content":"hi"}}"#), session: "s") == nil)
+        let usageStarted = Date()
+        let realUsage = UsageStats.summarize(UsageStats.load(), now: Date())
+        print(String(format: "ux: журналы расхода прочитаны за %.1f с", Date().timeIntervalSince(usageStarted)))
+        print("ux: расход сегодня \(UsageStats.tokensText(realUsage.today.tokens)) \(UsageStats.costText(realUsage.today.cost)), за 7 дней \(UsageStats.tokensText(realUsage.week.tokens)) \(UsageStats.costText(realUsage.week.cost))")
+
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
             let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())

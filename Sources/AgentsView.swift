@@ -66,6 +66,7 @@ struct AgentsPage: View {
                 VStack(spacing: 10) {
                     ConnectionCard(model: model)
                     LimitsCard(model: model)
+                    UsageCard()
                 }
             }
             .frame(width: 250)
