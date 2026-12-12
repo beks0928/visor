@@ -19,10 +19,17 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+
+      - name: Xcode
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -v beta | sort -V | tail -1)
+          [ -n "$X" ] && sudo xcode-select -s "$X"
+          xcodebuild -version
 
       - name: XcodeGen
         run: |
@@ -35,12 +42,9 @@ jobs:
           xcodebuild -project Visor.xcodeproj -scheme Visor -configuration Debug \
             -derivedDataPath build/dd -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY=- SWIFT_EMIT_LOC_STRINGS=YES \
-            build 2>&1 | tee build.log | grep -E 'error:|warning: .*(localiz|xcstrings)|BUILD' || true
-          test -d build/dd/Build/Products/Debug/Visor.app
-
-      - name: Ошибки сборки
-        if: failure()
-        run: grep -E 'error:' build.log | head -200 || true
+            build > build.log 2>&1 || { grep -E 'error:' build.log | sort -u | head -300; exit 1; }
+          grep -E 'BUILD' build.log
+          test -x build/dd/Build/Products/Debug/Visor.app/Contents/MacOS/Visor
 
       - name: Строки для перевода
         if: always()
