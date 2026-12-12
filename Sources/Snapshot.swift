@@ -1714,7 +1714,7 @@ enum Snapshot {
         let showSuite = suite + ".show"
         UserDefaults(suiteName: showSuite)?.removePersistentDomain(forName: showSuite)
         let show = TimeStore(defaults: UserDefaults(suiteName: showSuite) ?? defaults)
-        show.start(seconds: 1122, label: "Фокус")
+        show.start(seconds: 1122, label: String(localized: "Фокус"))
         let model = IslandModel(defaults: UserDefaults(suiteName: "com.beksultan.visor.snapshot") ?? .standard)
         show.sub = .pomodoro
         save(TimePage(model: model, store: show).padding(14).frame(width: 860, height: 300, alignment: .top).background(Color.black),
