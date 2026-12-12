@@ -6,6 +6,11 @@ import SwiftUI
 struct VisorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    init() {
+        // Прежние установки остаются на русском: язык записывается до первой переведённой строки.
+        AppLanguage.migrateExistingInstall()
+    }
+
     var body: some Scene {
         // Окон нет: всё живёт в острове и в строке меню.
         Settings { EmptyView() }

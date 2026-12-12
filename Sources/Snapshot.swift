@@ -2122,6 +2122,16 @@ enum Snapshot {
         }
         print("ux: окна живых сессий Claude Code: \(live.isEmpty ? "сессий нет" : live.joined(separator: ", "))")
 
+        // Язык: прежние установки остаются на русском, новые следуют системе, выбор в настройках не трогается.
+        expect("язык прежних установок", AppLanguage.migrationChoice(domain: ["island.tab": "media"], supportExists: false, migrated: false) == .russian
+               && AppLanguage.migrationChoice(domain: nil, supportExists: true, migrated: false) == .russian
+               && AppLanguage.migrationChoice(domain: nil, supportExists: false, migrated: false) == nil
+               && AppLanguage.migrationChoice(domain: ["language.migrated": true], supportExists: false, migrated: false) == nil
+               && AppLanguage.migrationChoice(domain: ["island.tab": "media", "AppleLanguages": ["en"]], supportExists: true, migrated: false) == nil
+               && AppLanguage.migrationChoice(domain: ["island.tab": "media"], supportExists: true, migrated: true) == nil
+               && Onboarding.isFreshInstall(domain: ["language.migrated": true, "AppleLanguages": ["en"]], supportExists: false))
+        print("ux: язык интерфейса в этом запуске: \(Bundle.main.preferredLocalizations.first ?? "?"), сохранён: \(AppLanguage.saved)")
+
         if !failed.isEmpty { print("ux: не прошли — " + failed.joined(separator: "; ")) }
         return failed.isEmpty
     }

@@ -49,7 +49,8 @@ final class Onboarding {
 
     /// Новая установка: у Visor ещё нет ни одной настройки и нет папки данных.
     nonisolated static func isFreshInstall(domain: [String: Any]?, supportExists: Bool) -> Bool {
-        (domain ?? [:]).isEmpty && !supportExists
+        // Ключи выбора языка пишутся в самом начале запуска: новую установку они не делают старой.
+        (domain ?? [:]).keys.allSatisfy { AppLanguage.ownKeys.contains($0) } && !supportExists
     }
 
     /// Экран показывается только новой установке и только пока вкладки ещё не выбирали.

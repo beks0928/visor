@@ -17,7 +17,36 @@ enum L10n {
 enum AppLanguage: String, CaseIterable, Hashable {
     case system, english, russian
 
-    private static let key = "AppleLanguages"
+    static let key = "AppleLanguages"
+    /// Перенос уже сделан: дальше язык меняется только в настройках.
+    static let migratedKey = "language.migrated"
+    /// Ключи самого переноса: по ним не судят, пользовались ли Visor раньше.
+    nonisolated static let ownKeys: Set<String> = ["AppleLanguages", "language.migrated"]
+
+    /// Какой язык записать при первом запуске версии с английским интерфейсом. Кто уже пользовался Visor, остаётся
+    /// на русском (раньше другого не было), даже если macOS на английском. Новая установка следует языку системы.
+    /// nil: ничего не записывать.
+    nonisolated static func migrationChoice(domain: [String: Any]?, supportExists: Bool, migrated: Bool) -> AppLanguage? {
+        guard !migrated else { return nil }
+        let settings = domain ?? [:]
+        if settings["AppleLanguages"] != nil { return nil } // язык уже выбрали сами
+        let usedBefore = settings.keys.contains { !ownKeys.contains($0) } || supportExists
+        return usedBefore ? .russian : nil
+    }
+
+    /// Вызывается в самом начале запуска, до первой переведённой строки: тогда язык действует уже в этом запуске.
+    static func migrateExistingInstall() {
+        guard let id = Bundle.main.bundleIdentifier else { return }
+        let defaults = UserDefaults.standard
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Visor", isDirectory: true)
+        let domain = defaults.persistentDomain(forName: id)
+        let migrated = defaults.bool(forKey: migratedKey)
+        if let choice = migrationChoice(domain: domain, supportExists: FileManager.default.fileExists(atPath: support.path), migrated: migrated) {
+            save(choice)
+        }
+        if !migrated { defaults.set(true, forKey: migratedKey) }
+    }
 
     /// Что сохранено сейчас (может отличаться от языка, с которым Visor запущен).
     static var saved: AppLanguage {
