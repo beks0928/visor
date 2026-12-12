@@ -156,6 +156,8 @@ final class TimeStore {
         current.finishedAt = moment
         countdown = current
         saveCountdown()
+        // Помидор фокуса засчитывается в итоги дня (вечерний итог и недельная карточка).
+        if FocusGuard.isFocus(label: current.label) { DayStats.shared.addPomodoro(minutes: Int((current.total / 60).rounded())) }
         // Сигнал звенит по кругу и громче, пока его не выключат: «Время вышло» не исчезает само.
         SoundEngine.shared.startAlarm(.timer)
         clearTask?.cancel()

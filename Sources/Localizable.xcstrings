@@ -14800,6 +14800,22 @@
           }
         }
       }
+    },
+    "напоминание о соцсетях во время помидора, итог дня" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "напоминание о соцсетях во время помидора, итог дня"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "social media reminder during focus sessions, daily summary"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

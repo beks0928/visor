@@ -2160,6 +2160,35 @@ enum Snapshot {
                && PlayerController.holdSeconds(for: .native(app: "Spotify", fadePause: true)) > PlayerController.manualFade.total
                && PlayerController.holdSeconds(for: .none) == 0)
 
+        // Фокус с Pomodoro: метка, отвлекающая вкладка, частота напоминаний, итог дня на двух языках, учёт помидоров.
+        let yt = SiteTab(service: "YouTube", symbol: "", tint: 0, title: "t", key: "k", active: true)
+        let hiddenTT = SiteTab(service: "TikTok", symbol: "", tint: 0, title: "t", key: "k2", active: false)
+        let twitch = SiteTab(service: "Twitch", symbol: "", tint: 0, title: "t", key: "k3", active: true)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let evening = Date(timeIntervalSince1970: 1_797_111_000), noon = Date(timeIntervalSince1970: 1_797_076_800) // 12.12.2026 21:30 и 12:00 UTC
+        let day = DayRecord(pomodoros: 4, focusMinutes: 100, distractedSeconds: 330)
+        expect("фокус с помидором", FocusGuard.isFocus(label: "Фокус") && FocusGuard.isFocus(label: "Focus") && !FocusGuard.isFocus(label: "Перерыв")
+               && FocusGuard.distraction(in: [hiddenTT, twitch, yt]) == "YouTube" && FocusGuard.distraction(in: [hiddenTT, twitch]) == nil
+               && FocusGuard.shouldRemind(now: noon, last: noon.addingTimeInterval(-181)) && !FocusGuard.shouldRemind(now: noon, last: noon.addingTimeInterval(-60))
+               && FocusGuard.summaryText(day, russian: true) == "Итог дня: 4 помидора, 1 ч 40 мин фокуса, 6 мин в соцсетях"
+               && FocusGuard.summaryText(DayRecord(pomodoros: 1, focusMinutes: 25, distractedSeconds: 0), russian: false) == "Today: 1 focus session, 25 min focused, no social media"
+               && FocusGuard.summaryText(DayRecord(), russian: true) == nil
+               && FocusGuard.reminderText(site: "TikTok", russian: true) == "Идёт помидор · отложите TikTok"
+               && FocusGuard.summaryDue(now: evening, lastShownDay: nil, calendar: utc) && !FocusGuard.summaryDue(now: noon, lastShownDay: nil, calendar: utc)
+               && !FocusGuard.summaryDue(now: evening, lastShownDay: "2026-12-12", calendar: utc)
+               && FocusGuard.pomodorosWord(11, russian: true) == "помидоров" && FocusGuard.pomodorosWord(21, russian: true) == "помидор")
+        let statsSuite = "visor-ux-stats-\(UUID().uuidString)"
+        if let store = UserDefaults(suiteName: statsSuite) {
+            let stats = DayStats(defaults: store)
+            stats.addPomodoro(minutes: 25, at: noon)
+            stats.addPomodoro(minutes: 25, at: noon)
+            stats.addDistraction(seconds: 40, at: noon)
+            let reloaded = DayStats(defaults: store).days[DayStats.dayKey(noon)]
+            expect("итоги дня сохраняются", reloaded == DayRecord(pomodoros: 2, focusMinutes: 50, distractedSeconds: 40))
+            store.removePersistentDomain(forName: statsSuite)
+        }
+
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
             let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())
