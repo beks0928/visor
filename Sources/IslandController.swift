@@ -267,6 +267,7 @@ final class IslandController {
         switch alert.kind {
         case .needsAnswer, .failed, .done: openFromPill(.agent)
         case .charging, .batteryCritical, .batteryLow, .deviceLow, .deviceConnected: openFromPill(.battery)
+        case .focus: openFromPill(.timer)
         case .lidOff:
             open(userInitiated: true)
             model.openSettings(.awake)

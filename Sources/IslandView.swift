@@ -122,7 +122,7 @@ enum CapsuleItem: Hashable {
 
 /// Модули и интеграции. По умолчанию все выключены, включаются на странице «+».
 enum IslandModule: String, CaseIterable, Identifiable {
-    case ports, github, vercel, headphones
+    case ports, github, vercel, headphones, focus
 
     var id: String { rawValue }
 
@@ -132,6 +132,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .github: "GitHub"
         case .vercel: "Vercel"
         case .headphones: String(localized: "Наушники")
+        case .focus: String(localized: "Фокус")
         }
     }
 
@@ -141,6 +142,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .github: String(localized: "PR и проверки CI")
         case .vercel: String(localized: "деплои")
         case .headphones: String(localized: "имя и заряд при подключении")
+        case .focus: String(localized: "напоминание о соцсетях во время помидора, итог дня")
         }
     }
 }
@@ -286,6 +288,7 @@ final class IslandModel {
         if enabled { enabledModules.insert(module) } else { enabledModules.remove(module) }
         defaults.set(enabledModules.map(\.rawValue).sorted(), forKey: Key.modules)
         if module == .headphones { HeadphonesWatch.shared.sync(enabled: enabled) }
+        if module == .focus { FocusGuard.shared.sync(enabled: enabled) }
     }
 
     func toggleMute() {

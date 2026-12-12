@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Снимки экрана, буфер и опрос плееров: у новых установок только у включённых вкладок (см. TabServices).
         TabServices.sync(model: IslandController.shared.model)
         HeadphonesWatch.shared.sync(enabled: IslandController.shared.model.enabledModules.contains(.headphones))
+        FocusGuard.shared.sync(enabled: IslandController.shared.model.enabledModules.contains(.focus))
         SpotifyConnect.shared.startWatching()
         LidAwake.shared.start()
         PowerSaver.shared.start()

@@ -21,7 +21,7 @@ enum DevSub: String, CaseIterable, Identifiable {
         case .ports: self = .ports
         case .github: self = .github
         case .vercel: self = .vercel
-        case .headphones: return nil
+        case .headphones, .focus: return nil
         }
     }
 }
