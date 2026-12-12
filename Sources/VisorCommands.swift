@@ -157,7 +157,7 @@ struct StartAwakeIntent: AppIntent {
     static let title: LocalizedStringResource = "Включить Awake"
     static let description = IntentDescription("Mac не засыпает с закрытой крышкой заданное время. Нужно правило из настроек Awake.")
 
-    @Parameter(title: "Часы", default: 2, inclusiveRange: (0.1, 12))
+    @Parameter(title: "Сколько часов", default: 2, inclusiveRange: (0.1, 12))
     var hours: Double
 
     @MainActor

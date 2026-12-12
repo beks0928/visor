@@ -2257,6 +2257,9 @@ enum Snapshot {
             stats.addDistraction(seconds: 40, at: noon)
             let reloaded = DayStats(defaults: store).days[DayStats.dayKey(noon)]
             expect("итоги дня сохраняются", reloaded == DayRecord(pomodoros: 2, focusMinutes: 50, distractedSeconds: 40))
+            store.removePersistentDomain(forName: statsSuite)
+        }
+
         // Недельная карточка: итоги 7 дней, подписи на двух языках и сама картинка.
         var cardCalendar = Calendar(identifier: .gregorian)
         cardCalendar.timeZone = TimeZone(identifier: "UTC") ?? .current
@@ -2275,14 +2278,15 @@ enum Snapshot {
                && WeeklyCards.songsCaption(week, russian: false) == "songs · most played Kanye West"
                && WeeklyCards.word(21, "песня", "песни", "песен") == "песня" && WeeklyCards.word(12, "песня", "песни", "песен") == "песен")
         save(WeeklyCardView(week: week, russian: true).frame(width: 1080, height: 1350), to: "\(directory)/weekly-card.png")
-        let statsSuite = "visor-ux-agent-\(UUID().uuidString)"
-        if let store = UserDefaults(suiteName: statsSuite) {
+        let agentSuite = "visor-ux-agent-\(UUID().uuidString)"
+        if let store = UserDefaults(suiteName: agentSuite) {
             let stats = DayStats(defaults: store)
             stats.addAgentWork(seconds: 600, at: cardEnd)
             stats.addAgentWork(seconds: -5, at: cardEnd)
             expect("время агентов в итогах дня", DayStats(defaults: store).record(for: cardEnd).agentSeconds == 600 && DayStats.isFocusLabel("Focus 25") && !DayStats.isFocusLabel("Break"))
-            store.removePersistentDomain(forName: statsSuite)
+            store.removePersistentDomain(forName: agentSuite)
         }
+
         // Команда visor и адреса visor://: без ключа ничего не делается, значения проверяются.
         func cli(_ text: String) -> URL { URL(string: text) ?? URL(fileURLWithPath: "/") }
         expect("команда visor", VisorCommand.parse(cli("visor://notify?text=%D0%A1%D0%B1%D0%BE%D1%80%D0%BA%D0%B0%20%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%B0&key=k1"), key: "k1") == .notify("Сборка готова")
@@ -2299,6 +2303,22 @@ enum Snapshot {
                && VisorCommand.parse(cli("https://notify?text=hi&key=k1"), key: "k1") == nil
                && VisorCommand.awakeSeconds(hours: 2) == 7_200 && VisorCommand.awakeSeconds(hours: 0.01) == 300 && VisorCommand.awakeSeconds(hours: 1.04) == 3_600
                && VisorCLI.script.hasPrefix("#!/bin/sh") && VisorCLI.script.contains("visor://notify?text="))
+        // Следующее задание агенту: одна строка, скрипты только для Terminal и iTerm2, текст передаётся аргументом.
+        expect("следующее задание", NextTask.clean("  поправь тесты\nи README  ") == "поправь тесты и README" && NextTask.clean("   ").isEmpty
+               && NextTask.clean(String(repeating: "а", count: 3000)).count == 2000
+               && NextTask.script(bundleID: "com.apple.Terminal")?.contains("do script message in t") == true
+               && NextTask.script(bundleID: "com.googlecode.iterm2")?.contains("write text message") == true
+               && NextTask.script(bundleID: "com.mitchellh.ghostty") == nil && NextTask.script(bundleID: "dev.warp.Warp-Stable") == nil
+               && NextTask.script(bundleID: "com.apple.Terminal")?.contains("on run argv") == true
+               && NextTask.sentText(project: "visor", russian: true) == "Следующее задание отправлено · visor")
+        let queueSuite = "visor-ux-queue-\(UUID().uuidString)"
+        AgentCenter.shared.queueTask("  запусти тесты \n ", for: queueSuite)
+        let queued = AgentCenter.shared.queuedTasks[queueSuite]
+        AgentCenter.shared.queueTask("   ", for: queueSuite)
+        let cleared = AgentCenter.shared.queuedTasks[queueSuite] == nil
+        AgentCenter.shared.queueTask("x", for: queueSuite)
+        AgentCenter.shared.cancelTask(for: queueSuite)
+        expect("очередь заданий", queued == "запусти тесты" && cleared && AgentCenter.shared.queuedTasks[queueSuite] == nil)
 
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in

@@ -15536,6 +15536,102 @@
           }
         }
       }
+    },
+    "Следующее задание: уйдёт агенту, когда он закончит" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующее задание: уйдёт агенту, когда он закончит"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next task: sent to the agent when it finishes"
+          }
+        }
+      }
+    },
+    "В очередь" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В очередь"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queue"
+          }
+        }
+      }
+    },
+    "Убрать задание из очереди" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать задание из очереди"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove task from queue"
+          }
+        }
+      }
+    },
+    "Следующее задание" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующее задание"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next task"
+          }
+        }
+      }
+    },
+    "Задание уйдёт агенту, когда он закончит. Работает в Terminal и iTerm2." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Задание уйдёт агенту, когда он закончит. Работает в Terminal и iTerm2."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The task goes to the agent when it finishes. Works in Terminal and iTerm2."
+          }
+        }
+      }
+    },
+    "Сколько часов" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hours"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сколько часов"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
