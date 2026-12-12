@@ -20,6 +20,10 @@ Both versions live in this repo: Mac at the root (`Sources`, SwiftUI), Windows i
 
 ## Features
 
+![Collapsed island: an agent is working, a timer is running](docs/screenshots/en-island-closed.png)
+
+![Time tab: Pomodoro](docs/screenshots/en-pomodoro.png)
+
 - **Agents.** Live status of Claude Code, Codex, Gemini CLI and Qwen Code in the notch. Permission requests and questions arrive in the island and you answer them right there. Plan limits, event sounds, jump to the agent's terminal window. Any other agent with hooks can be connected by hand.
 - **Player.** Spotify and Apple Music: artwork, seeking, likes, playlists, lyrics with the current line highlighted. A song playing on your phone shows up on the Mac.
 - **Awake.** Your Mac stays awake with the lid closed until you say stop: timer, battery floor, Low Power Mode, freezing other apps, switching to your iPhone hotspot when Wi-Fi drops.
