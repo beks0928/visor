@@ -20,10 +20,7 @@ final class FocusGuard {
     // MARK: Правила (проверяются в самопроверке)
 
     /// Помидор фокуса, а не перерыв: метка «Фокус» на любом языке интерфейса.
-    nonisolated static func isFocus(label: String) -> Bool {
-        let lower = label.lowercased()
-        return lower.hasPrefix("фокус") || lower.hasPrefix("focus")
-    }
+    nonisolated static func isFocus(label: String) -> Bool { DayStats.isFocusLabel(label) }
 
     /// Какой сайт отвлекает сейчас: видимая вкладка из списка. nil: всё в порядке.
     nonisolated static func distraction(in tabs: [SiteTab]) -> String? {
