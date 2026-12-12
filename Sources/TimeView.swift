@@ -422,7 +422,7 @@ enum ZoneClock {
 
     static func dateText(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = L10n.locale
         formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
         return formatter.string(from: date).capitalizedFirst
     }

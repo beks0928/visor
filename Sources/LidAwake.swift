@@ -340,7 +340,7 @@ final class LidAwake {
 
     private static func clock(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = L10n.locale
         formatter.dateFormat = "HH:mm"
         return formatter.string(from: date)
     }

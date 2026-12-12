@@ -479,7 +479,7 @@ struct VercelPanel: View {
                 Circle().fill(color(item.state)).frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.name).font(.system(size: 12.5)).lineLimit(1)
-                    Text(item.created.formatted(.relative(presentation: .named).locale(Locale(identifier: "ru"))))
+                    Text(item.created.formatted(.relative(presentation: .named).locale(L10n.locale)))
                         .font(.system(size: 11)).foregroundStyle(Palette.muted)
                 }
                 Spacer()

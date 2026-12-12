@@ -17,7 +17,7 @@ private enum PlanFormat {
 
     private static func formatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = L10n.locale
         formatter.dateFormat = format
         return formatter
     }

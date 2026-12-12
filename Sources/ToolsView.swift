@@ -292,7 +292,7 @@ struct ToolsPage: View {
         if let error = rates.lastError { return error }
         if rates.isRefreshing { return String(localized: "Обновляю курсы…") }
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = L10n.locale
         formatter.dateFormat = "d MMMM yyyy, HH:mm"
         return String(localized: "Курсы на \(formatter.string(from: rates.table.updated)) · open.er-api.com, обновляются раз в час")
     }
@@ -374,7 +374,7 @@ final class LineTranslation {
     }
 
     var targetName: String {
-        Locale(identifier: "ru").localizedString(forLanguageCode: target) ?? target
+        L10n.locale.localizedString(forLanguageCode: target) ?? target
     }
 
     /// Перевод запускается через 0,6 секунды после последней буквы. Устаревший ответ отбрасывается.
@@ -438,7 +438,7 @@ final class TranslateModel {
     }
 
     static func name(_ language: Locale.Language) -> String {
-        Locale(identifier: "ru").localizedString(forLanguageCode: language.minimalIdentifier) ?? language.minimalIdentifier
+        L10n.locale.localizedString(forLanguageCode: language.minimalIdentifier) ?? language.minimalIdentifier
     }
 }
 

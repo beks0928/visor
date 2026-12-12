@@ -6,4 +6,7 @@ enum L10n {
     nonisolated static var russian: Bool {
         Bundle.main.preferredLocalizations.first?.hasPrefix("ru") ?? true
     }
+
+    /// Локаль для дат, времени и названий языков: та же, что у интерфейса.
+    nonisolated static var locale: Locale { Locale(identifier: russian ? "ru_RU" : "en_US") }
 }
