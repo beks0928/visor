@@ -10,6 +10,8 @@ namespace Visor.App;
 internal static class S
 {
     public static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    /// <summary>Для длинного опроса Telegram (50 секунд): срок задаётся у каждого запроса.</summary>
+    public static readonly HttpClient LongHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     public static Defaults Defaults = null!;
     public static IslandPrefs Prefs = null!;
@@ -32,6 +34,28 @@ internal static class S
     public static ListeningHistory History = null!;
     public static NotesStore Notes = null!;
     public static TeleprompterStore Teleprompter = null!;
+    public static DayStats Stats = null!;
+    public static Onboarding Onboarding = null!;
+    public static TelegramRelay Telegram = null!;
+    public static readonly FocusWatch Focus = new();
+    public static readonly HeadphonesWatch Headphones = new();
+
+    /// <summary>Расход по дням для карточки во вкладке «Агенты». null — ещё не читали.</summary>
+    public static UsageSummary? Usage;
+    public static bool UsageLoading;
+
+    private static PillState? _flash;
+    private static DateTimeOffset _flashUntil;
+
+    /// <summary>Короткая строка в таблетке на несколько секунд (CapsuleAlert на Mac): напоминание фокуса, наушники, visor notify.</summary>
+    public static PillState? Flash => _flash != null && DateTimeOffset.UtcNow < _flashUntil ? _flash : null;
+
+    public static void FlashPill(string text, string glyph, double seconds, string? color = null, IslandTab? opens = null)
+    {
+        _flash = new PillState(PillKind.Message, text, Color: color, Glyph: glyph, Opens: opens);
+        _flashUntil = DateTimeOffset.UtcNow.AddSeconds(seconds);
+        Notify();
+    }
     public static readonly SystemInfo Machine = new();
     public static readonly KeepAwake Awake = new();
     public static readonly HookServer Hooks = new();
@@ -76,8 +100,16 @@ internal static class S
     {
         Snapshot = !live;
         var dir = VisorPaths.SupportDir;
+        // Новая установка узнаётся до того, как Visor создаст папку данных: по ней решается экран первого запуска.
+        var supportExisted = Directory.Exists(dir) && File.Exists(Path.Combine(dir, "settings.json"));
         Directory.CreateDirectory(dir);
         Defaults = new Defaults(Path.Combine(dir, "settings.json"));
+        var keysBefore = Defaults.Keys;
+        // Язык выбирается до первой переведённой строки. В режиме снимков его задаёт сам Snapshot.
+        if (live) L.Configure(Defaults, System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
+        Onboarding = new Onboarding(Defaults);
+        if (live) Onboarding.Detect(Onboarding.IsFreshInstall(keysBefore, supportExisted));
+        Stats = new DayStats(Defaults);
         Prefs = new IslandPrefs(Defaults);
         Look = new Appearance(Defaults);
         Sound = new SoundSettings(Defaults);
@@ -98,6 +130,11 @@ internal static class S
         Media = new MediaSession(new PlayerModel(dir, History));
         Notes = new NotesStore(dir);
         Teleprompter = new TeleprompterStore(Defaults);
+        Telegram = new TelegramRelay(Secrets, Defaults, LongHttp)
+        {
+            IsPending = id => Agents.Permissions.Any(p => p.Id == id),
+            Decide = (id, allow) => Agents.Decide(id, allow ? PermissionDecision.Allow : PermissionDecision.Deny),
+        };
         PinnedAgents = PinRules.Normalize(Defaults.Strings("agents.pinned"), AgentTargets.All, t => t.Key(), AgentTargets.DefaultPinned);
         ClaudeUsageOn = Defaults.Bool("limits.claudeOAuth") ?? false;
         DefaultCurrency = Defaults.String("tools.defaultCurrency") ?? "KZT";
@@ -111,6 +148,16 @@ internal static class S
 
         // Звонок таймера: «Время вышло» звенит по кругу и громче, пока его не выключат. Без звука — молчит.
         Timer.Finished += () => { if (!Sound.Muted) Alarm.Start(); };
+        // Помидор фокуса копится в итогах дня (для вечернего итога и карточки недели).
+        Timer.Finished += () =>
+        {
+            if (Timer.Countdown is { } c && DayStats.IsFocusLabel(c.Label)) Stats.AddPomodoro((int)Math.Round(c.Total / 60), DateTime.Now);
+        };
+        Agents.Worked += (seconds, at) => Stats.AddAgentWork(seconds, at.ToLocalTime().DateTime);
+        Agents.Finished += (session, transcript) => _ = Finish(session, transcript);
+        Agents.PermissionAdded += (permission, project) => Telegram.PermissionRequested(permission, project);
+        Agents.TaskSent += (session, _) => FlashPill(NextTask.SentText(session.Project), "\uE73E", 6, AgentState.Done.Color(), IslandTab.Agents);
+        Telegram.Changed += Notify;
         Sound.Changed += () => { if (Sound.Muted) Alarm.Stop(); };
         Agents.Sound += e => Sounds.Play(e, Sound);
         Agents.Changed += () =>
@@ -136,7 +183,14 @@ internal static class S
 
         try { HookRelay.Install(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         RefreshInstalled();
-        Hooks.Start(Agents.Handle);
+        Hooks.Start(r =>
+        {
+            if (r.Agent == VisorCommand.Channel) RunCommand(r);
+            else Agents.Handle(r);
+        });
+        Telegram.Start();
+        Prefs.Changed += SyncModules;
+        SyncModules();
 
         Every(TimeSpan.FromMilliseconds(700), Clipboard.Poll);
         Every(TimeSpan.FromSeconds(1), () =>
@@ -176,9 +230,75 @@ internal static class S
         Timers.Add(timer);
     }
 
+    /// <summary>Модули «Наушники» и «Фокус» следят, только пока включены на странице «+».</summary>
+    private static void SyncModules()
+    {
+        Headphones.Sync(Prefs.EnabledModules.Contains(IslandModule.Headphones));
+        Focus.Sync(Prefs.EnabledModules.Contains(IslandModule.Focus));
+    }
+
+    /// <summary>Агент закончил: отчёт по git и журналу считается в фоне, Telegram получает его вместе с итогом.</summary>
+    private static async Task Finish(AgentSession session, string? transcript)
+    {
+        var key = session.Id;
+        var project = session.Project;
+        var agent = session.Agent.Name();
+        AgentReport? report = null;
+        try { report = await Task.Run(() => AgentReports.Make(session.Cwd, transcript)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        Telegram.AgentFinished(agent, project, report?.Text());
+        if (report != null && Agents.Sessions.TryGetValue(key, out var current) && current.State == SessionState.Done)
+        {
+            current.Report = report;
+            Notify();
+        }
+    }
+
+    /// <summary>Команда visor из терминала. Без верного ключа ничего не делает; ответ печатается в терминале.</summary>
+    private static void RunCommand(HookRequest request)
+    {
+        switch (VisorCommand.Parse(request.Body, VisorCli.Key()))
+        {
+            case VisorCommand.Notify n:
+                FlashPill(n.Text, "\uE8BD", 8, AgentState.Done.Color());
+                request.Reply.Send(L.T("Показано на острове"));
+                break;
+            case VisorCommand.Pomodoro p:
+                Timer.Start(p.Minutes * 60, L.T("Фокус"));
+                request.Reply.Send(L.T("Pomodoro запущен"));
+                break;
+            case VisorCommand.Awake a:
+                Awake.Enable(VisorCommand.AwakeSeconds(a.Hours), AwakeOptions.Display);
+                request.Reply.Send(L.T("Awake включён"));
+                break;
+            default:
+                request.Reply.Send(L.T("Команда не понята или ключ не подходит."));
+                break;
+        }
+    }
+
+    /// <summary>Перечитать журналы Claude Code и Codex (в фоне: файлы бывают большими).</summary>
+    public static async Task RefreshUsage()
+    {
+        if (UsageLoading || Snapshot) return;
+        UsageLoading = true;
+        Notify();
+        try
+        {
+            var entries = await Task.Run(() => UsageStats.Load(DateTimeOffset.UtcNow));
+            Usage = UsageStats.Summarize(entries, DateTimeOffset.UtcNow);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        UsageLoading = false;
+        Notify();
+    }
+
     public static void Stop()
     {
         foreach (var t in Timers) t.Stop();
+        Telegram?.Stop();
+        Headphones.Sync(false);
+        Focus.Sync(false);
         Hooks.Stop();
         Alarm?.Stop();
         Awake.Disable();
@@ -255,7 +375,7 @@ internal static class S
         try { console = LimitSources.OpenConsole(claude, "auth login"); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
-            ClaudeLogin = new LoginStatus(LoginPhase.Failed, "Не удалось открыть окно входа: " + e.Message);
+            ClaudeLogin = new LoginStatus(LoginPhase.Failed, L.T("Не удалось открыть окно входа: ") + e.Message);
             Notify();
             return;
         }
@@ -307,7 +427,7 @@ internal static class S
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             Codex = CodexState.Failed;
-            CodexError = "Не удалось открыть окно входа в Codex: " + e.Message;
+            CodexError = L.T("Не удалось открыть окно входа в Codex: ") + e.Message;
             Notify();
             return;
         }

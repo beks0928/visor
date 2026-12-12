@@ -269,6 +269,11 @@ public partial class IslandWindow : Window
             Expand();
             return;
         }
+        if (PillArea.IsMouseOver && pill is { Kind: PillKind.Message })
+        {
+            Expand(pill.Opens);
+            return;
+        }
         if (PillArea.IsMouseOver && pill != null)
         {
             Expand(pill.Kind switch
@@ -354,12 +359,23 @@ public partial class IslandWindow : Window
 
     private SettingsPage Settings() => _settings ??= new SettingsPage(this);
 
-    private Page Current => _page switch
+    private OnboardingPage? _onboarding;
+
+    /// <summary>Пока экран первого запуска не пройден, раскрытый остров показывает его вместо вкладок.</summary>
+    private Page Current => S.Onboarding.Pending ? _onboarding ??= new OnboardingPage(this) : _page switch
     {
         IslandPageKind.Settings => Settings(),
         IslandPageKind.Add => _add ??= new AddPage(),
         _ => PageFor(S.Prefs.Tab),
     };
+
+    /// <summary>«Готово» на экране первого запуска: остров показывает вкладки.</summary>
+    public void FinishOnboarding()
+    {
+        S.Onboarding.Finish(S.Prefs);
+        _railKey = "";
+        ShowPage();
+    }
 
     private Page PageFor(IslandTab tab)
     {
@@ -432,7 +448,7 @@ public partial class IslandWindow : Window
         {
             var tab = tabs[i];
             var selected = _page == IslandPageKind.None && tab == S.Prefs.Tab;
-            var button = HeaderIcon(tab.Glyph(), tab.Title(), selected, true, tab.Detail() + " Значок можно перетащить.", i < 9 ? (i + 1).ToString() : null, () => SelectTab(tab));
+            var button = HeaderIcon(tab.Glyph(), tab.Title(), selected, true, L.T(tab.Detail()) + " " + L.T("Значок можно перетащить."), i < 9 ? (i + 1).ToString() : null, () => SelectTab(tab));
             WireReorder(button, tab);
             _tabButtons[tab] = button;
             TabRail.Children.Add(button);
@@ -549,7 +565,7 @@ public partial class IslandWindow : Window
     {
         var icon = U.Icon("", 15, U.Res("Done"));
         if (Updater.Installing)
-            return U.Row(U.H(10, icon, U.T($"Скачиваю и ставлю версию {Updater.Latest}. Visor перезапустится сам.", 12.5, weight: FontWeights.Medium)),
+            return U.Row(U.H(10, icon, U.T(L.T($"Скачиваю и ставлю версию {Updater.Latest}. Visor перезапустится сам."), 12.5, weight: FontWeights.Medium)),
                 U.Muted($"{(int)(Updater.Progress * 100)} %", 12).Margin(0, 0, 8, 0));
         var news = Updater.Page is { } page ? U.Btn("Что нового", () => U.Open(page), tip: "Открыть страницу версии на GitHub.") : null;
         var later = U.Btn("Позже", Updater.Postpone, tip: "Спрошу снова при следующем запуске Visor.");
@@ -564,7 +580,7 @@ public partial class IslandWindow : Window
             row.Children.Insert(0, icon);
             return row;
         }
-        return U.Row(U.H(10, icon, U.T($"Вышла версия {Updater.Latest}. Обновить?", 12.5, weight: FontWeights.Medium), U.Muted($"у вас {Updater.Current}", 11.5)),
+        return U.Row(U.H(10, icon, U.T(L.T($"Вышла версия {Updater.Latest}. Обновить?"), 12.5, weight: FontWeights.Medium), U.Muted(L.T($"у вас {Updater.Current}"), 11.5)),
             news, later,
             U.Btn("Обновить", Updater.Install, "Primary", "Visor сам скачает новую версию, сверит контрольную сумму и перезапустится."));
     }
@@ -767,7 +783,7 @@ public partial class IslandWindow : Window
 
     // Отрисовка
 
-    private PillState? CurrentPill() => Updater.Flash ?? Pills.Current(Pills.Items(S.PillInputs(), S.Prefs.HiddenCapsules), _rotation, S.Alarm.Ringing);
+    private PillState? CurrentPill() => S.Flash ?? Updater.Flash ?? Pills.Current(Pills.Items(S.PillInputs(), S.Prefs.HiddenCapsules), _rotation, S.Alarm.Ringing);
 
     private void Refresh()
     {
@@ -794,7 +810,7 @@ public partial class IslandWindow : Window
 
         var look = S.Prefs.Look;
         var items = Pills.Items(S.PillInputs(), S.Prefs.HiddenCapsules);
-        var pill = Updater.Flash ?? Pills.Current(items, _rotation, S.Alarm.Ringing);
+        var pill = S.Flash ?? Updater.Flash ?? Pills.Current(items, _rotation, S.Alarm.Ringing);
         var showPill = look.ShowsPill() && pill != null;
         Eye.Visibility = look.ShowsEye() ? Visibility.Visible : Visibility.Collapsed;
         PillArea.Visibility = showPill ? Visibility.Visible : Visibility.Collapsed;
@@ -873,6 +889,7 @@ public partial class IslandWindow : Window
             PillKind.Battery => "",
             PillKind.Update => "",
             PillKind.Alarm => "",
+            PillKind.Message => pill.Glyph ?? "",
             _ => "",
         };
         PillIcon.Text = glyph;
@@ -882,10 +899,13 @@ public partial class IslandWindow : Window
             PillKind.Battery => U.Res("Error"),
             PillKind.Update => U.Res("Done"),
             PillKind.Alarm => U.Res("Waiting"),
+            PillKind.Message when pill.Color != null => U.Hex(pill.Color),
             _ => Brushes.White,
         };
-        PillText.Text = pill.Text;
-        PillText.MaxWidth = pill.Kind is PillKind.Music or PillKind.Meeting ? 110 : double.PositiveInfinity;
+        if (pill.Kind == PillKind.Message) PillDot.Visibility = Visibility.Collapsed;
+        // Строки таблетки собраны в коде по-русски; песня, встреча и сообщение — чужой текст, он не переводится.
+        PillText.Text = pill.Kind is PillKind.Music or PillKind.Meeting or PillKind.Message ? pill.Text : L.T(pill.Text);
+        PillText.MaxWidth = pill.Kind is PillKind.Music or PillKind.Meeting ? 110 : pill.Kind == PillKind.Message ? 320 : double.PositiveInfinity;
         PillText.Foreground = pill.Dim ? U.Res("Muted") : Brushes.White;
         PillText.FontSize = pill.Kind == PillKind.Clock ? 12 : 11.5;
         PillRing.Fraction = pill.Fraction;
@@ -895,7 +915,7 @@ public partial class IslandWindow : Window
 
         // Точки справа: сколько таблеток в ротации и какая сейчас.
         PillDots.Children.Clear();
-        if (count > 1 && pill.Kind != PillKind.Alarm)
+        if (count > 1 && pill.Kind is not (PillKind.Alarm or PillKind.Message or PillKind.Update))
             for (var i = 0; i < count; i++)
                 PillDots.Children.Add(new System.Windows.Shapes.Ellipse
                 {
@@ -935,6 +955,14 @@ public partial class IslandWindow : Window
         OpenPanel.Visibility = Visibility.Visible;
         _railKey = _bannerKey = "";
         ShowPage();
+    }
+
+    /// <summary>Экран первого запуска («Что тебе нужно?»).</summary>
+    internal void SnapshotOnboarding(bool on)
+    {
+        S.Onboarding.SnapshotPending(on);
+        _railKey = _bannerKey = "";
+        if (on) SnapshotOpen(IslandTab.Agents);
     }
 
     /// <summary>Подсказка у первой вкладки шапки, показанная без наведения.</summary>
@@ -986,14 +1014,14 @@ internal static class IslandMenu
 {
     private static MenuItem Item(string header, Action click, bool? check = null)
     {
-        var item = new MenuItem { Header = header, IsCheckable = check != null, IsChecked = check == true };
+        var item = new MenuItem { Header = L.T(header), IsCheckable = check != null, IsChecked = check == true };
         item.Click += (_, _) => click();
         return item;
     }
 
     private static MenuItem Sub(string header, params object[] items)
     {
-        var item = new MenuItem { Header = header };
+        var item = new MenuItem { Header = L.T(header) };
         foreach (var i in items) item.Items.Add(i);
         return item;
     }
@@ -1014,18 +1042,18 @@ internal static class IslandMenu
             kinds.Items.Add(Item(title, () => p.SetCapsuleHidden(kind, !p.HiddenCapsules.Contains(kind)), !p.HiddenCapsules.Contains(kind)));
         menu.Items.Add(kinds);
         var rotation = Sub("Менять таблетку каждые");
-        foreach (var s in IslandPrefs.RotationOptions) rotation.Items.Add(Item($"{s} с", () => p.SetRotation(s), p.RotationSeconds == s));
+        foreach (var s in IslandPrefs.RotationOptions) rotation.Items.Add(Item(L.T($"{s} с"), () => p.SetRotation(s), p.RotationSeconds == s));
         menu.Items.Add(rotation);
         menu.Items.Add(new Separator());
         var awake = Sub("Не засыпать");
         if (S.Awake.Active) awake.Items.Add(Item("Выключить", S.Awake.Disable));
         else
             foreach (var (seconds, title) in AwakeOptions.All)
-                awake.Items.Add(Item(seconds == 0 ? "Пока не выключу" : "На " + title, () => S.Awake.Enable(seconds, AwakeOptions.Display)));
+                awake.Items.Add(Item(seconds == 0 ? "Пока не выключу" : L.F("На {0}", L.T(title)), () => S.Awake.Enable(seconds, AwakeOptions.Display)));
         menu.Items.Add(awake);
         menu.Items.Add(Item("Без звука", () => S.Sound.SetMuted(!S.Sound.Muted), S.Sound.Muted));
         menu.Items.Add(new Separator());
-        if (Updater.Available && !Updater.Installing) menu.Items.Add(Item($"Обновить до {Updater.Latest}", Updater.Install));
+        if (Updater.Available && !Updater.Installing) menu.Items.Add(Item(L.T($"Обновить до {Updater.Latest}"), Updater.Install));
         menu.Items.Add(Item("Настройки Visor…", () => window.OpenSettings(SettingsTab.General)));
         menu.Items.Add(Item("Выйти из Visor", window.Quit));
         return menu;

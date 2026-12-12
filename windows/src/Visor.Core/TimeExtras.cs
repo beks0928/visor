@@ -113,8 +113,8 @@ public sealed class WorldClocks
         var zone = Find(id);
         if (zone == null) return "";
         var diff = (zone.GetUtcOffset(utcNow) - TimeZoneInfo.Local.GetUtcOffset(utcNow)).TotalHours;
-        if (Math.Abs(diff) < 0.01) return "так же";
-        return (diff > 0 ? "+" : "−") + Num.Ru(Math.Abs(diff), 1) + " ч";
+        if (Math.Abs(diff) < 0.01) return L.T("так же");
+        return L.F("{0} ч", (diff > 0 ? "+" : "−") + Num.Local(Math.Abs(diff), 1));
     }
 
     /// <summary>Час в городе для каждого из 24 ваших часов: по ним рисуется полоса «рабочее время там».</summary>

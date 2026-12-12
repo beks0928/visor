@@ -154,12 +154,12 @@ public static class LoginWatch
                 : new LoginStatus(LoginPhase.Failed, "Окно входа закрылось, а вход не выполнен. Нажмите «Войти» ещё раз и подтвердите вход в браузере.");
         }
         if (now - started > Timeout)
-            return new LoginStatus(LoginPhase.Failed, $"Вход в {agent} не подтверждён за {(int)Timeout.TotalMinutes} минут. Нажмите «Войти» ещё раз.");
+            return new LoginStatus(LoginPhase.Failed, L.T($"Вход в {agent} не подтверждён за {(int)Timeout.TotalMinutes} минут. Нажмите «Войти» ещё раз."));
         return new LoginStatus(LoginPhase.Waiting, "Жду входа… Подтвердите его в окне консоли и в браузере.");
     }
 
     public static LoginStatus NotInstalled(AgentTarget target) =>
-        new(LoginPhase.NotInstalled, $"{target.Title()} не установлен");
+        new(LoginPhase.NotInstalled, L.T($"{target.Title()} не установлен"));
 }
 
 public enum CodexState { Unknown, NotFound, NotSignedIn, Unavailable, Failed, Ok }
@@ -190,7 +190,7 @@ public static class CodexLimits
             if (reason == "usageUnavailable")
                 return new Reply(CodexState.Unavailable, Error: "Codex: для этого входа лимиты недоступны (вход по ключу API или свой провайдер).");
             if (LooksLikeAuth(message + " " + reason)) return new Reply(CodexState.NotSignedIn, Error: "Codex: войдите в аккаунт");
-            return new Reply(CodexState.Failed, Error: "Codex ответил ошибкой" + (message.Length > 0 ? ": " + Text.OneLine(message, 90) : "."));
+            return new Reply(CodexState.Failed, Error: (message.Length > 0 ? L.T("Codex ответил ошибкой: ") + Text.OneLine(message, 90) : L.T("Codex ответил ошибкой.")));
         }
         if (n != 2) return null;
         if (node["result"] is JsonObject result && PlanParser.Codex(result, now) is { } usage) return new Reply(CodexState.Ok, usage);

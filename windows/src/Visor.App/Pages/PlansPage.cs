@@ -12,7 +12,8 @@ namespace Visor.App;
 /// ближайшая встреча, события и дела; в «Месяце» сетка календаря.</summary>
 internal sealed class PlansPage(IslandWindow window) : Page
 {
-    private static readonly CultureInfo Ru = new("ru-RU");
+    /// <summary>Даты на языке интерфейса.</summary>
+    private static CultureInfo Ru => L.Culture;
     private readonly TextBox _input = U.Field("завтра 16:00 репетитор 1ч, и Enter. Без времени это просто дело");
     private readonly TextBlock _preview = U.Muted("", 11.5);
     private PlanHorizon _horizon = PlanHorizon.Day;
@@ -62,10 +63,10 @@ internal sealed class PlansPage(IslandWindow window) : Page
 
     private static string Human(int minutes)
     {
-        if (minutes < 60) return $"{Math.Max(minutes, 1)} мин";
+        if (minutes < 60) return L.T($"{Math.Max(minutes, 1)} мин");
         int hours = minutes / 60, rest = minutes % 60;
-        if (hours >= 24) return $"{hours / 24} д";
-        return rest == 0 ? $"{hours} ч" : $"{hours} ч {rest:00} мин";
+        if (hours >= 24) return L.T($"{hours / 24} д");
+        return rest == 0 ? L.T($"{hours} ч") : L.T($"{hours} ч {rest:00} мин");
     }
 
     private void UpdatePreview()
@@ -77,8 +78,8 @@ internal sealed class PlansPage(IslandWindow window) : Page
             var now = DateTime.Now;
             if (QuickParser.Parse(text, now) is not { } p) line = "Добавьте название.";
             else if (p.Start is { } start)
-                line = $"Событие «{p.Title}», {DayName(start)} {Hhmm(start)}–{Hhmm(start.AddMinutes(p.DurationMinutes))}, календарь «Visor». Enter добавит.";
-            else line = $"Дело «{p.Title}» в списке «{(p.Horizon(now) ?? _horizon).Title()}». Enter добавит.";
+                line = L.T($"Событие «{p.Title}», {DayName(start)} {Hhmm(start)}–{Hhmm(start.AddMinutes(p.DurationMinutes))}, календарь «Visor». Enter добавит.");
+            else line = L.T($"Дело «{p.Title}» в списке «{(p.Horizon(now) ?? _horizon).Title()}». Enter добавит.");
         }
         _preview.Text = line ?? "";
         _preview.Visibility = line == null ? Visibility.Collapsed : Visibility.Visible;
@@ -171,7 +172,7 @@ internal sealed class PlansPage(IslandWindow window) : Page
             _month = _month.AddMonths(by);
             Refresh();
         }, by < 0 ? "Прошлый месяц" : "Следующий месяц", null);
-        var title = first.ToString("LLLL yyyy", Ru);
+        var title = first.ToString("MMMM yyyy", Ru);
         var monthName = U.T(char.ToUpper(title[0], Ru) + title[1..], 13, weight: FontWeights.Medium);
         monthName.MinWidth = 130;
         monthName.TextAlignment = TextAlignment.Center;
@@ -226,7 +227,7 @@ internal sealed class PlansPage(IslandWindow window) : Page
         var started = e.Start <= now;
         var minutes = (int)Math.Ceiling((e.Start - now).TotalMinutes);
         var text = U.V(2, U.Muted("Ближайшая встреча", 11), U.T(e.Title, 14, weight: FontWeights.SemiBold),
-            U.Muted(started ? $"идёт сейчас · до {Hhmm(e.End)}" : $"через {Human(minutes)} · в {Hhmm(e.Start)}", 12));
+            U.Muted(started ? L.T($"идёт сейчас · до {Hhmm(e.End)}") : L.T($"через {Human(minutes)} · в {Hhmm(e.Start)}"), 12));
         return U.Card(U.Row(text, e.Url != null ? U.Btn("Подключиться", () => U.Open(e.Url), "Primary", "Открыть ссылку встречи в браузере или программе для звонков.") : null), 12, border: U.Hex("#33FFFFFF"));
     }
 
@@ -252,7 +253,7 @@ internal sealed class PlansPage(IslandWindow window) : Page
         var menu = new ContextMenu();
         foreach (var h in PlanHorizons.All.Where(h => h != task.Horizon))
         {
-            var item = new MenuItem { Header = "Перенести: " + h.Title() };
+            var item = new MenuItem { Header = L.F("Перенести: {0}", L.T(h.Title())) };
             item.Click += (_, _) => S.Plans.Move(task.Id, h);
             menu.Items.Add(item);
         }

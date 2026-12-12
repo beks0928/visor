@@ -30,9 +30,23 @@ public static class UnitsEngine
             _ => value == 0 ? null : Factor / value,
         };
 
-        /// <summary>Подпись по числу: «1 год», «2 года», «5 лет».</summary>
+        /// <summary>Обозначение на языке интерфейса: по-английски «km» вместо «км» (как на Mac). Чего нет в таблице, как есть.</summary>
+        public string Shown
+        {
+            get
+            {
+                if (L.Russian) return Symbol;
+                if (EnglishSymbols.TryGetValue(Symbol, out var english)) return english;
+                if (Symbol.Length > 1 && Symbol[^1] is '²' or '³' && EnglishSymbols.TryGetValue(Symbol[..^1], out var b)) return b + Symbol[^1];
+                return Symbol;
+            }
+        }
+
+        /// <summary>Подпись по числу: «1 год», «2 года», «5 лет»; по-английски «1 year», «2 years».</summary>
         public string Label(double value)
         {
+            if (!L.Russian)
+                return EnglishPlurals.TryGetValue(Symbol, out var en) ? (value == 1 ? en.Item1 : en.Item2) : Shown;
             if (!Plurals.TryGetValue(Symbol, out var forms) || value != Math.Round(value) || Math.Abs(value) >= 1e9) return Symbol;
             return Visor.Core.Text.Plural((int)Math.Abs(value), forms.Item1, forms.Item2, forms.Item3);
         }
@@ -42,6 +56,40 @@ public static class UnitsEngine
     }
 
     public sealed record Conversion(double Amount, Unit From, Unit To, double Result);
+
+    /// <summary>Английские обозначения (EnglishSymbols на Mac). Чего здесь нет, показывается как есть (°C, psi, mpg, hp).</summary>
+    private static readonly Dictionary<string, string> EnglishSymbols = new()
+    {
+        ["нм"] = "nm", ["мкм"] = "µm", ["мм"] = "mm", ["см"] = "cm", ["дм"] = "dm", ["м"] = "m", ["км"] = "km", ["дюйм"] = "in", ["фут"] = "ft", ["ярд"] = "yd",
+        ["миль"] = "mi", ["мор. миль"] = "nmi", ["а. е."] = "au", ["св. лет"] = "ly", ["пк"] = "pc",
+        ["мкг"] = "µg", ["мг"] = "mg", ["г"] = "g", ["кг"] = "kg", ["ц"] = "q", ["т"] = "t", ["кар"] = "ct", ["унц"] = "oz", ["тр. унц"] = "oz t", ["фунт"] = "lb",
+        ["стоун"] = "st", ["пуд"] = "pood",
+        ["мл"] = "ml", ["сл"] = "cl", ["дл"] = "dl", ["л"] = "L", ["ч. л."] = "tsp", ["ст. л."] = "tbsp", ["ч. л. (США)"] = "tsp (US)", ["ст. л. (США)"] = "tbsp (US)",
+        ["чашек"] = "cups", ["стак"] = "glasses", ["жидк. унц"] = "fl oz", ["пинт"] = "pt", ["кварт"] = "qt", ["галл"] = "gal", ["барр"] = "bbl",
+        ["м/с"] = "m/s", ["см/с"] = "cm/s", ["км/мин"] = "km/min", ["км/ч"] = "km/h", ["км/с"] = "km/s", ["м/мин"] = "m/min", ["миль/ч"] = "mph", ["фут/с"] = "ft/s",
+        ["уз"] = "kn", ["Мах"] = "Mach",
+        ["бит"] = "bit", ["кбит"] = "kbit", ["Мбит"] = "Mbit", ["Гбит"] = "Gbit", ["Б"] = "B", ["КБ"] = "KB", ["МБ"] = "MB", ["ГБ"] = "GB", ["ТБ"] = "TB", ["ПБ"] = "PB",
+        ["КиБ"] = "KiB", ["МиБ"] = "MiB", ["ГиБ"] = "GiB", ["ТиБ"] = "TiB",
+        ["бит/с"] = "bit/s", ["кбит/с"] = "kbit/s", ["Мбит/с"] = "Mbit/s", ["Гбит/с"] = "Gbit/s", ["Б/с"] = "B/s", ["КБ/с"] = "KB/s", ["МБ/с"] = "MB/s", ["ГБ/с"] = "GB/s",
+        ["Дж"] = "J", ["кДж"] = "kJ", ["МДж"] = "MJ", ["ГДж"] = "GJ", ["кал"] = "cal", ["ккал"] = "kcal", ["Вт·ч"] = "Wh", ["кВт·ч"] = "kWh",
+        ["эВ"] = "eV", ["кэВ"] = "keV", ["МэВ"] = "MeV", ["ГэВ"] = "GeV", ["БТЕ"] = "BTU",
+        ["нс"] = "ns", ["мкс"] = "µs", ["мс"] = "ms", ["с"] = "s", ["мин"] = "min", ["ч"] = "h", ["сут"] = "days", ["нед"] = "weeks", ["мес"] = "months", ["лет"] = "years",
+        ["век"] = "centuries", ["сот."] = "ares", ["га"] = "ha", ["акр"] = "acres",
+        ["Па"] = "Pa", ["гПа"] = "hPa", ["кПа"] = "kPa", ["МПа"] = "MPa", ["мПа"] = "mPa", ["ГПа"] = "GPa", ["бар"] = "bar", ["мбар"] = "mbar", ["атм"] = "atm",
+        ["ат"] = "at", ["мм рт. ст."] = "mmHg", ["торр"] = "Torr",
+        ["Вт"] = "W", ["кВт"] = "kW", ["МВт"] = "MW", ["мВт"] = "mW", ["ГВт"] = "GW", ["л. с."] = "PS",
+        ["Н"] = "N", ["мН"] = "mN", ["кН"] = "kN", ["МН"] = "MN", ["кгс"] = "kgf", ["тс"] = "tf", ["дин"] = "dyn",
+        ["Гц"] = "Hz", ["кГц"] = "kHz", ["МГц"] = "MHz", ["ГГц"] = "GHz", ["ТГц"] = "THz", ["об/мин"] = "rpm", ["об/с"] = "rps", ["рад"] = "rad", ["об"] = "rev",
+        ["кг/м³"] = "kg/m³", ["г/см³"] = "g/cm³", ["г/л"] = "g/L",
+        ["мА"] = "mA", ["А"] = "A", ["кА"] = "kA", ["Ом"] = "Ω", ["кОм"] = "kΩ", ["МОм"] = "MΩ", ["мА·ч"] = "mAh", ["А·ч"] = "Ah", ["л/100 км"] = "L/100 km", ["км/л"] = "km/L",
+    };
+
+    /// <summary>Английские слова с числом: «1 year», «2 years».</summary>
+    private static readonly Dictionary<string, (string, string)> EnglishPlurals = new()
+    {
+        ["лет"] = ("year", "years"), ["мес"] = ("month", "months"), ["нед"] = ("week", "weeks"), ["сут"] = ("day", "days"), ["век"] = ("century", "centuries"),
+        ["чашек"] = ("cup", "cups"), ["стак"] = ("glass", "glasses"), ["сот."] = ("are", "ares"), ["акр"] = ("acre", "acres"),
+    };
 
     private static readonly Dictionary<string, (string, string, string)> Plurals = new()
     {
@@ -732,7 +780,7 @@ public static class UnitsEngine
         var mantissa = value / Math.Pow(10, exponent);
         if (Math.Abs(mantissa) >= 10 - Math.Pow(10, -digits) / 2) { mantissa /= 10; exponent++; }
         var power = new string(exponent.ToString(System.Globalization.CultureInfo.InvariantCulture).Select(c => Superscripts.GetValueOrDefault(c, c)).ToArray());
-        return Num.Ru(mantissa, digits) + "·10" + power;
+        return Num.Local(mantissa, digits) + "·10" + power;
     }
 
     /// <summary>Число для ответа: 2 знака у больших, 4 у обычных, 4 значащие цифры у малых, степень десяти у крайних.</summary>
@@ -742,9 +790,9 @@ public static class UnitsEngine
         var size = Math.Abs(value);
         if (size == 0) return "0";
         if (size >= 1e15 || size < 1e-9) return Scientific(value, 4);
-        if (size >= 100) return Num.Ru(value, 2);
-        if (size >= 0.01) return Num.Ru(value, 4);
-        return Num.Ru(value, Math.Min(12, 3 - (int)Math.Floor(Math.Log10(size))));
+        if (size >= 100) return Num.Local(value, 2);
+        if (size >= 0.01) return Num.Local(value, 4);
+        return Num.Local(value, Math.Min(12, 3 - (int)Math.Floor(Math.Log10(size))));
     }
 
     public static string Text(double value, Unit unit) =>

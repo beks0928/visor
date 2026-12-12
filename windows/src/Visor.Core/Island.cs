@@ -270,11 +270,11 @@ public static class EyeMath
     }
 }
 
-public enum PillKind { Clock, Timer, Stopwatch, Meeting, Agent, Music, Tasks, Battery, Limits, Alarm, Update }
+public enum PillKind { Clock, Timer, Stopwatch, Meeting, Agent, Music, Tasks, Battery, Limits, Alarm, Update, Message }
 
 /// <summary>Что показать в таблетке: текст, доля кольца, предупреждение, цвет точки.</summary>
 public sealed record PillState(PillKind Kind, string Text, double Fraction = 0, bool Warn = false, bool Dim = false, bool Playing = false,
-    string? Color = null, AgentKind? Agent = null)
+    string? Color = null, AgentKind? Agent = null, string? Glyph = null, IslandTab? Opens = null)
 {
     public string KindKey => Kind switch
     {
@@ -287,6 +287,7 @@ public sealed record PillState(PillKind Kind, string Text, double Fraction = 0, 
         PillKind.Tasks => "tasks",
         PillKind.Battery => "battery",
         PillKind.Update => "update",
+        PillKind.Message => "message",
         _ => "limits",
     };
 }
@@ -322,11 +323,11 @@ public static class Pills
         if (x.Meeting is { } m)
         {
             var minutes = (int)Math.Ceiling((m.Start - x.LocalNow).TotalMinutes);
-            items.Add(new PillState(PillKind.Meeting, $"{m.Title} · {(minutes > 0 ? $"через {minutes} мин" : "идёт")}"));
+            items.Add(new PillState(PillKind.Meeting, $"{m.Title} · {(minutes > 0 ? L.T($"через {minutes} мин") : L.T("идёт"))}"));
         }
         if (x.Agent is { } a)
         {
-            var label = a.State == SessionState.Working && a.WorkingSince is { } since ? "работает " + AgentInfo.RunTime(since, x.Now) : a.State.Title();
+            var label = a.State == SessionState.Working && a.WorkingSince is { } since ? L.T($"работает {AgentInfo.RunTime(since, x.Now)}") : a.State.Title();
             items.Add(new PillState(PillKind.Agent, label, Color: a.State.ToAgentState().Color(), Agent: a.Agent));
         }
         if (!string.IsNullOrWhiteSpace(x.Music)) items.Add(new PillState(PillKind.Music, x.Music.Trim(), Playing: x.MusicPlaying));

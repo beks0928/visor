@@ -151,13 +151,13 @@ internal sealed class DevPage : Page
         static double Gb(ulong bytes) => bytes / 1024.0 / 1024 / 1024;
         var cards = U.V(10,
             Meter("Процессор", m => (m.Cpu, $"{Math.Round(m.Cpu)} %", false)),
-            Meter("Память", m => (m.MemoryTotal > 0 ? 100.0 * m.MemoryUsed / m.MemoryTotal : 0, $"{Num.Ru(Gb(m.MemoryUsed), 1)} из {Num.Ru(Gb(m.MemoryTotal), 1)} ГБ", false)),
+            Meter("Память", m => (m.MemoryTotal > 0 ? 100.0 * m.MemoryUsed / m.MemoryTotal : 0, L.T($"{Num.Ru(Gb(m.MemoryUsed), 1)} из {Num.Ru(Gb(m.MemoryTotal), 1)} ГБ"), false)),
             S.Machine.Last.Battery != null
                 ? Meter("Заряд", m => m.Battery is { } b
-                    ? (b, $"{b} %" + (m.Charging ? " · заряжается" : m.OnPower ? " · от сети" : m.MinutesLeft is { } left ? $" · ещё {left / 60} ч {left % 60} мин" : ""), b < 20 && !m.OnPower)
+                    ? (b, $"{b} %" + (m.Charging ? " · заряжается" : m.OnPower ? " · от сети" : m.MinutesLeft is { } left ? L.T($" · ещё {left / 60} ч {left % 60} мин") : ""), b < 20 && !m.OnPower)
                     : (0, "—", false))
                 : null,
-            S.Awake.Active ? U.Card(U.Row(U.T("Не засыпает" + (S.Awake.Until is { } u ? $" до {u.ToLocalTime():HH:mm}" : ""), 12.5),
+            S.Awake.Active ? U.Card(U.Row(U.T(S.Awake.Until is { } u ? L.F("Не засыпает до {0}", u.ToLocalTime().ToString("HH:mm")) : L.T("Не засыпает"), 12.5),
                 U.Btn("Выключить", S.Awake.Disable, tip: "Компьютер снова будет засыпать как обычно.")), 10) : null);
         var list = new StackPanel();
         list.Children.Add(U.Title("Что греет").Margin(0, 0, 0, 6));
@@ -173,7 +173,7 @@ internal sealed class DevPage : Page
                 var p = S.Machine.Hot[index];
                 name.Text = p.Name;
                 cpu.Text = $"{Num.Ru(p.Cpu, 1)} %";
-                memory.Text = $"{p.Memory / 1024 / 1024} МБ";
+                memory.Text = L.T($"{p.Memory / 1024 / 1024} МБ");
             });
             var row = U.ListRow(U.Row(name, cpu, memory), 34);
             row.Margin = new Thickness(0, 0, 0, 5);
@@ -210,7 +210,7 @@ internal sealed class DevPage : Page
             var confirming = _confirmStop == p.Pid;
             var row = U.ListRow(U.Row(U.H(10, U.T(p.Port.ToString(), 14, weight: FontWeights.SemiBold), U.V(0, U.T(p.Process, 12.5), U.Muted($"PID {p.Pid} · {p.Address}", 10.5)),
                     exposed ? U.T("виден в сети", 11, U.Res("Waiting")) : null),
-                U.Btn("Открыть", () => U.Open($"http://localhost:{p.Port}"), tip: $"Открыть http://localhost:{p.Port} в браузере."),
+                U.Btn("Открыть", () => U.Open($"http://localhost:{p.Port}"), tip: L.T($"Открыть http://localhost:{p.Port} в браузере.")),
                 U.Btn(confirming ? "Точно остановить?" : "Остановить", () =>
                 {
                     // Первое нажатие спрашивает, второе завершает процесс.
@@ -235,22 +235,22 @@ internal sealed class DevPage : Page
         if (S.Secrets.Get(account) == null)
         {
             _token.Password = "";
-            return U.Card(U.V(10, U.T($"Токен {title}", 14, weight: FontWeights.SemiBold), U.Muted(hint + " Токен хранится зашифрованным в вашей учётной записи Windows.", 12, wrap: true),
+            return U.Card(U.V(10, U.T(L.T($"Токен {title}"), 14, weight: FontWeights.SemiBold), U.Muted(L.T(hint) + " " + L.T("Токен хранится зашифрованным в вашей учётной записи Windows."), 12, wrap: true),
                 U.H(8, U.Reuse(_token).Width(320), U.Btn("Сохранить", () =>
                 {
                     if (_token.Password.Trim().Length == 0) return;
                     S.Secrets.Set(account, _token.Password.Trim());
                     reload();
                 }, "Primary", "Токен шифруется и остаётся на этом компьютере."),
-                U.Btn("Создать токен", () => U.Open(page), tip: $"Откроется страница токенов {title} в браузере."))), 16);
+                U.Btn("Создать токен", () => U.Open(page), tip: L.T($"Откроется страница токенов {title} в браузере.")))), 16);
         }
         var head = U.Row(U.Muted(_loading ? "Загружаю…" : _error ?? "", 12),
-            U.IconBtn("", reload, "Обновить", detail: $"Загрузить данные {title} заново."),
+            U.IconBtn("", reload, "Обновить", detail: L.T($"Загрузить данные {title} заново.")),
             U.Btn("Убрать токен", () =>
             {
                 S.Secrets.Delete(account);
                 Changed();
-            }, "Flat", $"Удалить сохранённый токен {title} с этого компьютера."));
+            }, "Flat", L.T($"Удалить сохранённый токен {title} с этого компьютера.")));
         return U.TopFill(head, items == null ? U.Muted("") : rows(items), 8);
     }
 
@@ -288,7 +288,7 @@ internal sealed class DevPage : Page
                 DeployState.Canceled => ("#FF737373", "отменён"),
                 _ => ("#FF737373", "—"),
             };
-            var row = U.ListRow(U.Row(U.H(10, U.Dot(color), U.V(0, U.T(d.Name, 12.5), U.Muted($"{text} · {d.Created.ToLocalTime():d MMM, HH:mm}", 10.5)))), 42);
+            var row = U.ListRow(U.Row(U.H(10, U.Dot(color), U.V(0, U.T(d.Name, 12.5), U.Muted($"{text} · {d.Created.ToLocalTime().ToString("d MMM, HH:mm", L.Culture)}", 10.5)))), 42);
             row.Margin = new Thickness(0, 0, 0, 6);
             list.Children.Add(row.OnClick(() => U.Open(d.Url)).Hint("Открыть деплой", "Страница деплоя на Vercel."));
         }

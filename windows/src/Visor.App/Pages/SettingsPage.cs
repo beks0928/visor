@@ -21,6 +21,10 @@ internal sealed class SettingsPage(IslandWindow window) : Page
     private readonly TextBox _calendarName = U.Field("Название");
     private readonly TextBox _accentHex = U.Field("#70B0FF");
     private readonly TextBox _backgroundHex = U.Field("#1B2233");
+    private readonly PasswordBox _telegramToken = U.Secret("Токен бота от BotFather");
+    /// <summary>Карточка недели сохранена: путь к картинке.</summary>
+    private string? _weeklySaved;
+    private bool? _cliInstalled;
 
     public SettingsTab Current => _tab;
 
@@ -85,19 +89,46 @@ internal sealed class SettingsPage(IslandWindow window) : Page
             looks.Children.Add(b);
         }
         looks.Orientation = Orientation.Horizontal;
+        // Язык: как на Mac, смена действует после перезапуска, кнопка «Перезапустить» появляется сразу после выбора.
+        var saved = L.Saved(S.Defaults);
+        var language = U.SettingRow("Язык", saved == L.AtLaunch ? L.T("интерфейс Visor") : L.T("заработает после перезапуска"),
+            U.Choice(L.Languages, saved, l => l.Title(), l =>
+            {
+                L.Save(S.Defaults, l);
+                Refresh();
+            }, 150, "Язык", translate: false),
+            saved != L.AtLaunch ? U.Btn("Перезапустить", () => Relaunch.Now(window), "Primary", "Visor закроется и откроется снова на выбранном языке.") : null);
+        var weekly = U.SettingRow("Карточка недели", _weeklySaved == null ? "картинка с итогами 7 дней для соцсетей" : "сохранена в «Изображения\\Visor»",
+            U.Btn("Сделать картинку", () =>
+            {
+                _weeklySaved = WeeklyCard.Export(WeeklyCard.Current());
+                if (_weeklySaved == null) S.Say(L.T("Не удалось сохранить картинку недели."));
+                Refresh();
+            }, tip: "Часы работы агентов, помидоры и песни за 7 дней. Картинка 1080×1350 откроется в Проводнике."));
+        var cliOn = _cliInstalled ?? VisorCli.Installed;
+        var cli = U.SettingRow("Команда visor", cliOn ? "visor notify \"текст\" · visor pomodoro 25 · visor awake 2 (в новом окне терминала)" : "сообщение на острове, Pomodoro и «не засыпать» из терминала",
+            U.Btn(cliOn ? "Переустановить" : "Установить", () =>
+            {
+                _cliInstalled = CliInstaller.Install();
+                if (_cliInstalled != true) S.Say(L.T("Не удалось установить команду visor."));
+                Refresh();
+            }, cliOn ? null : "Primary", "Скрипт ляжет в %APPDATA%\\Visor\\cli, эта папка добавится в PATH вашей учётной записи."));
         return Section(
+            language,
             U.Card(U.V(8, U.T("Что показывать у края экрана"), U.Muted("У Windows-ноутбуков нет чёлки, поэтому вместо острова — глазик, таблетка или оба. Плашку можно перетащить мышью к любому краю.", 11.5, wrap: true), looks), 12),
             U.SettingRow("Поменять стороны", "Таблетка слева, глазик справа", U.Switch(p.SwapSides, p.SetSwapSides, "Поменять стороны")),
             U.SettingRow("Сворачивать сам", "Через сколько секунд без курсора остров сворачивается",
-                U.Choice(IslandPrefs.AutoCloseOptions, p.AutoCloseSeconds, s => s == 0 ? "Никогда" : $"{s} с", p.SetAutoClose, 110, "Сворачивать сам")),
+                U.Choice(IslandPrefs.AutoCloseOptions, p.AutoCloseSeconds, s => s == 0 ? "Никогда" : L.T($"{s} с"), p.SetAutoClose, 110, "Сворачивать сам")),
             U.SettingRow("Клик мимо сворачивает", "Сам клик не перехватывается: окно, на которое нажали, получает его", U.Switch(p.CloseOnOutsideClick, p.SetCloseOnOutsideClick, "Клик мимо сворачивает")),
-            U.SettingRow("Менять таблетку каждые", null, U.Choice(IslandPrefs.RotationOptions, p.RotationSeconds, s => $"{s} с", p.SetRotation, 80, "Менять таблетку каждые")),
+            U.SettingRow("Менять таблетку каждые", null, U.Choice(IslandPrefs.RotationOptions, p.RotationSeconds, s => L.T($"{s} с"), p.SetRotation, 80, "Менять таблетку каждые")),
             U.SettingRow("Запускать при входе в Windows", null, U.Switch(Autostart.EnabledSafe, Autostart.TrySet, "Автозапуск")),
-            U.SettingRow("Снимки экрана на полку", $"Новые снимки из «{ScreenshotWatcher.Folder}» переезжают на полку", U.Switch(p.WatchScreenshots, v =>
+            U.SettingRow("Снимки экрана на полку", L.T($"Новые снимки из «{ScreenshotWatcher.Folder}» переезжают на полку"), U.Switch(p.WatchScreenshots, v =>
             {
                 p.SetWatchScreenshots(v);
                 S.ApplyScreenshots();
             }, "Снимки экрана на полку")),
+            weekly,
+            cli,
             U.SettingRow("Папка данных", VisorPaths.SupportDir, U.Btn("Открыть", () => U.Open(VisorPaths.SupportDir), tip: "Настройки, полка, звуки и история лежат здесь.")),
             U.SettingRow("Отзыв", "Форма на GitHub, версия Visor и Windows подставятся сами",
                 U.Btn("Сообщить об ошибке", () => U.Open(Updates.FeedbackUrl(true, "Visor " + Updater.Current + " (Windows)", Environment.OSVersion.VersionString)),
@@ -110,7 +141,7 @@ internal sealed class SettingsPage(IslandWindow window) : Page
                         .Also(b => b.IsEnabled = !Updater.Installing)
                     : U.Btn("Проверить", () => _ = Updater.Check(), tip: "Спросить у GitHub, вышла ли новая версия. Сама проверка идёт при запуске и раз в сутки.")
                         .Also(b => b.IsEnabled = !Updater.Checking)),
-            U.SettingRow("Visor для Windows", "Версия " + Updater.Current, U.Btn("Выйти из Visor", window.Quit, "Danger", "Закрыть Visor. Хуки агентов без него ничего не делают и не мешают.")));
+            U.SettingRow("Visor для Windows", L.F("Версия {0}", Updater.Current), U.Btn("Выйти из Visor", window.Quit, "Danger", "Закрыть Visor. Хуки агентов без него ничего не делают и не мешают.")));
     }
 
     // Оформление
@@ -150,11 +181,11 @@ internal sealed class SettingsPage(IslandWindow window) : Page
         var look = S.Look;
         var swatches = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var (name, hex) in Appearance.Accents) swatches.Children.Add(Swatch(hex, name, look.Accent == hex, () => look.SetAccent(hex)));
-        if (!look.AccentIsPreset) swatches.Children.Add(Swatch(look.Accent, "Свой цвет " + look.Accent, true, () => { }));
+        if (!look.AccentIsPreset) swatches.Children.Add(Swatch(look.Accent, L.F("Свой цвет {0}", look.Accent), true, () => { }));
 
         void Apply(TextBox field, Func<string, bool> set, string what)
         {
-            _colorError = set(field.Text) ? null : $"«{field.Text.Trim()}» не цвет. Нужен код вида #70B0FF.";
+            _colorError = set(field.Text) ? null : L.T($"«{field.Text.Trim()}» не цвет. Нужен код вида #70B0FF.");
             if (_colorError == null) field.Text = "";
             Refresh();
         }
@@ -183,12 +214,12 @@ internal sealed class SettingsPage(IslandWindow window) : Page
             U.SettingRow("Свой цвет акцента", "Код цвета, например #70B0FF", U.Reuse(_accentHex),
                 U.Btn("Применить", () => Apply(_accentHex, look.SetAccent, "акцент"), tip: "Поставить введённый цвет акцентом.")),
             U.SettingRow("Фон острова", null, U.Segments(Enum.GetValues<IslandBackground>(), look.Background, BackgroundTitle, look.SetBackground, center: false)),
-            U.SettingRow("Свой фон", $"Сейчас {look.CustomBackground}. Край у экрана остаётся темнее", U.Reuse(_backgroundHex),
+            U.SettingRow("Свой фон", L.T($"Сейчас {look.CustomBackground}. Край у экрана остаётся темнее"), U.Reuse(_backgroundHex),
                 U.Btn("Применить", () => Apply(_backgroundHex, look.SetCustomBackground, "фон"), tip: "Поставить введённый цвет фоном острова и плашки.")),
             _colorError != null ? U.T(_colorError, 12, U.Res("Waiting"), wrap: true) : null,
             U.SettingRow("Прозрачность", "Фон плашки и раскрытого острова, 40–100 %. Текст остаётся чётким", opacity, percent),
             U.SettingRow("Размер", null, U.Segments(Enum.GetValues<IslandSize>(), look.Size, SizeTitle, look.SetSize, center: false)),
-            U.SettingRow("Место плашки", $"Сейчас {look.Dock.Title}{(look.DockScreen != null ? ", не основной монитор" : "")}. Перетащите плашку мышью к любому краю экрана: она прилипнет и запомнит место",
+            U.SettingRow("Место плашки", L.T($"Сейчас {look.Dock.Title}{(look.DockScreen != null ? ", не основной монитор" : "")}. Перетащите плашку мышью к любому краю экрана: она прилипнет и запомнит место"),
                 U.Btn("Вернуть наверх по центру", look.ResetDock, tip: "Плашка вернётся к верхнему краю основного монитора.").Also(b => b.IsEnabled = !look.DockIsDefault)));
     }
 
@@ -277,11 +308,12 @@ internal sealed class SettingsPage(IslandWindow window) : Page
             var target = t;
             var on = S.Installed.GetValueOrDefault(t);
             var found = S.Found.Contains(t);
-            rows.Add(U.SettingRow(t.Title(), t.DisplayPath() + (on ? " · хуки установлены" : "") + (found ? "" : $" · программа {t.Command()} на компьютере не найдена"),
+            rows.Add(U.SettingRow(t.Title(), t.DisplayPath() + (on ? " · хуки установлены" : "") + (found ? "" : L.T($" · программа {t.Command()} на компьютере не найдена")),
                 U.Muted("во вкладке", 11), U.Switch(S.PinnedAgents.Contains(t), v => S.SetPinned(target, v), "Во вкладке «Агенты»"),
                 U.Btn(on ? "Отключить" : "Подключить", () => MakePlan(target, !on, InstallFeature.Hooks), on ? null : "Primary",
                     "Сначала Visor покажет, какие строки изменятся в файле настроек агента. Запись только после вашего «Записать».")));
         }
+        rows.Add(TelegramRow());
         rows.Add(U.Title("Лимиты плана").Margin(0, 8, 0, 0));
         rows.Add(U.SettingRow("Строка состояния Claude Code", "Claude Code сам присылает лимиты 5 часов и недели, пока работает в терминале. Ваша прежняя строка состояния продолжит печататься.",
             U.Btn(S.LimitsInstalled ? "Отключить" : "Подключить", () => MakePlan(AgentTarget.Claude, !S.LimitsInstalled, InstallFeature.Limits), S.LimitsInstalled ? null : "Primary",
@@ -319,6 +351,32 @@ internal sealed class SettingsPage(IslandWindow window) : Page
         return Section(rows.ToArray());
     }
 
+    /// <summary>Строка «Telegram» (TelegramSettings на Mac): свой бот из @BotFather, токен зашифрован DPAPI.</summary>
+    private Border TelegramRow()
+    {
+        var status = S.Telegram.Current;
+        var subtitle = status.Phase switch
+        {
+            TelegramRelay.Phase.Checking => L.T("проверяю токен…"),
+            TelegramRelay.Phase.WaitingStart => L.F("напишите /start боту @{0}, чтобы Visor узнал ваш чат", status.Bot),
+            TelegramRelay.Phase.Connected => L.F("подключён: @{0}", status.Bot),
+            TelegramRelay.Phase.Failed => status.Error ?? "",
+            _ => L.T("запросы разрешения и «агент закончил» в вашем боте"),
+        };
+        if (status.Phase is TelegramRelay.Phase.Connected or TelegramRelay.Phase.WaitingStart)
+            return U.SettingRow("Telegram", subtitle, U.Btn("Отключить", () => S.Telegram.Disconnect(), tip: "Visor перестанет слушать бота и удалит токен."));
+        var field = U.Reuse(_telegramToken);
+        field.Width = 210;
+        var connect = U.Btn("Подключить", () =>
+        {
+            var value = _telegramToken.Password;
+            _telegramToken.Password = "";
+            _ = S.Telegram.Connect(value);
+        }, "Primary", "Нужен отдельный бот: создайте его в @BotFather и вставьте токен. Токен хранится зашифрованным в папке Visor.");
+        connect.IsEnabled = status.Phase != TelegramRelay.Phase.Checking;
+        return U.SettingRow("Telegram", subtitle, field, connect);
+    }
+
     private void MakePlan(AgentTarget target, bool install, InstallFeature feature)
     {
         try
@@ -336,8 +394,8 @@ internal sealed class SettingsPage(IslandWindow window) : Page
 
     private UIElement PlanView(InstallPlan plan)
     {
-        var what = plan.Feature == InstallFeature.Limits ? "строку состояния" : "хуки";
-        var title = $"{(plan.Install ? "Подключить" : "Отключить")} {what}: {plan.Target.Title()}";
+        var what = L.T(plan.Feature == InstallFeature.Limits ? "строку состояния" : "хуки");
+        var title = plan.Install ? L.F("Подключить {0}: {1}", what, plan.Target.Title()) : L.F("Отключить {0}: {1}", what, plan.Target.Title());
         var diff = new StackPanel();
         if (plan.IsNoop) diff.Children.Add(U.Muted("Ничего менять не нужно.", 12));
         foreach (var line in plan.Diff.Take(400))
@@ -350,7 +408,7 @@ internal sealed class SettingsPage(IslandWindow window) : Page
         scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
         return Section(
             U.T(title, 14, weight: FontWeights.SemiBold),
-            U.Muted($"Файл {plan.Target.DisplayPath()}. " + (plan.HasBackup ? "Перед записью Visor сделает копию рядом (.bak-дата)." : "Файла ещё нет: Visor создаст его."), 11.5, wrap: true),
+            U.Muted(L.F("Файл {0}.", plan.Target.DisplayPath()) + " " + L.T(plan.HasBackup ? "Перед записью Visor сделает копию рядом (.bak-дата)." : "Файла ещё нет: Visor создаст его."), 11.5, wrap: true),
             U.Card(scroll, 10),
             U.H(8, U.Btn(plan.IsNoop ? "Закрыть" : "Записать", () =>
             {
@@ -413,7 +471,7 @@ internal sealed class SettingsPage(IslandWindow window) : Page
             buttons.Children.Add(U.Btn(seconds == 0 ? "Пока не выключу" : title, () => a.Enable(seconds, AwakeOptions.Display)).Margin(0, 0, 6, 6));
         return Section(
             U.Card(U.V(8,
-                U.T(a.Active ? "Компьютер не засыпает" + (a.Until is { } u ? $" до {u.ToLocalTime():HH:mm}" : ", пока не выключите") : "Компьютер засыпает как обычно", 14, weight: FontWeights.SemiBold),
+                U.T(!a.Active ? L.T("Компьютер засыпает как обычно") : a.Until is { } u ? L.F("Компьютер не засыпает до {0}", u.ToLocalTime().ToString("HH:mm")) : L.T("Компьютер не засыпает, пока не выключите"), 14, weight: FontWeights.SemiBold),
                 U.Muted("Удобно, пока агент работает или идёт загрузка. При закрытой крышке ноутбук всё равно может уснуть: это решает схема питания Windows («Действие при закрытии крышки»).", 11.5, wrap: true),
                 a.Active ? U.Btn("Выключить", a.Disable, "Primary").Also(b => b.HorizontalAlignment = HorizontalAlignment.Left) : buttons), 14),
             U.SettingRow("Не гасить экран", "Экран тоже остаётся включённым", U.Switch(AwakeOptions.Display, v =>
@@ -453,7 +511,7 @@ internal sealed class SettingsPage(IslandWindow window) : Page
                     Refresh();
                 }, "Primary", "Ключ шифруется под вашей учётной записью Windows."),
                 chat.Keys.Contains(p) ? U.Btn("Убрать ключ", () => chat.RemoveKey(provider), tip: "Удалить сохранённый ключ с этого компьютера.") : null,
-                U.Btn("Создать ключ", () => U.Open(provider.KeyPage()), tip: $"Откроется страница ключей {p.Title()} в браузере.")),
+                U.Btn("Создать ключ", () => U.Open(provider.KeyPage()), tip: L.T($"Откроется страница ключей {p.Title()} в браузере."))),
                 U.H(8, U.Muted("Модель"), U.Reuse(_chatModel).Width(280), U.Btn("Применить", () =>
                 {
                     chat.SetModel(_chatModel.Text, provider);

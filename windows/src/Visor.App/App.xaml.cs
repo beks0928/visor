@@ -20,7 +20,9 @@ public partial class App : Application
         if (snapshot >= 0)
         {
             // Код выхода 1, если какой-то экран нарисовать не удалось: по нему падает шаг в GitHub Actions.
-            var code = Snapshot.Run(snapshot + 1 < e.Args.Length ? e.Args[snapshot + 1] : "snapshots");
+            var lang = Array.IndexOf(e.Args, "--lang");
+            var english = lang >= 0 && lang + 1 < e.Args.Length && e.Args[lang + 1].StartsWith("en", StringComparison.OrdinalIgnoreCase);
+            var code = Snapshot.Run(snapshot + 1 < e.Args.Length && !e.Args[snapshot + 1].StartsWith("--") ? e.Args[snapshot + 1] : "snapshots", english);
             Environment.ExitCode = code;
             Shutdown(code);
             return;

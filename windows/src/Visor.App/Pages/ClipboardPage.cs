@@ -47,7 +47,7 @@ internal sealed class ClipboardPage : Page
             list.Children.Add(Label("Закреплено"));
             foreach (var item in pinned) list.Children.Add(ClipRow(item));
         }
-        list.Children.Add(Label($"Недавние · последние {ClipboardStore.Limit}, закреплённые не вытесняются"));
+        list.Children.Add(Label(L.T($"Недавние · последние {ClipboardStore.Limit}, закреплённые не вытесняются")));
         if (recent.Count == 0) list.Children.Add(U.Muted("Пока пусто: скопируйте что-нибудь, и оно появится здесь.", 12).Margin(0, 6, 0, 0));
         foreach (var item in recent) list.Children.Add(ClipRow(item));
         list.Children.Add(Label("Сниппеты"));

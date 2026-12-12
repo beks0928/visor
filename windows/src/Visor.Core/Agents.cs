@@ -96,6 +96,8 @@ public sealed class AgentSession
     public string? Name { get; set; }
     /// <summary>Найдена по файлу процесса, а не по событиям хуков.</summary>
     public bool Discovered { get; set; }
+    /// <summary>Итог последнего задания: файлы, строки, тесты. Появляется, когда агент закончил.</summary>
+    public AgentReport? Report { get; set; }
 
     public string Project
     {
@@ -134,6 +136,18 @@ public sealed class AgentPermission
     public JsonNode? Suggestions { get; init; }
     public required IHookReply Reply { get; init; }
     public DateTimeOffset Created { get; init; }
+    /// <summary>Вопросы агента с вариантами (AskUserQuestion). Пусто у обычного разрешения.</summary>
+    public List<AgentQuestion> Questions { get; init; } = [];
+    /// <summary>План, который агент просит принять (ExitPlanMode).</summary>
+    public string? Plan { get; init; }
+    /// <summary>Исходные параметры инструмента: ответ на вопрос или план обязан вернуть их целиком.</summary>
+    public JsonObject? Input { get; init; }
+}
+
+/// <summary>Один вопрос агента (AskUserQuestion): короткий заголовок, текст и варианты ответа.</summary>
+public sealed record AgentQuestion(string Question, string Header, List<AgentQuestion.Option> Options, bool MultiSelect)
+{
+    public sealed record Option(string Label, string Detail);
 }
 
 public enum PermissionDecision { Allow, Always, Deny }
@@ -162,6 +176,31 @@ public sealed class AgentCenter
     /// <summary>Агент ждёт ответа на запрос прав: остров раскрывается.</summary>
     public event Action? NeedsAnswer;
     public event Action? Changed;
+    /// <summary>Агент закончил задание (сессия, путь к журналу): приложение считает отчёт и шлёт итог в Telegram.</summary>
+    public event Action<AgentSession, string?>? Finished;
+    /// <summary>Новый запрос разрешения (для Telegram).</summary>
+    public event Action<AgentPermission, string>? PermissionAdded;
+    /// <summary>Задание закончилось, упало или прервано: сколько секунд агент работал (для итогов дня).</summary>
+    public event Action<int, DateTimeOffset>? Worked;
+    /// <summary>Следующее задание ушло агенту.</summary>
+    public event Action<AgentSession, string>? TaskSent;
+
+    private readonly Dictionary<string, string> _queued = new();
+
+    /// <summary>Следующее задание для занятой сессии: уходит агенту, когда он закончит.</summary>
+    public IReadOnlyDictionary<string, string> QueuedTasks => _queued;
+
+    public void QueueTask(string text, string key)
+    {
+        var clean = NextTask.Clean(text);
+        if (clean.Length == 0) _queued.Remove(key); else _queued[key] = clean;
+        Changed?.Invoke();
+    }
+
+    public void CancelTask(string key)
+    {
+        if (_queued.Remove(key)) Changed?.Invoke();
+    }
 
     private bool IsLit(AgentSession s) => s.State is SessionState.Working or SessionState.Waiting || _clock() - s.Updated < DoneLifetime;
 
@@ -276,6 +315,9 @@ public sealed class AgentCenter
         session.Discovered = false; // события хуков точнее файлов процесса
         session.Updated = now;
         var before = session.State;
+        // Время работы агента копится в итогах дня, когда задание закончилось, упало или его прервали.
+        if (ev is "Stop" or "StopFailure" or "Interrupt" && session.WorkingSince is { } since)
+            Worked?.Invoke(Math.Max(0, (int)(now - since).TotalSeconds), now);
 
         switch (ev)
         {
@@ -286,6 +328,7 @@ public sealed class AgentCenter
                 session.State = SessionState.Working;
                 session.WorkingSince = now;
                 session.Tool = null;
+                session.Report = null;
                 DropPermissions(key);
                 break;
             case "PreToolUse":
@@ -318,11 +361,29 @@ public sealed class AgentCenter
                 }
                 break;
             case "Stop":
+                DropPermissions(key);
+                // Задание из очереди уходит в ответе хука Stop: Claude Code не останавливается и берётся за него.
+                if (agent == AgentKind.Claude && _queued.Remove(key, out var task))
+                {
+                    session.State = SessionState.Working;
+                    session.WorkingSince = now;
+                    session.Tool = null;
+                    session.Report = null;
+                    _sessions[key] = session;
+                    request.Reply.Send(StopOutput(task));
+                    TaskSent?.Invoke(session, task);
+                    Changed?.Invoke();
+                    return;
+                }
                 session.State = SessionState.Done;
                 session.WorkingSince = null;
                 session.Tool = null;
-                DropPermissions(key);
-                if (before is SessionState.Working or SessionState.Waiting) Sound?.Invoke(SoundEvent.Finish);
+                if (before is SessionState.Working or SessionState.Waiting)
+                {
+                    Sound?.Invoke(SoundEvent.Finish);
+                    _sessions[key] = session;
+                    Finished?.Invoke(session, obj["transcript_path"] is JsonValue tp && tp.TryGetValue<string>(out var path) ? path : null);
+                }
                 break;
             case "StopFailure":
                 session.State = SessionState.Error;
@@ -337,6 +398,7 @@ public sealed class AgentCenter
                 break;
             case "SessionEnd":
                 DropPermissions(key);
+                _queued.Remove(key);
                 _sessions.Remove(key);
                 request.Reply.Send(null);
                 Changed?.Invoke();
@@ -354,29 +416,60 @@ public sealed class AgentCenter
 
     private void HandlePermission(JsonObject obj, string key, AgentKind agent, string tool, JsonObject input, HookRequest request)
     {
-        // Вопросы агента и план отвечаются только в терминале, остров лишь сообщает, что агент ждёт.
-        var terminalOnly = tool is "AskUserQuestion" or "ExitPlanMode";
-        if (terminalOnly || _permissions.Count >= MaxPending)
+        // Вопрос агента и план отвечаются из острова: хук возвращает allow и updatedInput с ответом
+        // (так описано в справке по хукам Claude Code). Вопрос без вариантов или пустой план показать нечем:
+        // тогда, как и раньше, агент спрашивает в терминале.
+        var questions = tool == "AskUserQuestion" ? Questions(input) : [];
+        var plan = tool == "ExitPlanMode" && input["plan"] is JsonValue pv && pv.TryGetValue<string>(out var p) && p.Length > 0 ? p : null;
+        var asksUser = tool is "AskUserQuestion" or "ExitPlanMode";
+        if (_permissions.Count >= MaxPending || asksUser && questions.Count == 0 && plan == null)
         {
             request.Reply.Send(null);
             return;
         }
-        _permissions.Add(new AgentPermission
+        var permission = new AgentPermission
         {
             SessionKey = key, Agent = agent, Tool = tool, Summary = Describe(tool, input),
             Suggestions = obj["permission_suggestions"]?.DeepClone(), Reply = request.Reply, Created = _clock(),
-        });
+            Questions = questions, Plan = plan, Input = asksUser ? input.DeepClone() as JsonObject : null,
+        };
+        _permissions.Add(permission);
         NeedsAnswer?.Invoke();
+        PermissionAdded?.Invoke(permission, _sessions.TryGetValue(key, out var s) ? s.Project : "");
     }
 
     public void Decide(Guid id, PermissionDecision decision)
+    {
+        if (_permissions.FirstOrDefault(p => p.Id == id) is { } permission) Finish(id, HookOutput(permission, decision));
+    }
+
+    /// <summary>Ответ на вопросы агента: «текст вопроса → выбранный вариант».</summary>
+    public void Answer(Guid id, Dictionary<string, string> answers)
+    {
+        if (_permissions.FirstOrDefault(p => p.Id == id) is { } permission) Finish(id, AnswerOutput(permission.Input, answers));
+    }
+
+    public void AcceptPlan(Guid id)
+    {
+        if (_permissions.FirstOrDefault(p => p.Id == id) is { } permission) Finish(id, PlanOutput(permission.Input));
+    }
+
+    /// <summary>Ответить в терминале: хук отвечает пусто, и Claude Code сам показывает свой вопрос в окне агента.</summary>
+    public AgentSession? AnswerInTerminal(Guid id)
+    {
+        var session = _permissions.FirstOrDefault(p => p.Id == id) is { } p && _sessions.TryGetValue(p.SessionKey, out var s) ? s : null;
+        Finish(id, null, working: false);
+        return session;
+    }
+
+    private void Finish(Guid id, string? output, bool working = true)
     {
         var index = _permissions.FindIndex(p => p.Id == id);
         if (index < 0) return;
         var permission = _permissions[index];
         _permissions.RemoveAt(index);
-        permission.Reply.Send(HookOutput(permission, decision));
-        if (_sessions.TryGetValue(permission.SessionKey, out var session))
+        permission.Reply.Send(output);
+        if (working && _sessions.TryGetValue(permission.SessionKey, out var session))
         {
             session.State = SessionState.Working;
             session.Updated = _clock();
@@ -429,7 +522,7 @@ public sealed class AgentCenter
                 break;
             default:
                 verdict["behavior"] = "deny";
-                verdict["message"] = "Отклонено в Visor";
+                verdict["message"] = L.T("Отклонено в Visor");
                 break;
         }
         var root = new JsonObject
@@ -437,6 +530,66 @@ public sealed class AgentCenter
             ["hookSpecificOutput"] = new JsonObject { ["hookEventName"] = "PermissionRequest", ["decision"] = verdict },
         };
         return root.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    }
+
+    private static readonly JsonSerializerOptions Relaxed = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>Вопросы из параметров AskUserQuestion. Вопрос без текста или без вариантов пропускается.</summary>
+    public static List<AgentQuestion> Questions(JsonObject input)
+    {
+        var result = new List<AgentQuestion>();
+        if (input["questions"] is not JsonArray list) return result;
+        foreach (var raw in list.OfType<JsonObject>())
+        {
+            if (raw["question"] is not JsonValue q || !q.TryGetValue<string>(out var text) || text.Length == 0) continue;
+            var options = new List<AgentQuestion.Option>();
+            foreach (var option in (raw["options"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                if (option["label"] is not JsonValue l || !l.TryGetValue<string>(out var label) || label.Length == 0) continue;
+                options.Add(new AgentQuestion.Option(label, option["description"] is JsonValue d && d.TryGetValue<string>(out var detail) ? detail : ""));
+            }
+            if (options.Count == 0) continue;
+            var header = raw["header"] is JsonValue h && h.TryGetValue<string>(out var hs) ? hs : "";
+            var multi = raw["multiSelect"] is JsonValue m && m.TryGetValue<bool>(out var mb) && mb;
+            result.Add(new AgentQuestion(text, header, options, multi));
+        }
+        return result;
+    }
+
+    /// <summary>Несколько выбранных вариантов одного вопроса склеиваются через запятую, как просит справка.</summary>
+    public static string Joined(IEnumerable<string> labels) => string.Join(", ", labels);
+
+    /// <summary>Ответ хука на AskUserQuestion: allow и updatedInput с исходными вопросами и answers.</summary>
+    public static string? AnswerOutput(JsonObject? input, Dictionary<string, string> answers)
+    {
+        if (input?.DeepClone() is not JsonObject updated || answers.Count == 0) return null;
+        var map = new JsonObject();
+        foreach (var (q, a) in answers) map[q] = a;
+        updated["answers"] = map;
+        return AllowOutput(updated);
+    }
+
+    /// <summary>Ответ хука на ExitPlanMode: план принят, параметры возвращаются как пришли.</summary>
+    public static string? PlanOutput(JsonObject? input) => input?.DeepClone() is JsonObject updated ? AllowOutput(updated) : null;
+
+    private static string AllowOutput(JsonObject updatedInput)
+    {
+        var root = new JsonObject
+        {
+            ["hookSpecificOutput"] = new JsonObject
+            {
+                ["hookEventName"] = "PermissionRequest",
+                ["decision"] = new JsonObject { ["behavior"] = "allow", ["updatedInput"] = updatedInput },
+            },
+        };
+        return root.ToJsonString(Relaxed);
+    }
+
+    /// <summary>Ответ хука Stop с заданием из очереди: Claude Code продолжает работу и получает текст как указание.</summary>
+    public static string StopOutput(string task)
+    {
+        var root = new JsonObject { ["decision"] = "block", ["reason"] = NextTask.Reason(task) };
+        return root.ToJsonString(Relaxed);
     }
 
     public static string Describe(string tool, JsonObject input)
@@ -471,8 +624,8 @@ public sealed record PlanUsage(PlanWindow? FiveHour, PlanWindow? SevenDay, DateT
     public string PillText(DateTimeOffset now)
     {
         var parts = new List<string>();
-        if (FiveHour != null) parts.Add($"5ч {Math.Round(FiveHour.EffectivePct(now))}%");
-        if (SevenDay != null) parts.Add($"н {Math.Round(SevenDay.EffectivePct(now))}%");
+        if (FiveHour != null) parts.Add(L.T($"5ч {Math.Round(FiveHour.EffectivePct(now))}%"));
+        if (SevenDay != null) parts.Add(L.T($"н {Math.Round(SevenDay.EffectivePct(now))}%"));
         foreach (var m in Models ?? []) parts.Add($"{m.Name} {Math.Round(m.Window.EffectivePct(now))}%");
         return string.Join(" · ", parts);
     }
@@ -485,9 +638,9 @@ public static class PlanStyle
         var seconds = (int)(date - now).TotalSeconds;
         if (seconds <= 0) return "уже сброшено";
         int days = seconds / 86400, hours = seconds % 86400 / 3600, minutes = seconds % 3600 / 60;
-        if (days > 0) return $"сброс через {days} д {hours} ч";
-        if (hours > 0) return $"сброс через {hours} ч {minutes} мин";
-        return $"сброс через {Math.Max(minutes, 1)} мин";
+        if (days > 0) return L.T($"сброс через {days} д {hours} ч");
+        if (hours > 0) return L.T($"сброс через {hours} ч {minutes} мин");
+        return L.T($"сброс через {Math.Max(minutes, 1)} мин");
     }
 
     /// <summary>«25 мин назад» для цифр старше 10 минут.</summary>
@@ -495,9 +648,9 @@ public static class PlanStyle
     {
         var minutes = (int)((now - updated).TotalMinutes);
         if (minutes < 10) return null;
-        if (minutes < 60) return $"{minutes} мин назад";
+        if (minutes < 60) return L.T($"{minutes} мин назад");
         var hours = minutes / 60;
-        return hours < 24 ? $"{hours} ч назад" : $"{hours / 24} д назад";
+        return hours < 24 ? L.T($"{hours} ч назад") : L.T($"{hours / 24} д назад");
     }
 
     /// <summary>Белый, янтарный от 70 %, красный от 90 %.</summary>
@@ -582,7 +735,7 @@ public static class ClaudeUsage
         Failure.NotSignedIn => "Вход в приложении Claude сюда не подходит: нужен отдельный вход в claude в терминале.",
         Failure.Expired => "Вход в claude устарел. Нажмите «Войти» или запустите claude в терминале.",
         Failure.Network => "Нет связи с Anthropic, попробую позже.",
-        _ => $"Anthropic ответил {code}. Попробуйте войти заново: claude auth login",
+        _ => L.T($"Anthropic ответил {code}. Попробуйте войти заново: claude auth login"),
     };
 
     public static (string Token, DateTimeOffset? Expires)? ParseCredentials(string json)

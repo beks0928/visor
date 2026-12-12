@@ -10,12 +10,12 @@ public static class SafeJsonFile
 {
     public sealed class Failure(string message) : Exception(message);
 
-    public static Failure Unreadable(string n) => new($"Файл {n} не читается. Visor его не трогал.");
-    public static Failure Invalid(string n) => new($"Файл {n} не является корректным JSON. Visor его не трогал.");
-    public static Failure Changed(string n) => new($"Файл {n} изменился после показа. Ничего не записано: посмотрите изменения ещё раз.");
-    public static Failure BackupFailed(string n) => new($"Не удалось сделать копию {n}. Ничего не записано.");
-    public static Failure WriteFailed(string n) => new($"Не удалось записать {n}. Оригинал не тронут.");
-    public static Failure Unexpected(string n) => new($"В {n} раздел hooks имеет неожиданный вид. Visor его не трогал.");
+    public static Failure Unreadable(string n) => new(L.T($"Файл {n} не читается. Visor его не трогал."));
+    public static Failure Invalid(string n) => new(L.T($"Файл {n} не является корректным JSON. Visor его не трогал."));
+    public static Failure Changed(string n) => new(L.T($"Файл {n} изменился после показа. Ничего не записано: посмотрите изменения ещё раз."));
+    public static Failure BackupFailed(string n) => new(L.T($"Не удалось сделать копию {n}. Ничего не записано."));
+    public static Failure WriteFailed(string n) => new(L.T($"Не удалось записать {n}. Оригинал не тронут."));
+    public static Failure Unexpected(string n) => new(L.T($"В {n} раздел hooks имеет неожиданный вид. Visor его не трогал."));
 
     /// <summary>Объект и байты, из которых он прочитан. Нет файла: пустой объект и null.</summary>
     public static (JsonObject Object, byte[]? Bytes) Read(string path)

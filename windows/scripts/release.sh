@@ -15,6 +15,10 @@ OUT="build/release-windows"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
+echo "==> Перевод"
+# Словарь собирается заново: у каждой русской строки интерфейса должен быть английский вариант.
+python3 windows/scripts/l10n.py build
+
 echo "==> Тесты"
 "$DOTNET" test windows/tests/Visor.Core.Tests --nologo -v quiet
 

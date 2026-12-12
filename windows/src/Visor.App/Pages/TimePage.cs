@@ -12,7 +12,8 @@ internal sealed class TimePage : Page
 {
     private static readonly (string Title, int Minutes)[] PomodoroPresets = [("Фокус 25", 25), ("Перерыв 5", 5), ("Урок 40", 40), ("Длинный 15", 15)];
     private static readonly (string Title, int Minutes)[] TimerPresets = [("1 мин", 1), ("5 мин", 5), ("10 мин", 10), ("30 мин", 30)];
-    private static readonly System.Globalization.CultureInfo Ru = new("ru-RU");
+    /// <summary>Даты на языке интерфейса.</summary>
+    private static System.Globalization.CultureInfo Ru => L.Culture;
 
     private TimeSub _sub = Enum.TryParse<TimeSub>(S.Defaults.String("time.sub"), out var s) ? s : TimeSub.Pomodoro;
     private int _minutes = 25;
@@ -149,7 +150,7 @@ internal sealed class TimePage : Page
             time.Text = TimeFormat.Clock(remaining);
         });
 
-        var status = !active ? $"{_minutes} мин" : store.IsFinished ? "Время вышло" : store.IsPaused ? "пауза" : "идёт";
+        var status = !active ? L.T($"{_minutes} мин") : store.IsFinished ? "Время вышло" : store.IsPaused ? "пауза" : "идёт";
         var mainTitle = !active ? "Старт" : store.IsFinished ? (S.Alarm.Ringing ? "Выключить" : "Заново") : store.IsPaused ? "Продолжить" : "Пауза";
         var buttons = U.H(8,
             U.Btn(mainTitle, Main, "Primary", !active ? "Запустить отсчёт." : store.IsFinished ? "Выключить сигнал и обнулить." : "Остановить или продолжить отсчёт.", "Пробел"),
@@ -158,14 +159,14 @@ internal sealed class TimePage : Page
         var presets = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
         foreach (var (title, minutes) in _sub == TimeSub.Pomodoro ? PomodoroPresets : TimerPresets)
         {
-            var b = U.Btn(title, () => Choose(title, minutes), !active && _minutes == minutes ? "Selected" : null, $"Поставить {minutes} мин. Идущий отсчёт сбросится.");
+            var b = U.Btn(title, () => Choose(title, minutes), !active && _minutes == minutes ? "Selected" : null, L.T($"Поставить {minutes} мин. Идущий отсчёт сбросится."));
             b.Margin = new Thickness(3);
             b.Height = 30;
             presets.Children.Add(b);
         }
         var custom = U.H(8, U.Muted("Свой"),
             U.IconBtn("", () => Choose("Свой", Math.Max(1, _minutes - 1)), "Убавить минуту", null),
-            U.T($"{_minutes} мин", 13).Also(t => { t.MinWidth = 58; t.TextAlignment = TextAlignment.Center; }),
+            U.T(L.T($"{_minutes} мин"), 13).Also(t => { t.MinWidth = 58; t.TextAlignment = TextAlignment.Center; }),
             U.IconBtn("", () => Choose("Свой", Math.Min(180, _minutes + 1)), "Прибавить минуту", null));
 
         var right = U.V(12, U.V(2, U.T(store.Countdown?.Label ?? _label, 24, weight: FontWeights.SemiBold), U.Muted(status, 13)), buttons, presets, custom);
@@ -201,7 +202,7 @@ internal sealed class TimePage : Page
             for (var i = 0; i < sw.Laps.Count; i++)
                 list.Children.Add(new Border
                 {
-                    Child = U.Row(U.Muted($"Круг {sw.Laps.Count - i}"), U.T(Stopwatch.Format(sw.Laps[i]), 12.5)),
+                    Child = U.Row(U.Muted(L.T($"Круг {sw.Laps.Count - i}")), U.T(Stopwatch.Format(sw.Laps[i]), 12.5)),
                     Height = 32, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 0, 6),
                     Background = U.Res("Card"), CornerRadius = new CornerRadius(10),
                 });
@@ -234,7 +235,7 @@ internal sealed class TimePage : Page
         {
             var minutes = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
             U.SetBar(bar, minutes / 14.4, U.Hex("#B3FFFFFF"));
-            dayText.Text = $"День прошёл на {Math.Round(minutes / 14.4)} %";
+            dayText.Text = L.T($"День прошёл на {Math.Round(minutes / 14.4)} %");
         });
         var local = U.Card(U.V(4, U.Muted("У вас", 12), clock, date, U.Muted(TimeZoneInfo.Local.DisplayName, 10.5, wrap: true),
             dayBar.Margin(0, 6, 0, 0), dayText), 14);
@@ -275,7 +276,7 @@ internal sealed class TimePage : Page
         var note = Live(U.Muted("", 11), t =>
         {
             var days = (TimeZoneInfo.ConvertTime(DateTime.Now, tz).Date - DateTime.Today).Days;
-            t.Text = WorldClocks.Offset(zone, DateTime.UtcNow) + (days > 0 ? " · завтра" : days < 0 ? " · вчера" : "");
+            t.Text = WorldClocks.Offset(zone, DateTime.UtcNow) + (days > 0 ? " · " + L.T("завтра") : days < 0 ? " · " + L.T("вчера") : "");
         });
         var tile = U.Card(U.V(2,
             U.Row(U.T(WorldClocks.Name(zone), 12.5, weight: FontWeights.Medium), remove),

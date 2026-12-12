@@ -1,3 +1,4 @@
+using L = Visor.Core.L;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -30,7 +31,7 @@ public static class U
     {
         var t = new TextBlock
         {
-            Text = text,
+            Text = L.Exact(text),
             FontSize = size,
             Foreground = color ?? Res("Text"),
             FontWeight = weight ?? FontWeights.Normal,
@@ -57,7 +58,7 @@ public static class U
     /// <summary>Кнопка-капсула. kind: null, "Primary", "Danger", "Selected", "Flat".</summary>
     public static Button Btn(string text, Action click, string? kind = null, string? tip = null, params string[] keys)
     {
-        var b = new Button { Content = text, Style = Style("PillButton"), Tag = kind };
+        var b = new Button { Content = L.Exact(text), Style = Style("PillButton"), Tag = kind };
         b.Click += (_, _) => click();
         if (tip != null) b.Hint(text, tip, keys);
         return b;
@@ -67,7 +68,7 @@ public static class U
     public static Button IconBtn(string glyph, Action click, string tip, string? kind = "Flat", double size = 30, string? detail = null, params string[] keys)
     {
         var b = new Button { Content = glyph, Style = Style("RoundButton"), Tag = kind, Width = size, Height = size };
-        AutomationName(b, tip);
+        AutomationName(b, L.Exact(tip));
         b.Hint(tip, detail, keys);
         b.Click += (_, _) => click();
         return b;
@@ -78,7 +79,7 @@ public static class U
     /// <summary>Подсказка острова при наведении: название, пояснение и клавиши (как .hint на Mac).</summary>
     public static T Hint<T>(this T element, string title, string? detail = null, params string[] keys) where T : FrameworkElement
     {
-        HintCenter.Attach(element, new Visor.Core.Hint(title, detail, keys));
+        HintCenter.Attach(element, new Visor.Core.Hint(L.Exact(title), detail == null ? null : L.Exact(detail), keys.Select(L.Exact).ToArray()));
         return element;
     }
 
@@ -166,7 +167,7 @@ public static class U
     public static CheckBox Switch(bool value, Action<bool> changed, string? name = null)
     {
         var c = new CheckBox { IsChecked = value, Style = Style("Switch"), VerticalAlignment = VerticalAlignment.Center };
-        if (name != null) AutomationName(c, name);
+        if (name != null) AutomationName(c, L.Exact(name));
         c.Checked += (_, _) => changed(true);
         c.Unchecked += (_, _) => changed(false);
         return c;
@@ -188,8 +189,8 @@ public static class U
 
     public static TextBox Field(string hint, Action<string>? enter = null, string text = "", bool multiline = false)
     {
-        var t = new TextBox { Style = Style("Field"), Tag = hint, Text = text, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap };
-        AutomationName(t, hint);
+        var t = new TextBox { Style = Style("Field"), Tag = L.Exact(hint), Text = text, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap };
+        AutomationName(t, L.Exact(hint));
         if (multiline)
         {
             t.VerticalContentAlignment = VerticalAlignment.Top;
@@ -208,7 +209,7 @@ public static class U
     public static PasswordBox Secret(string name)
     {
         var p = new PasswordBox { Style = Style("SecretField") };
-        AutomationName(p, name);
+        AutomationName(p, L.Exact(name));
         return p;
     }
 
@@ -257,10 +258,10 @@ public static class U
     }
 
     /// <summary>Выпадающий список в стиле острова.</summary>
-    public static ComboBox Choice<T>(IEnumerable<T> items, T selected, Func<T, string> title, Action<T> choose, double width = 140, string? name = null)
+    public static ComboBox Choice<T>(IEnumerable<T> items, T selected, Func<T, string> title, Action<T> choose, double width = 140, string? name = null, bool translate = true)
     {
         var box = new ComboBox { Width = width };
-        foreach (var item in items) box.Items.Add(new ComboBoxItem { Content = title(item), Tag = item, IsSelected = EqualityComparer<T>.Default.Equals(item, selected) });
+        foreach (var item in items) box.Items.Add(new ComboBoxItem { Content = translate ? L.Exact(title(item)) : title(item), Tag = item, IsSelected = EqualityComparer<T>.Default.Equals(item, selected) });
         box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem { Tag: T value }) choose(value); };
         if (name != null) AutomationName(box, name);
         return box;
@@ -362,7 +363,7 @@ public static class U
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or System.IO.IOException)
         {
-            S.Say($"Не удалось открыть {Visor.Core.Text.OneLine(target, 60)}: {e.Message}");
+            S.Say(L.T($"Не удалось открыть {Visor.Core.Text.OneLine(target, 60)}: {e.Message}"));
         }
     }
 }

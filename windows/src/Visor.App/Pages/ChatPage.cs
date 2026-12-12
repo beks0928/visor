@@ -35,8 +35,8 @@ internal sealed class ChatPage(IslandWindow window) : Page
         if (!chat.HasKey)
         {
             _key.Password = "";
-            body = U.DevCard($"{chat.Provider.Title()}: подключение",
-                U.Muted($"Нужен ваш ключ {chat.Provider.Title()}. Нажмите «Создать ключ», скопируйте его и вставьте сюда. Ключ хранится зашифрованным в вашей учётной записи Windows и уходит только на сервер {chat.Provider.Title()}. Запросы оплачиваете вы по своему тарифу.", 12.5, wrap: true),
+            body = U.DevCard(L.T($"{chat.Provider.Title()}: подключение"),
+                U.Muted(L.T($"Нужен ваш ключ {chat.Provider.Title()}. Нажмите «Создать ключ», скопируйте его и вставьте сюда. Ключ хранится зашифрованным в вашей учётной записи Windows и уходит только на сервер {chat.Provider.Title()}. Запросы оплачиваете вы по своему тарифу."), 12.5, wrap: true),
                 U.Row(U.Reuse(_key), U.Btn("Сохранить", () => chat.SaveKey(_key.Password, chat.Provider), "Primary", "Ключ шифруется под вашей учётной записью Windows и уходит только на сервер этой модели."),
                     U.Btn("Создать ключ", () => U.Open(chat.Provider.KeyPage()), tip: "Откроется страница ключей этой модели в браузере.")));
             ((FrameworkElement)body).VerticalAlignment = VerticalAlignment.Top;
@@ -47,7 +47,7 @@ internal sealed class ChatPage(IslandWindow window) : Page
             if (chat.Messages.Count == 0)
                 list.Children.Add(U.Muted("Напишите вопрос. Переписка с каждой моделью хранится отдельно. Диктовка: Win+H.", 12.5, wrap: true));
             foreach (var m in chat.Messages) list.Children.Add(Bubble(m));
-            if (chat.IsSending) list.Children.Add(U.Muted($"{chat.Provider.Title()} думает…", 12).Margin(0, 8, 0, 0));
+            if (chat.IsSending) list.Children.Add(U.Muted(L.T($"{chat.Provider.Title()} думает…"), 12).Margin(0, 8, 0, 0));
             _scroll = U.Scroll(list);
             _input.Tag = "Сообщение";
             var bottom = U.V(6, chat.Error != null ? U.T(chat.Error, 11.5, U.Res("Error"), wrap: true) : null,

@@ -56,6 +56,9 @@ public sealed class Defaults
 
     public bool Has(string key) => _root.ContainsKey(key);
 
+    /// <summary>Все сохранённые ключи.</summary>
+    public List<string> Keys => _root.Select(p => p.Key).ToList();
+
     public string? String(string key) => _root[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     public bool? Bool(string key) => _root[key] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
     public int? Int(string key) => _root[key] is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
@@ -183,6 +186,21 @@ public static class Num
         return negative && result.Any(c => c is >= '1' and <= '9') ? "-" + result : result;
     }
 
+    /// <summary>Число на языке интерфейса: по-русски «1 234,5», по-английски «1,234.5» (ответы калькулятора и единиц, как на Mac).</summary>
+    public static string Local(double value, int maxFraction)
+    {
+        var ru = Ru(value, maxFraction);
+        return L.Russian ? ru : EnglishFromRu(ru);
+    }
+
+    private static string EnglishFromRu(string ru)
+    {
+        // «1 234,5» → «1,234.5»: сначала дробная запятая в точку, потом пробелы тысяч в запятые.
+        var comma = ru.LastIndexOf(',');
+        var text = comma >= 0 ? ru[..comma] + "." + ru[(comma + 1)..] : ru;
+        return text.Replace(' ', ',').Replace(' ', ',').Replace(' ', ',');
+    }
+
     /// <summary>Как %.12g в Swift: для сборки выражений.</summary>
     public static string G12(double value) => value.ToString("G12", CultureInfo.InvariantCulture);
 
@@ -206,6 +224,8 @@ public static class Text
     /// <summary>«1 дело», «2 дела», «5 дел».</summary>
     public static string Plural(int n, string one, string few, string many)
     {
+        // По-английски две формы: «1 task», «5 tasks».
+        if (!L.Russian && L.EnglishPlural(one, few, many) is { } en) return Math.Abs(n) == 1 ? en.One : en.Other;
         var m = Math.Abs(n) % 100;
         var last = m % 10;
         if (m is >= 11 and <= 14) return many;

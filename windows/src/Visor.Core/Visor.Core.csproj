@@ -7,4 +7,10 @@
     <RootNamespace>Visor.Core</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Английские строки интерфейса. Собирается windows/scripts/l10n.py build.
+         WithCulture=false: иначе по «.en.» в имени файл уехал бы в отдельную сборку en/. -->
+    <EmbeddedResource Include="Strings.en.json" LogicalName="Visor.Core.Strings.en.json" WithCulture="false" />
+  </ItemGroup>
+
 </Project>

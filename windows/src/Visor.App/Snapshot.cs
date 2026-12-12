@@ -17,7 +17,8 @@ internal static class Snapshot
     private static readonly List<string> Errors = [];
     private static readonly List<string> Done = [];
 
-    public static int Run(string folder)
+    /// <param name="english">--lang en: тот же набор экранов на английском.</param>
+    public static int Run(string folder, bool english = false)
     {
         string? data = null;
         try
@@ -29,16 +30,27 @@ internal static class Snapshot
             VisorPaths.UseDirectory(data);
             // «Хуки установлены» и прочее не должно зависеть от того, что стоит на этой машине.
             AgentTargets.HomeOverride = data;
+            L.Use(!english);
+            if (english && L.Count < 100) Errors.Add($"Английский словарь: всего {L.Count} строк");
             S.Start(live: false);
             var window = new IslandWindow(snapshot: true);
 
+            Shot(window, folder, "00-onboarding", () => window.SnapshotOnboarding(true));
+            window.SnapshotOnboarding(false);
             Shot(window, folder, "01-pill", window.SnapshotClosed);
+            Shot(window, folder, "02-pill-message", () =>
+            {
+                S.FlashPill(FocusRules.ReminderText("YouTube"), "", 60, AgentState.Waiting.Color(), IslandTab.Time);
+                window.SnapshotClosed();
+            });
+            S.FlashPill("", "", 0);
             var number = 10;
             foreach (var tab in IslandTabs.All)
             {
                 var t = tab;
                 Shot(window, folder, $"{number++}-tab-{tab.Key()}", () => window.SnapshotOpen(t));
             }
+            AgentShots(window, folder);
             Shot(window, folder, "20-hint", () => window.SnapshotOpen(IslandTab.Agents), window.SnapshotHint);
             Shot(window, folder, "21-add-page", () => window.SnapshotOpen(IslandTab.Agents, IslandPageKind.Add));
             number = 30;
@@ -75,6 +87,38 @@ internal static class Snapshot
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return Errors.Count == 0 ? 0 : 1;
+    }
+
+    private static void Hook(string agent, string json) => S.Agents.Handle(new HookRequest(agent, json, NoReply.Instance));
+
+    /// <summary>Вкладка «Агенты» с вопросом агента, планом, отчётом и очередью: события подаются так же, как их шлёт хук.</summary>
+    private static void AgentShots(IslandWindow window, string folder)
+    {
+        var cwd = Path.Combine(Path.GetTempPath(), "visor-demo").Replace('\\', '/');
+        Hook("claude", $$"""{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":"{{cwd}}/visor"}""");
+        Hook("claude", $$"""{"hook_event_name":"UserPromptSubmit","session_id":"s2","cwd":"{{cwd}}/site"}""");
+        Hook("claude", """{"hook_event_name":"PreToolUse","session_id":"s2","tool_name":"Bash","tool_input":{"command":"npm test"}}""");
+        S.Agents.QueueTask(L.Russian ? "Обнови README и запусти сборку" : "Update the README and run the build", "claude:s2");
+        S.Usage = UsageStats.Summarize(
+        [
+            new UsageEntry(DateTimeOffset.UtcNow.AddHours(-1), AgentKind.Claude, "s1", "visor", "claude-opus-5-5", 120_000, 18_000, 40_000, 900_000, 0),
+            new UsageEntry(DateTimeOffset.UtcNow.AddDays(-2), AgentKind.Codex, "c1", "site", "gpt-5", 300_000, 25_000, 0, 120_000, 0),
+        ], DateTimeOffset.UtcNow);
+        Hook("claude", """
+            {"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"AskUserQuestion","tool_input":{"questions":[
+            {"question":"Which database should the app use?","header":"Database","multiSelect":false,"options":[
+            {"label":"SQLite","description":"one file, no server"},{"label":"Postgres","description":"for many users"}]}]}}
+            """);
+        Shot(window, folder, "18-agents-question", () => window.SnapshotOpen(IslandTab.Agents));
+        S.Agents.AnswerInTerminal(S.Agents.Permissions[0].Id);
+        Hook("claude", """
+            {"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"ExitPlanMode","tool_input":{"plan":"1. Add the settings page\n2. Store the choice\n3. Write tests"}}
+            """);
+        Shot(window, folder, "19-agents-plan", () => window.SnapshotOpen(IslandTab.Agents));
+        S.Agents.AnswerInTerminal(S.Agents.Permissions[0].Id);
+        Hook("claude", """{"hook_event_name":"Stop","session_id":"s1"}""");
+        if (S.Agents.Sessions.TryGetValue("claude:s1", out var done)) done.Report = new AgentReport(4, 120, 30, true);
+        Shot(window, folder, "17-agents-report", () => window.SnapshotOpen(IslandTab.Agents));
     }
 
     /// <summary>Отложенные операции интерфейса (раскладка, перенос прокрутки) выполняются до снимка.</summary>

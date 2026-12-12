@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 
+// l10n: язык выбирается в коде — русские слова здесь в основном словарь разбора строки «завтра 16:00».
 namespace Visor.Core;
 
 public enum PlanHorizon { Day, Week, Month }
@@ -587,7 +588,7 @@ public sealed class CalendarStore
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { failed.Add(sub.Name); }
         }
-        Error = failed.Count == 0 ? null : "Не обновились: " + string.Join(", ", failed);
+        Error = failed.Count == 0 ? null : L.T("Не обновились: ") + string.Join(", ", failed);
         if (_dir != null) Files.WriteJson(Path.Combine(_dir, "calendar-cache.json"), _cache);
         Changed?.Invoke();
     }

@@ -106,14 +106,14 @@ public static class UpdateInstaller
     public static void Apply(string zipPath, string sums, string asset, string exePath)
     {
         if (Updates.ExpectedSum(sums, asset) is not { } expected)
-            throw new Failure($"В релизе нет контрольной суммы для {asset}. Обновление не поставлено.");
+            throw new Failure(L.T($"В релизе нет контрольной суммы для {asset}. Обновление не поставлено."));
         string actual;
         try
         {
             using var file = File.OpenRead(zipPath);
             actual = Updates.Sha256(file);
         }
-        catch (IOException e) { throw new Failure("Не удалось прочитать скачанный архив: " + e.Message); }
+        catch (IOException e) { throw new Failure(L.T("Не удалось прочитать скачанный архив: ") + e.Message); }
         if (actual != expected)
             throw new Failure("Контрольная сумма архива не сошлась: файл повреждён или подменён. Обновление не поставлено.");
 
@@ -124,8 +124,8 @@ public static class UpdateInstaller
             using (var zip = ZipFile.OpenRead(zipPath))
             {
                 var entry = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, ExeName, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new Failure($"В архиве нет {ExeName}. Обновление не поставлено.");
-                if (entry.Length == 0) throw new Failure($"{ExeName} в архиве пустой. Обновление не поставлено.");
+                    ?? throw new Failure(L.T($"В архиве нет {ExeName}. Обновление не поставлено."));
+                if (entry.Length == 0) throw new Failure(L.T($"{ExeName} в архиве пустой. Обновление не поставлено."));
                 entry.ExtractToFile(fresh, true);
             }
             // Работающий exe в Windows нельзя перезаписать, но можно переименовать.
@@ -143,7 +143,7 @@ public static class UpdateInstaller
             try { if (File.Exists(fresh)) File.Delete(fresh); } catch (Exception) { }
             throw new Failure(e is UnauthorizedAccessException
                 ? "Нет прав на запись в папку Visor. Обновите командой из README."
-                : "Не удалось заменить Visor.exe: " + e.Message);
+                : L.T("Не удалось заменить Visor.exe: ") + e.Message);
         }
         catch (Failure)
         {

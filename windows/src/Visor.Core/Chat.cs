@@ -207,7 +207,7 @@ public static class ChatApi
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { throw new Failure("network", "Нет связи"); }
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new Failure("key", "Ключ не принят");
-        if (response.StatusCode != HttpStatusCode.OK) throw new Failure("api", ErrorMessage(text) ?? $"Ошибка {(int)response.StatusCode}");
+        if (response.StatusCode != HttpStatusCode.OK) throw new Failure("api", ErrorMessage(text) ?? L.T($"Ошибка {(int)response.StatusCode}"));
         return Parse(provider, text) ?? throw new Failure("api", "Пустой ответ");
     }
 }
@@ -315,9 +315,9 @@ public sealed class ChatStore
         {
             Error = f.Kind switch
             {
-                "key" => $"{target.Title()} не принял ключ. Вставьте новый.",
+                "key" => L.T($"{target.Title()} не принял ключ. Вставьте новый."),
                 "api" => $"{target.Title()}: {f.Message}",
-                _ => $"Нет связи с {target.Title()}.",
+                _ => L.T($"Нет связи с {target.Title()}."),
             };
         }
         finally

@@ -691,6 +691,6 @@ public static class MathEngine
         var size = Math.Abs(value);
         if (size == 0) return "0";
         if (size >= 1e16 || size < 1e-8) return UnitsEngine.Scientific(value, 6);
-        return Num.Ru(value, 8);
+        return Num.Local(value, 8);
     }
 }

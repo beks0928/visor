@@ -2,8 +2,8 @@ namespace Visor.Core;
 
 public enum MediaSub { Player, Teleprompter, Notes }
 
-/// <summary>Модули вкладки «Dev», которые включаются на странице «+» (как IslandModule на Mac). По умолчанию выключены.</summary>
-public enum IslandModule { Ports, GitHub, Vercel }
+/// <summary>Модули со страницы «+» (как IslandModule на Mac): разделы «Dev», наушники и фокус. По умолчанию выключены.</summary>
+public enum IslandModule { Ports, GitHub, Vercel, Headphones, Focus }
 
 public static class IslandModules
 {
@@ -15,26 +15,32 @@ public static class IslandModules
     {
         IslandModule.Ports => "Порты",
         IslandModule.GitHub => "GitHub",
-        _ => "Vercel",
+        IslandModule.Vercel => "Vercel",
+        IslandModule.Headphones => "Наушники",
+        _ => "Фокус",
     };
 
     public static string Subtitle(this IslandModule m) => m switch
     {
         IslandModule.Ports => "локальные серверы",
         IslandModule.GitHub => "PR и проверки CI",
-        _ => "деплои",
+        IslandModule.Vercel => "деплои",
+        IslandModule.Headphones => "имя и заряд при подключении",
+        _ => "напоминание о соцсетях во время помидора, итог дня",
     };
 
-    public static DevSub Sub(this IslandModule m) => m switch
+    /// <summary>Раздел «Dev» модуля. null: модуль не про «Dev» (наушники, фокус).</summary>
+    public static DevSub? Sub(this IslandModule m) => m switch
     {
         IslandModule.Ports => DevSub.Ports,
         IslandModule.GitHub => DevSub.GitHub,
-        _ => DevSub.Vercel,
+        IslandModule.Vercel => DevSub.Vercel,
+        _ => null,
     };
 
     /// <summary>Разделы «Dev»: «Система» всегда, остальные по включённым модулям.</summary>
     public static List<DevSub> DevSubs(ISet<IslandModule> enabled) =>
-        [DevSub.System, .. All.Where(enabled.Contains).Select(m => m.Sub())];
+        [DevSub.System, .. All.Where(enabled.Contains).Select(m => m.Sub()).Where(s => s != null).Select(s => s!.Value)];
 }
 
 /// <summary>Клавиша без привязки к WPF: раскладка не важна, приложение переводит в неё свой Key.</summary>

@@ -48,7 +48,7 @@ internal static class Updater
     public static event Action? PromptRequested;
 
     /// <summary>Таблетка «Вышла версия X» в первые полминуты после того, как нашлась новая версия.</summary>
-    public static PillState? Flash => Available && DateTimeOffset.UtcNow < _flashUntil ? new PillState(PillKind.Update, $"Вышла версия {Latest}") : null;
+    public static PillState? Flash => Available && DateTimeOffset.UtcNow < _flashUntil ? new PillState(PillKind.Update, L.T($"Вышла версия {Latest}")) : null;
 
     private static string Asset => Updates.Asset(RuntimeInformation.OSArchitecture == Architecture.Arm64);
 
@@ -106,7 +106,7 @@ internal static class Updater
             // 404: опубликованных релизов нет (есть только черновик).
             if (status != 200)
             {
-                Error = status == 404 ? null : $"GitHub ответил {status}.";
+                Error = status == 404 ? null : L.T($"GitHub ответил {status}.");
                 return;
             }
             // Нет архива для этой архитектуры (например, в релизе только Mac-версия): тишина.
@@ -155,7 +155,7 @@ internal static class Updater
             if (_release is not { AssetUrl: { } assetUrl } release)
                 throw new UpdateInstaller.Failure(Error ?? "В релизе нет архива для этого компьютера.");
             if (release.SumsUrl is not { } sumsUrl)
-                throw new UpdateInstaller.Failure($"В релизе нет файла {Updates.SumsName}: проверить архив нечем. Обновление не поставлено.");
+                throw new UpdateInstaller.Failure(L.T($"В релизе нет файла {Updates.SumsName}: проверить архив нечем. Обновление не поставлено."));
             if (Environment.ProcessPath is not { } exe || !string.Equals(Path.GetFileName(exe), UpdateInstaller.ExeName, StringComparison.OrdinalIgnoreCase))
                 throw new UpdateInstaller.Failure("Visor запущен не из Visor.exe: обновите командой из README.");
 
@@ -171,7 +171,7 @@ internal static class Updater
         {
             Error = e is UpdateInstaller.Failure ? e.Message
                 : e is HttpRequestException or TaskCanceledException ? "Не удалось скачать обновление: нет связи с GitHub."
-                : "Не удалось поставить обновление: " + e.Message;
+                : L.T("Не удалось поставить обновление: ") + e.Message;
             Installing = false;
             S.Notify();
         }
@@ -224,9 +224,9 @@ internal static class Updater
 
     /// <summary>Подпись для строки настроек.</summary>
     public static string Status =>
-        Installing ? $"скачиваю и ставлю версию {Latest}: {(int)(Progress * 100)} %"
+        Installing ? L.T($"скачиваю и ставлю версию {Latest}: {(int)(Progress * 100)} %")
         : Error != null && Available ? Error
-        : Available ? $"вышла версия {Latest}, у вас {Current}"
+        : Available ? L.T($"вышла версия {Latest}, у вас {Current}")
         : Checking ? "проверяю…"
-        : Error ?? $"у вас последняя версия {Current}";
+        : Error ?? L.T($"у вас последняя версия {Current}");
 }

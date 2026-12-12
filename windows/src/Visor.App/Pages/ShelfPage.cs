@@ -38,7 +38,7 @@ internal sealed class ShelfPage : Page
         var shelf = S.Shelf;
         var n = shelf.Items.Count;
         var head = U.Row(U.T("Полка", 15, weight: FontWeights.SemiBold),
-            U.Muted($"{n} {Text.Plural(n, "файл", "файла", "файлов")}" + (S.Prefs.WatchScreenshots ? " · снимки экрана попадают сюда сами и не удаляются" : " · файлы не удаляются сами"), 11),
+            U.Muted($"{n} {Text.Plural(n, "файл", "файла", "файлов")} · {L.T(S.Prefs.WatchScreenshots ? "снимки экрана попадают сюда сами и не удаляются" : "файлы не удаляются сами")}", 11),
             U.Btn("Добавить файлы", AddFiles, tip: "Выбрать файлы в окне Windows. Их можно и просто перетащить на остров."));
         UIElement? bar = null;
         if (shelf.Selection.Count > 0)
@@ -46,7 +46,7 @@ internal sealed class ShelfPage : Page
             {
                 Height = 38, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(12), Background = U.Res("Selected"),
                 BorderBrush = Brushes.White, BorderThickness = new Thickness(1),
-                Child = U.Row(U.T($"Выбрано {shelf.Selection.Count}. Перетащите любую выбранную карточку", 12),
+                Child = U.Row(U.T(L.T($"Выбрано {shelf.Selection.Count}. Перетащите любую выбранную карточку"), 12),
                     U.Btn("Удалить выбранные", shelf.RemoveSelected, "Danger", "Убрать выбранные файлы с полки. Оригиналы остаются на месте.", "Delete"),
                     U.Btn("Снять", () => { shelf.Selection.Clear(); Refresh(); }, tip: "Снять выделение.")),
             };
@@ -56,7 +56,7 @@ internal sealed class ShelfPage : Page
         if (n == 0)
         {
             var empty = U.V(6, U.T("Полка пуста", 13, weight: FontWeights.Medium).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center),
-                U.Muted("Перетащите файл на остров" + (S.Prefs.WatchScreenshots ? " или сделайте снимок экрана" : "") + ": он появится здесь.", 12).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+                U.Muted(S.Prefs.WatchScreenshots ? "Перетащите файл на остров или сделайте снимок экрана: он появится здесь." : "Перетащите файл на остров: он появится здесь.", 12).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center));
             empty.VerticalAlignment = VerticalAlignment.Center;
             body = new Border { CornerRadius = new CornerRadius(16), Background = U.Res("Card"), Child = empty };
         }

@@ -91,6 +91,65 @@ public sealed record MusicApp(string Id, string Name, string Tint, string Site, 
     }
 }
 
+/// <summary>Правила кнопок плеера и плавной паузы, как на Mac (CommandHold, затухание, пауза музыки при видео).</summary>
+public static class PlaybackRules
+{
+    /// <summary>После нажатия «Играть» или «Пауза» кнопка сразу показывает новое состояние и держит его,
+    /// пока плеер не догонит, но не дольше Until.</summary>
+    public sealed record CommandHold(string SourceId, bool Playing, DateTimeOffset Until);
+
+    /// <summary>Что показывать у источника при удержании. Release: плеер подтвердил новое состояние или срок вышел.</summary>
+    public static (bool? Playing, bool Release) Held(bool? reported, string sourceId, CommandHold? hold, DateTimeOffset now)
+    {
+        if (hold == null) return (reported, false);
+        if (hold.SourceId != sourceId || hold.Until <= now) return (reported, hold.Until <= now);
+        if (reported == null) return (null, false);
+        return reported == hold.Playing ? (reported, true) : (hold.Playing, false);
+    }
+
+    /// <summary>Затухание по кнопке: 5 шагов за ~0,2 с, всё вместе с возвратом громкости ~0,7 с.</summary>
+    public const int ManualFadeSteps = 5;
+    public const int ManualFadeStepMs = 40;
+    /// <summary>Затухание, когда музыку останавливает другое (видео в браузере): 8 шагов по 0,1 с, как в 0.1.10.</summary>
+    public const int AutoFadeSteps = 8;
+    public const int AutoFadeStepMs = 100;
+    /// <summary>Сколько держать кнопку после команды.</summary>
+    public static readonly TimeSpan HoldFor = TimeSpan.FromSeconds(1.9);
+
+    /// <summary>Музыкальные программы: их Visor гасит и ставит на паузу, когда начинает играть другое.
+    /// Вкладки браузера не трогаются: по сессии Windows не отличить музыку от видео.</summary>
+    public static readonly HashSet<string> Pausable = ["spotify", "music", "yandex-app"];
+
+    /// <summary>Процессы, чей звук принадлежит источнику: громкость гасится у них.</summary>
+    public static string[] ProcessNames(string sourceId) => sourceId switch
+    {
+        "spotify" => ["Spotify"],
+        "music" => ["AppleMusic", "iTunes"],
+        "yandex-app" => ["Яндекс Музыка", "YandexMusic", "Yandex Music"],
+        "system-media" => ["Microsoft.Media.Player", "Music.UI", "wmplayer"],
+        "web-msedge" => ["msedge"],
+        "web-chrome" => ["chrome"],
+        "web-firefox" => ["firefox"],
+        "web-opera" => ["opera", "opera_gx"],
+        "web-brave" => ["brave"],
+        "web-browser" => ["browser"],
+        "web-vivaldi" => ["vivaldi"],
+        "web-arc" => ["Arc"],
+        _ => sourceId.StartsWith("app-", StringComparison.Ordinal) ? [sourceId[4..]] : [],
+    };
+
+    /// <summary>Кого поставить на паузу: кто-то только что заиграл, а музыкальная программа ещё играет.
+    /// previous — кто играл при прошлом опросе (null: первый опрос после запуска, ничего не трогаем).</summary>
+    public static List<string> ToPause(IReadOnlySet<string>? previous, IReadOnlyDictionary<string, bool> playing)
+    {
+        if (previous == null) return [];
+        var started = playing.Where(p => p.Value && !previous.Contains(p.Key)).Select(p => p.Key).ToList();
+        if (started.Count == 0) return [];
+        return playing.Where(p => p.Value && previous.Contains(p.Key) && Pausable.Contains(p.Key) && !started.Contains(p.Key))
+            .Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
+    }
+}
+
 /// <summary>Какой источник показывать, когда их несколько: тот, что заиграл последним (перенос SourceArbiter.swift).</summary>
 public sealed class SourceArbiter
 {

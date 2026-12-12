@@ -13,7 +13,7 @@ internal sealed class ToolsPage : Page
     private static readonly string[] Popular = ["KZT", "USD", "RUB", "EUR"];
     private static readonly string[] More = ["GBP", "CNY", "TRY", "UAH", "JPY", "KRW", "AED", "PLN", "CHF", "GEL", "UZS", "KGS", "CAD", "AUD", "INR"];
 
-    private readonly TextBox _input = U.Field("310$ в тенге · 15% от 84 000 · 5 миль в км · корень из 16");
+    private readonly TextBox _input = U.Field(L.Russian ? "310$ в тенге · 15% от 84 000 · 5 миль в км · корень из 16" : "310$ to tenge · 84000 + 15% · 72 f to c · 12*(3+4)");
     private readonly TextBox _source = U.Field("Текст для перевода (Ctrl+Enter)", multiline: true);
     private readonly Border _result = new();
     private ToolsSub _sub = ToolsSub.Line;
@@ -86,7 +86,7 @@ internal sealed class ToolsPage : Page
         more.SelectionChanged += (_, _) => { if (more.SelectedItem is string c) S.SetDefaultCurrency(c); };
         currency.Children.Add(more);
         var rates = S.Rates;
-        var stamp = U.Muted(rates.LastError ?? (rates.IsRefreshing ? "Обновляю курсы…" : $"Курс от {rates.Table.Updated.ToLocalTime():d MMMM, HH:mm}"), 11);
+        var stamp = U.Muted(rates.LastError ?? (rates.IsRefreshing ? "Обновляю курсы…" : L.F("Курс от {0}", rates.Table.Updated.ToLocalTime().ToString("d MMMM, HH:mm", L.Culture))), 11);
         var reload = U.IconBtn("", () => _ = rates.Refresh(), "Обновить курсы", size: 26, detail: "Курсы валют обновляются сами раз в час.");
         reload.IsEnabled = !rates.IsRefreshing;
         return U.V(10, U.Reuse(_input), U.Reuse(_result), U.Row(currency, stamp, reload));
@@ -107,6 +107,18 @@ internal sealed class ToolsPage : Page
         var key = $"{_input.Text}|{S.DefaultCurrency}|{S.Rates.Table.Updated.Ticks}|{_history.Count}|{_historyKey}";
         if (key == _resultKey && _result.Child != null) return;
         _resultKey = key;
+        // «перевод hello», «translate привет»: перевод прямо из основной строки. Расчёт и конвертация важнее:
+        // если строка уже посчиталась, перевод не запускается.
+        var translation = result == null ? LineTranslation.Request(_input.Text) : null;
+        if (translation != _lineAsked) StartLineTranslation(translation);
+        if (translation != null)
+        {
+            _result.Child = LineTranslationCard();
+            _result.Padding = new Thickness(14);
+            _result.Background = U.Res("Card");
+            _result.CornerRadius = new CornerRadius(14);
+            return;
+        }
         if (result == null)
         {
             _result.Child = string.IsNullOrWhiteSpace(_input.Text) ? Examples()
@@ -119,7 +131,7 @@ internal sealed class ToolsPage : Page
         var lines = new List<UIElement?> { head };
         if (result.Detail != null) lines.Add(U.Muted(result.Detail, 12));
         if (result.Extras is { Count: > 0 } extras) lines.Add(U.Muted(string.Join("  ·  ", extras), 12));
-        lines.Add(U.H(8, U.Btn("Скопировать " + result.Value, () => S.Clipboard.CopyPlain(result.Value), "Primary", "Ответ уходит в буфер обмена.", "Enter"),
+        lines.Add(U.H(8, U.Btn(L.F("Скопировать {0}", result.Value), () => S.Clipboard.CopyPlain(result.Value), "Primary", "Ответ уходит в буфер обмена.", "Enter"),
             U.Muted(KindTitle(result.Kind), 11)));
         UIElement content = U.V(6, lines.ToArray());
         if (result.Pair is { } pair)
@@ -133,8 +145,76 @@ internal sealed class ToolsPage : Page
         _result.CornerRadius = new CornerRadius(14);
     }
 
-    private static readonly string[] Samples =
-        ["310$ в тенге", "100 долларов", "5000 тг в евро", "€50 to usd", "2.5к фунтов в рубли", "15% от 84 000", "84000 + 15%", "12*(3+4)", "5 миль в км", "72 f в c", "180 см в футы"];
+    private string? _lineAsked;
+    private string _lineOutput = "";
+    private string? _lineError;
+    private string _lineTarget = "ru";
+    private bool _lineCopied;
+    private CancellationTokenSource? _lineCancel;
+
+    /// <summary>Перевод запускается через 0,6 секунды после последней буквы. Устаревший ответ отбрасывается.</summary>
+    private void StartLineTranslation(string? text)
+    {
+        _lineCancel?.Cancel();
+        _lineAsked = text;
+        _lineOutput = "";
+        _lineError = null;
+        _lineCopied = false;
+        if (text == null) return;
+        _lineTarget = LineTranslation.AutoTarget(text);
+        var cancel = new CancellationTokenSource();
+        _lineCancel = cancel;
+        var target = _lineTarget;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(600, cancel.Token);
+            return await GoogleTranslate.Translate(S.Http, text, target);
+        }, cancel.Token).ContinueWith(t =>
+        {
+            if (cancel.IsCancellationRequested) return;
+            if (t.IsCompletedSuccessfully) _lineOutput = t.Result.Text;
+            else _lineError = t.Exception?.InnerException is FormatException
+                ? L.T("Google ответил не так, как ожидалось. Возможно, он изменил адрес перевода.")
+                : L.T("Нет связи с Google. Проверьте интернет.");
+            _resultKey = "";
+            DrawResult();
+        }, Visor.Core.Ui.Scheduler());
+    }
+
+    private UIElement LineTranslationCard()
+    {
+        var language = GoogleTranslate.Languages.FirstOrDefault(l => l.Code == _lineTarget).Title ?? _lineTarget;
+        var lines = new List<UIElement?>();
+        if (_lineError != null) lines.Add(U.T(_lineError, 12, U.Res("Waiting"), wrap: true));
+        else
+        {
+            var output = new TextBlock
+            {
+                Text = _lineOutput.Length == 0 ? L.T("Перевожу…") : _lineOutput, FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+                Foreground = _lineOutput.Length == 0 ? U.Res("Muted") : U.Res("Text"), MaxHeight = 100,
+            };
+            lines.Add(output);
+        }
+        lines.Add(U.Muted(L.F("Перевод на {0} · Google Переводчик", L.T(language).ToLower(L.Culture)), 12));
+        if (_lineOutput.Length > 0)
+            lines.Add(U.T(_lineCopied ? L.T("Скопировано") : L.T("Нажмите на перевод, чтобы скопировать"), 11, _lineCopied ? U.Res("Done") : U.Res("Muted")));
+        var card = U.V(6, lines.ToArray());
+        card.Background = Brushes.Transparent;
+        return card.OnClick(() =>
+        {
+            if (_lineOutput.Length == 0) return;
+            S.Clipboard.CopyPlain(_lineOutput);
+            _lineCopied = true;
+            _resultKey = "";
+            DrawResult();
+        });
+    }
+
+    /// <summary>Примеры — настоящие запросы для разбора, поэтому не переводятся строкой: для английского интерфейса свой список (как на Mac).</summary>
+    private static string[] Samples => L.Russian ? RussianSamples : EnglishSamples;
+    private static readonly string[] EnglishSamples = ["310$ to tenge", "€50 to usd", "100 usd in eur", "84000 + 15%", "12*(3+4)", "72 f to c"];
+    private static readonly string[] RussianSamples =
+        ["310$ в тенге", "100 долларов", "5000 тг в евро", "€50 to usd", "2.5к фунтов в рубли", "15% от 84 000", "84000 + 15%", "12*(3+4)", "5 миль в км", "72 f в c", "180 см в футы", "перевод hello"];
 
     /// <summary>Пустая строка: что она умеет и примеры, которые подставляются по нажатию (как на Mac).</summary>
     private UIElement Examples()
@@ -183,7 +263,7 @@ internal sealed class ToolsPage : Page
     {
         if (_history.Count < 2) return U.Muted("История курса загружается…", 11).Also(t => t.VerticalAlignment = VerticalAlignment.Center);
         const double width = 192, height = 84, axis = 38;
-        var ru = new System.Globalization.CultureInfo("ru-RU");
+        var ru = L.Culture;
         var values = _history.Select(p => p.Rate * pair.Amount).ToList();
         var layout = RateChartMath.Build(values, width, height);
         var trend = values[^1] >= values[0] ? U.Res("Done") : U.Res("Error");
@@ -243,7 +323,7 @@ internal sealed class ToolsPage : Page
             guide.Visibility = dot.Visibility = tip.Visibility = Visibility.Visible;
         };
         canvas.MouseLeave += (_, _) => guide.Visibility = dot.Visibility = tip.Visibility = Visibility.Collapsed;
-        U.AutomationName(canvas, $"График курса {pair.From} к {pair.To} за 30 дней");
+        U.AutomationName(canvas, L.T($"График курса {pair.From} к {pair.To} за 30 дней"));
 
         string Day(int index) => _history[index].Date.ToLocalTime().ToString("d MMM", ru);
         var dates = new Grid { Width = width, HorizontalAlignment = HorizontalAlignment.Left };
@@ -251,7 +331,7 @@ internal sealed class ToolsPage : Page
         dates.Children.Add(U.Muted(Day(_history.Count / 2), 9).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center));
         dates.Children.Add(U.Muted(Day(_history.Count - 1), 9).Also(t => t.HorizontalAlignment = HorizontalAlignment.Right));
         return U.V(4,
-            U.Row(U.Muted($"{pair.From} → {pair.To}, 30 дней", 11), U.T(RateChartMath.Change(values[0], values[^1]), 11, trend, FontWeights.SemiBold)),
+            U.Row(U.Muted(L.T($"{pair.From} → {pair.To}, 30 дней"), 11), U.T(RateChartMath.Change(values[0], values[^1]), 11, trend, FontWeights.SemiBold)),
             U.H(0, canvas, labels), dates);
     }
 
@@ -261,7 +341,7 @@ internal sealed class ToolsPage : Page
     {
         _source.Height = 150;
         var langs = new ComboBox { Width = 150 };
-        foreach (var (code, title) in GoogleTranslate.Languages) langs.Items.Add(new ComboBoxItem { Content = title, Tag = code, IsSelected = code == _target });
+        foreach (var (code, title) in GoogleTranslate.Languages) langs.Items.Add(new ComboBoxItem { Content = L.Exact(title), Tag = code, IsSelected = code == _target });
         langs.SelectionChanged += (_, _) =>
         {
             if (langs.SelectedItem is not ComboBoxItem { Tag: string code }) return;
@@ -281,7 +361,7 @@ internal sealed class ToolsPage : Page
                 Text = r.Text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
                 Foreground = U.Res("Text"), FontSize = 14, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 150,
             };
-            right = U.V(8, text, U.H(8, U.Btn("Скопировать", () => S.Clipboard.CopyPlain(r.Text)), U.Muted(r.Detected.Length > 0 ? "с языка: " + r.Detected : "", 11)));
+            right = U.V(8, text, U.H(8, U.Btn("Скопировать", () => S.Clipboard.CopyPlain(r.Text)), U.Muted(r.Detected.Length > 0 ? L.F("с языка: {0}", r.Detected) : "", 11)));
         }
         else right = U.Muted("Перевод через Google Переводчик, без ключа. Нужна сеть.", 12, wrap: true);
         var card = U.Card(right, 14);

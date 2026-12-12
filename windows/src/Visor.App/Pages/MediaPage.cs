@@ -732,9 +732,9 @@ internal sealed class MediaPage : Page
         }
         var app = ActiveApp;
         if (_hits.Count == 0)
-            list.Children.Add(U.Muted(_searching ? $"Ищу «{query}»…" : "Ничего не нашлось.", 12).Margin(8, 6, 8, 6));
+            list.Children.Add(U.Muted(_searching ? L.T($"Ищу «{query}»…") : "Ничего не нашлось.", 12).Margin(8, 6, 8, 6));
         else list.Children.Add(U.Muted("↑ ↓ выбрать   ·   Enter играть   ·   Esc закрыть", 10).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 6, 0, 0); }));
-        list.Children.Add(LinkButton($"Искать в «{app.Name}»", () =>
+        list.Children.Add(LinkButton(L.T($"Искать в «{app.Name}»"), () =>
         {
             MusicLauncher.Search(app, query);
             _search.Text = "";

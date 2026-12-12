@@ -38,10 +38,13 @@ jobs:
         run: |
           $exe = Get-ChildItem windows/src/Visor.App/bin/Release -Recurse -Filter Visor.exe | Select-Object -First 1
           if (-not $exe) { throw 'Visor.exe не найден после сборки' }
-          $run = Start-Process -FilePath $exe.FullName -ArgumentList '--snapshot', "$PWD\snapshots" -Wait -PassThru
-          if (Test-Path snapshots) { Get-ChildItem snapshots | Format-Table Name, Length }
-          if (Test-Path snapshots/errors.txt) { Get-Content snapshots/errors.txt }
-          if ($run.ExitCode -ne 0) { throw "Visor --snapshot завершился с кодом $($run.ExitCode)" }
+          # Русский и английский интерфейс: --lang en рисует те же экраны на английском.
+          foreach ($lang in 'ru', 'en') {
+            $run = Start-Process -FilePath $exe.FullName -ArgumentList '--snapshot', "$PWD\snapshots\$lang", '--lang', $lang -Wait -PassThru
+            if (Test-Path "snapshots/$lang") { Get-ChildItem "snapshots/$lang" | Format-Table Name, Length }
+            if (Test-Path "snapshots/$lang/errors.txt") { Get-Content "snapshots/$lang/errors.txt" }
+            if ($run.ExitCode -ne 0) { throw "Visor --snapshot ($lang) завершился с кодом $($run.ExitCode)" }
+          }
 
       - name: PNG артефактом
         if: always()

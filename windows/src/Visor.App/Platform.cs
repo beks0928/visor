@@ -224,6 +224,7 @@ internal sealed class MediaSession
         }
         finally
         {
+            if (Failure == null) Arbitrate(found);
             Model.Update(found, current, DateTimeOffset.UtcNow);
             _busy = false;
         }
@@ -321,12 +322,68 @@ internal sealed class MediaSession
     private GlobalSystemMediaTransportControlsSession? Live =>
         Track is { Live: true } t && _sessions.TryGetValue(t.Source.Id, out var s) ? s : null;
 
-    /// <summary>Играть или пауза. Если программа уже закрыта, она открывается, и песня включается, как только появится её сессия.</summary>
+    /// <summary>Играть или пауза. Команда выбирается по состоянию до нажатия: «Играть» включает, пауза плавно гасит звук
+    /// программы (как на Mac). Кнопка сразу показывает новое состояние и держит его, пока плеер не догонит.
+    /// Если программа уже закрыта, она открывается, и песня включается, как только появится её сессия.</summary>
     public async Task TogglePlay()
     {
-        if (Live is { } session) await session.TryTogglePlayPauseAsync();
+        if (Live is { } session && Track is { } track)
+        {
+            var wasPlaying = track.IsPlaying == true;
+            _hold = new PlaybackRules.CommandHold(track.Source.Id, !wasPlaying, DateTimeOffset.UtcNow + PlaybackRules.HoldFor);
+            // Опрос с удержанием: кнопка показывает новое состояние ещё до того, как плеер выполнит команду.
+            await Refresh();
+            if (wasPlaying) await FadePause(track.Source.Id, session, PlaybackRules.ManualFadeSteps, PlaybackRules.ManualFadeStepMs);
+            else await session.TryPlayAsync();
+        }
         else if (Track is { } t) await Resume(t.Source.Id);
         await Refresh();
+    }
+
+    private PlaybackRules.CommandHold? _hold;
+    /// <summary>Кто играл при прошлом опросе. null до первого опроса: при запуске Visor ничего не ставит на паузу.</summary>
+    private HashSet<string>? _wasPlaying;
+    private readonly HashSet<string> _fading = [];
+
+    /// <summary>Затухание и пауза: громкость программы в микшере за несколько шагов уходит в ноль, плеер встаёт на паузу,
+    /// и громкость возвращается, только когда он замолчал: иначе на миг слышен хвост песни.</summary>
+    private async Task FadePause(string sourceId, GlobalSystemMediaTransportControlsSession session, int steps, int stepMs)
+    {
+        if (!_fading.Add(sourceId)) return;
+        try
+        {
+            var restore = await AudioFade.FadeOut(PlaybackRules.ProcessNames(sourceId), steps, stepMs);
+            try { await session.TryPauseAsync(); } catch (Exception) { }
+            if (restore == null) return;
+            for (var i = 0; i < 10; i++)
+            {
+                try
+                {
+                    if (session.GetPlaybackInfo()?.PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) break;
+                }
+                catch (Exception) { break; }
+                await Task.Delay(50);
+            }
+            await Task.Delay(600);
+            restore();
+        }
+        finally { _fading.Remove(sourceId); }
+    }
+
+    /// <summary>Удержание кнопки после команды и пауза музыки, когда заиграло другое (видео в браузере, вкладка, программа).</summary>
+    private void Arbitrate(List<TrackInfo> found)
+    {
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < found.Count; i++)
+        {
+            var (playing, release) = PlaybackRules.Held(found[i].IsPlaying, found[i].Source.Id, _hold, now);
+            if (release) _hold = null;
+            if (playing != found[i].IsPlaying) found[i] = found[i] with { IsPlaying = playing };
+        }
+        var state = found.GroupBy(t => t.Source.Id).ToDictionary(g => g.Key, g => g.Any(t => t.IsPlaying == true));
+        foreach (var id in PlaybackRules.ToPause(_wasPlaying, state))
+            if (_sessions.TryGetValue(id, out var session)) _ = FadePause(id, session, PlaybackRules.AutoFadeSteps, PlaybackRules.AutoFadeStepMs);
+        _wasPlaying = state.Where(p => p.Value).Select(p => p.Key).ToHashSet();
     }
 
     public async Task Next()
@@ -712,7 +769,7 @@ internal static class Autostart
         try { Set(on); }
         catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
-            S.Say("Windows не дал изменить автозапуск: " + e.Message);
+            S.Say(L.T("Windows не дал изменить автозапуск: ") + e.Message);
         }
     }
 
@@ -783,7 +840,7 @@ internal static class LimitSources
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
-            return new CodexLimits.Reply(CodexState.Failed, Error: "Не удалось запустить codex: " + e.Message);
+            return new CodexLimits.Reply(CodexState.Failed, Error: L.T("Не удалось запустить codex: ") + e.Message);
         }
         using (p)
         {
@@ -804,7 +861,7 @@ internal static class LimitSources
             }
             catch (IOException e)
             {
-                return new CodexLimits.Reply(CodexState.Failed, Error: "Codex оборвал связь: " + e.Message);
+                return new CodexLimits.Reply(CodexState.Failed, Error: L.T("Codex оборвал связь: ") + e.Message);
             }
             finally
             {

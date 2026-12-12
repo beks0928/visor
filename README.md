@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md)
 
-An island in your MacBook notch. It shows what your AI coding agents are doing, plays music with synced lyrics, runs timers, keeps your calendar and clipboard close, and can keep your Mac awake with the lid closed. Free and open source. English and Russian interface (follows your system language). macOS 15 or later; there is also a Windows 10/11 version (Russian interface for now).
+An island in your MacBook notch. It shows what your AI coding agents are doing, plays music with synced lyrics, runs timers, keeps your calendar and clipboard close, and can keep your Mac awake with the lid closed. Free and open source. English and Russian interface (follows your system language). macOS 15 or later; there is also a Windows 10/11 version, also in English and Russian.
 
 ![Agents tab: a permission request and plan limits](docs/screenshots/en-agents.png)
 

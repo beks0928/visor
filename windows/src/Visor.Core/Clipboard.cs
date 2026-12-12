@@ -231,7 +231,7 @@ public sealed class ClipboardStore
     public void Copy(Snippet snippet)
     {
         Write(snippet.Text);
-        ShowFlash("Скопировано: " + snippet.Title);
+        ShowFlash(L.T("Скопировано: ") + snippet.Title);
     }
 
     /// <summary>Сниппеты можно править руками в snippets.json: файл перечитывается при открытии вкладки.</summary>

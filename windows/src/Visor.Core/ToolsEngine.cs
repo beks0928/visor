@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+// l10n: язык выбирается в коде — русские слова здесь словарь разбора, надписей почти нет.
 namespace Visor.Core;
 
 public enum ToolsSub { Line, Translate }
@@ -49,7 +50,7 @@ public static class ToolsEngine
         if (MathEngine.Evaluate(input) is not { } answer) return null;
         if (answer.IsPercent)
         {
-            var p = Num.Ru(answer.Value, 4) + " %";
+            var p = Num.Local(answer.Value, 4) + " %";
             return new ToolResult(ToolKind.Percent, "= " + p, p);
         }
         var text = MathEngine.Format(answer.Value);
@@ -61,7 +62,7 @@ public static class ToolsEngine
     {
         if (UnitsEngine.Convert(input) is not { } found) return null;
         var text = UnitsEngine.Text(found.Result, found.To);
-        string? detail = found.From.Ratio(found.To) is { } ratio ? $"1 {found.From.Symbol} = {UnitsEngine.Format(ratio)} {found.To.Symbol}" : null;
+        string? detail = found.From.Ratio(found.To) is { } ratio ? $"1 {found.From.Shown} = {UnitsEngine.Format(ratio)} {found.To.Shown}" : null;
         return new ToolResult(ToolKind.Units, $"{UnitsEngine.Text(found.Amount, found.From)} = {text}", text, detail);
     }
 
@@ -390,13 +391,13 @@ public static class ToolsEngine
         if (source == target || !rates.PerUSD.TryGetValue(source, out var sourceRate) || !rates.PerUSD.TryGetValue(target, out var targetRate) || sourceRate <= 0) return null;
         var rate = targetRate / sourceRate;
         string Shown(string code) => Symbols.GetValueOrDefault(code, code);
-        string Money(double v, string code) => $"{Num.Ru(v, MoneyDigits(v))} {Shown(code)}";
+        string Money(double v, string code) => $"{Num.Local(v, MoneyDigits(v))} {Shown(code)}";
         var result = value * rate;
-        var rateText = rate < 1 ? Num.Ru(rate, 6) : Num.Ru(rate, MoneyDigits(rate));
+        var rateText = rate < 1 ? Num.Local(rate, 6) : Num.Local(rate, MoneyDigits(rate));
         var extras = new[] { "USD", "EUR", "KZT", "RUB" }.Where(c => c != source && c != target).Take(3)
             .Where(rates.PerUSD.ContainsKey).Select(c => Money(value * rates.PerUSD[c] / sourceRate, c)).ToList();
         return new ToolResult(ToolKind.Currency, $"{Money(value, source)} = {Money(result, target)}", Money(result, target),
-            $"Курс: 1 {source} = {rateText} {target}", extras, new CurrencyPair(source, target, value));
+            (L.Russian ? "Курс" : "Rate") + $": 1 {source} = {rateText} {target}", extras, new CurrencyPair(source, target, value));
     }
 }
 
@@ -582,7 +583,7 @@ public static class RateChartMath
     {
         if (first <= 0) return "0 %";
         var change = (last / first - 1) * 100;
-        return (change >= 0 ? "+" : "−") + Num.Ru(Math.Abs(change), 1) + " %";
+        return (change >= 0 ? "+" : "−") + Num.Local(Math.Abs(change), 1) + " %";
     }
 
     /// <summary>Значение с четырьмя значащими цифрами: 0,0021 · 5,432 · 512,3 · 12 345.</summary>
@@ -590,8 +591,33 @@ public static class RateChartMath
     {
         var abs = Math.Abs(value);
         var digits = abs >= 1000 ? 0 : abs >= 100 ? 1 : abs >= 10 ? 2 : abs >= 1 ? 3 : abs >= 0.01 ? 4 : 6;
-        return Num.Ru(value, digits);
+        return Num.Local(value, digits);
     }
+}
+
+/// <summary>Перевод из основной строки «Инструментов», как на Mac: «перевод hello», «translate привет».</summary>
+public static class LineTranslation
+{
+    /// <summary>Слова, с которых начинается просьба перевести. После слова идёт пробел или двоеточие и сам текст.</summary>
+    public static readonly string[] Keywords = ["перевод", "переведи", "перевести", "translate"];
+
+    /// <summary>Текст для перевода из строки. null: это не просьба перевести («переводчик», пустой текст).</summary>
+    public static string? Request(string input)
+    {
+        var trimmed = input.Trim();
+        var lower = trimmed.ToLowerInvariant();
+        foreach (var word in Keywords)
+        {
+            if (!lower.StartsWith(word, StringComparison.Ordinal) || trimmed.Length <= word.Length) continue;
+            if (trimmed[word.Length] is not (' ' or ':')) continue;
+            var text = trimmed[word.Length..].TrimStart(':', ' ').Trim();
+            return text.Length == 0 ? null : text;
+        }
+        return null;
+    }
+
+    /// <summary>Кириллица переводится на английский, всё остальное на русский: как «Авто» на вкладке «Перевод».</summary>
+    public static string AutoTarget(string text) => text.Any(c => c is >= 'Ѐ' and <= 'ӿ') ? "en" : "ru";
 }
 
 /// <summary>Перевод через публичный веб-адрес Google Переводчика (без ключа, нужна сеть).</summary>
