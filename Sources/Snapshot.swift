@@ -2160,6 +2160,39 @@ enum Snapshot {
                && PlayerController.holdSeconds(for: .native(app: "Spotify", fadePause: true)) > PlayerController.manualFade.total
                && PlayerController.holdSeconds(for: .none) == 0)
 
+        // Отчёт агента: цифры из git, тесты из журнала Claude Code, строка на двух языках.
+        let stats = AgentReports.numstat("12\t3\tSources/A.swift\n-\t-\tlogo.png\n0\t7\tREADME.md\nмусор\n")
+        let journal = [
+            #"{"message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"npm test"}}]}}"#,
+            #"{"message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true}]}}"#,
+            #"{"message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls -la"}}]}}"#,
+            #"{"message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true}]}}"#,
+            #"{"message":{"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"swift test --parallel"}}]}}"#,
+            #"{"message":{"content":[{"type":"tool_result","tool_use_id":"t3","content":"ok"}]}}"#,
+        ].joined(separator: "\n")
+        let failedOnly = journal.split(separator: "\n").prefix(4).joined(separator: "\n")
+        let report = AgentReport(files: 4, insertions: 120, deletions: 30, tests: true)
+        expect("отчёт агента", stats.files == 3 && stats.insertions == 12 && stats.deletions == 10
+               && AgentReports.testsPassed(transcript: journal) == true && AgentReports.testsPassed(transcript: failedOnly) == false
+               && AgentReports.testsPassed(transcript: "") == nil
+               && AgentReports.isTestCommand("pnpm run test") && AgentReports.isTestCommand("xcodebuild -scheme App test")
+               && !AgentReports.isTestCommand("git status") && !AgentReports.isTestCommand("cat latest.txt")
+               && report.text(russian: true) == "Готово: 4 файла, +120 −30, тесты прошли"
+               && report.text(russian: false) == "Done: 4 files, +120 −30, tests passed"
+               && AgentReport(files: 1, insertions: 2, deletions: 0, tests: nil).text(russian: true) == "Готово: 1 файл, +2 −0"
+               && AgentReport(files: 11, insertions: 0, deletions: 5, tests: false).text(russian: true) == "Готово: 11 файлов, +0 −5, тесты упали"
+               && AgentReports.filesWord(22, russian: true) == "файла" && AgentReports.filesWord(25, russian: true) == "файлов")
+        // Живой отчёт по самому репозиторию Visor (справка, не проверка).
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().path
+        let liveReport = DispatchSemaphore(value: 0)
+        var liveText = "нет"
+        Task { @MainActor in
+            liveText = await AgentReports.make(cwd: repo, transcriptPath: nil)?.text() ?? "нет изменений"
+            liveReport.signal()
+        }
+        while liveReport.wait(timeout: .now() + 0.05) == .timedOut { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        print("ux: отчёт по папке Visor: \(liveText)")
+
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
             let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())

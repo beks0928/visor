@@ -71,6 +71,8 @@ struct AgentSession: Identifiable {
     var name: String?
     /// Найдена по файлу процесса, а не по событиям хуков. Событие хука делает сессию «своей» и снимает отметку.
     var discovered = false
+    /// Итог последнего задания: файлы, строки, тесты. Появляется, когда агент закончил.
+    var report: AgentReport?
 
     var project: String {
         if let name, !name.isEmpty { return name }
@@ -370,6 +372,7 @@ final class AgentCenter {
             session.state = .working
             session.workingSince = now
             session.tool = nil
+            session.report = nil
             dropPermissions(for: key)
         case "PreToolUse":
             if !hasPermission(for: key) {
@@ -399,7 +402,17 @@ final class AgentCenter {
             session.workingSince = nil
             session.tool = nil
             dropPermissions(for: key)
-            if before == .working || before == .waiting { SoundEngine.shared.play(.finish) }
+            if before == .working || before == .waiting {
+                SoundEngine.shared.play(.finish)
+                // Отчёт считается в фоне: git и журнал могут занять долю секунды.
+                let cwd = session.cwd, transcript = object["transcript_path"] as? String
+                Task { [weak self] in
+                    let report = await AgentReports.make(cwd: cwd, transcriptPath: transcript)
+                    guard let self, var current = self.sessions[key], current.state == .done else { return }
+                    current.report = report
+                    self.sessions[key] = current
+                }
+            }
         case "StopFailure":
             session.state = .error
             session.workingSince = nil
