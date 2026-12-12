@@ -28,7 +28,7 @@ targets:
         NSHumanReadableCopyright: "Visor"
         # Репозиторий для кнопок отзыва и обновления: «имя/репозиторий». Меняется скриптом scripts/set-repo.sh.
         VisorRepository: "beks0928/visor"
-        CFBundleDevelopmentRegion: ru
+        CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [ru, en]
         NSCalendarsFullAccessUsageDescription: "Visor показывает ближайшие встречи и добавляет события, которые вы вводите в строке на вкладке «Планы»."
         NSCalendarsUsageDescription: "Visor показывает ближайшие встречи и добавляет события, которые вы вводите в строке на вкладке «Планы»."

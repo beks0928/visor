@@ -26,7 +26,7 @@ enum HotspotPolicy {
 
     /// Качество сигнала по RSSI в дБм.
     static func signalQuality(rssi: Int) -> String {
-        rssi == 0 ? "сигнал неизвестен" : rssi >= -60 ? "сигнал хороший" : rssi >= -75 ? "сигнал средний" : "сигнал слабый"
+        rssi == 0 ? String(localized: "сигнал неизвестен") : rssi >= -60 ? String(localized: "сигнал хороший") : rssi >= -75 ? String(localized: "сигнал средний") : String(localized: "сигнал слабый")
     }
 
     struct Step: Equatable { let title: String; let ok: Bool; let hint: String }
@@ -35,9 +35,9 @@ enum HotspotPolicy {
     static func checklist(ssid: String, hasPassword: Bool, locationAllowed: Bool) -> [Step] {
         let named = !ssid.trimmingCharacters(in: .whitespaces).isEmpty
         return [
-            Step(title: named ? "Название: \(ssid.trimmingCharacters(in: .whitespaces))" : "Название хотспота", ok: named, hint: "введите название или выберите из списка"),
-            Step(title: "Пароль в связке ключей", ok: hasPassword, hint: "введите пароль и нажмите «Сохранить»"),
-            Step(title: "Доступ к названиям сетей", ok: locationAllowed, hint: "нажмите «Разрешить» ниже"),
+            Step(title: named ? String(localized: "Название: \(ssid.trimmingCharacters(in: .whitespaces))") : String(localized: "Название хотспота"), ok: named, hint: String(localized: "введите название или выберите из списка")),
+            Step(title: String(localized: "Пароль в связке ключей"), ok: hasPassword, hint: String(localized: "введите пароль и нажмите «Сохранить»")),
+            Step(title: String(localized: "Доступ к названиям сетей"), ok: locationAllowed, hint: String(localized: "нажмите «Разрешить» ниже")),
         ]
     }
 
@@ -58,10 +58,10 @@ enum HotspotCheck: Equatable, Sendable {
 
     var text: String {
         switch self {
-        case .found(let rssi): "Хотспот виден, \(HotspotPolicy.signalQuality(rssi: rssi)). Пароль проверится при настоящем подключении."
-        case .notFound: "Хотспот не найден: на iPhone включите «Режим модема» и подойдите ближе."
-        case .noWiFi: "На этом Mac нет Wi-Fi."
-        case .error(let text): "Не получилось проверить: \(text)"
+        case .found(let rssi): String(localized: "Хотспот виден, \(HotspotPolicy.signalQuality(rssi: rssi)). Пароль проверится при настоящем подключении.")
+        case .notFound: String(localized: "Хотспот не найден: на iPhone включите «Режим модема» и подойдите ближе.")
+        case .noWiFi: String(localized: "На этом Mac нет Wi-Fi.")
+        case .error(let text): String(localized: "Не получилось проверить: \(text)")
         }
     }
 
@@ -116,7 +116,7 @@ final class HotspotFailover: NSObject, CLLocationManagerDelegate {
         checking = true
         defer { checking = false }
         let name = ssid.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { check = .error("введите название хотспота."); return }
+        guard !name.isEmpty else { check = .error(String(localized: "введите название хотспота.")); return }
         check = await Task.detached { Self.scan(ssid: name) }.value
     }
 
@@ -139,14 +139,14 @@ final class HotspotFailover: NSObject, CLLocationManagerDelegate {
     func savePassword(_ password: String) {
         let clean = ssid.trimmingCharacters(in: .whitespaces)
         guard !clean.isEmpty, !password.isEmpty else { return }
-        message = SecretStore.set(password, account: HotspotPolicy.account(for: clean)) ? "Пароль сохранён в связке ключей." : "Не удалось сохранить пароль."
+        message = SecretStore.set(password, account: HotspotPolicy.account(for: clean)) ? String(localized: "Пароль сохранён в связке ключей.") : String(localized: "Не удалось сохранить пароль.")
         refreshPassword()
     }
 
     func forget() {
         SecretStore.delete(HotspotPolicy.account(for: ssid))
         refreshPassword()
-        message = "Пароль удалён."
+        message = String(localized: "Пароль удалён.")
     }
 
     /// Названия сетей, к которым этот Mac уже подключался. macOS скрывает названия без доступа к геопозиции.
@@ -186,7 +186,7 @@ final class HotspotFailover: NSObject, CLLocationManagerDelegate {
         if satisfied {
             retry?.cancel()
             if let since = outageSince {
-                message = "Сеть вернулась через \(Int(Date().timeIntervalSince(since).rounded())) с."
+                message = String(localized: "Сеть вернулась через \(Int(Date().timeIntervalSince(since).rounded())) с.")
             }
             outageSince = nil
             attempts = 0
@@ -212,20 +212,20 @@ final class HotspotFailover: NSObject, CLLocationManagerDelegate {
         attempts += 1
         let name = ssid.trimmingCharacters(in: .whitespaces)
         let result = await Task.detached { Self.join(ssid: name, password: password) }.value
-        message = result ?? "Подключаюсь к «\(name)»…"
+        message = result ?? String(localized: "Подключаюсь к «\(name)»…")
         schedule(after: HotspotPolicy.delay(afterAttempt: attempts))
     }
 
     /// nil: подключение отправлено. Иначе причина неудачи.
     nonisolated private static func join(ssid: String, password: String) -> String? {
-        guard let interface = CWWiFiClient.shared().interface() else { return "Не найден адаптер Wi-Fi." }
+        guard let interface = CWWiFiClient.shared().interface() else { return String(localized: "Не найден адаптер Wi-Fi.") }
         do {
             let networks = try interface.scanForNetworks(withSSID: Data(ssid.utf8))
-            guard let network = networks.first else { return "Сеть «\(ssid)» не найдена: iPhone далеко или хотспот выключен." }
+            guard let network = networks.first else { return String(localized: "Сеть «\(ssid)» не найдена: iPhone далеко или хотспот выключен.") }
             try interface.associate(to: network, password: password)
             return nil
         } catch {
-            return "Не удалось подключиться: \(error.localizedDescription)"
+            return String(localized: "Не удалось подключиться: \(error.localizedDescription)")
         }
     }
 }
@@ -241,9 +241,9 @@ struct HotspotSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Если Wi-Fi пропал").font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 12).padding(.top, 4)
-            caption("Во время режима «не засыпать» Visor сам подключится к хотспоту iPhone. На Mac включите «Системные настройки → Wi-Fi → Запрашивать подключение к точкам доступа → Автоматически», на iPhone «Режим модема».")
+            caption(String(localized: "Во время режима «не засыпать» Visor сам подключится к хотспоту iPhone. На Mac включите «Системные настройки → Wi-Fi → Запрашивать подключение к точкам доступа → Автоматически», на iPhone «Режим модема»."))
             statusCard
-            field("Название хотспота", text: Binding(get: { hotspot.ssid }, set: { hotspot.ssid = $0 }))
+            field(String(localized: "Название хотспота"), text: Binding(get: { hotspot.ssid }, set: { hotspot.ssid = $0 }))
             let hints = HotspotPolicy.suggestions(for: hotspot.ssid, among: known).filter { $0 != hotspot.ssid }.prefix(4)
             if !hints.isEmpty {
                 HStack(spacing: 6) {
@@ -265,8 +265,8 @@ struct HotspotSettings: View {
                             .frame(width: 24, height: 24).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .hint(showPassword ? "Скрыть пароль" : "Показать пароль")
-                    .accessibilityLabel(showPassword ? "Скрыть пароль" : "Показать пароль")
+                    .hint(showPassword ? String(localized: "Скрыть пароль") : String(localized: "Показать пароль"))
+                    .accessibilityLabel(showPassword ? String(localized: "Скрыть пароль") : String(localized: "Показать пароль"))
                 }
                 .padding(.horizontal, 10).frame(height: 30)
                 .background(Palette.hover, in: RoundedRectangle(cornerRadius: 8))
@@ -275,11 +275,11 @@ struct HotspotSettings: View {
                 if hotspot.hasPassword { Button("Забыть") { hotspot.forget() }.buttonStyle(VisorButtonStyle()) }
             }
             .padding(.horizontal, 12)
-            SettingRow(title: "Доступ к названиям сетей", subtitle: hotspot.locationAllowed ? "выдан" : "без него macOS прячет названия") {
+            SettingRow(title: String(localized: "Доступ к названиям сетей"), subtitle: hotspot.locationAllowed ? String(localized: "выдан") : String(localized: "без него macOS прячет названия")) {
                 if !hotspot.locationAllowed { Button("Разрешить") { hotspot.requestLocation() }.buttonStyle(VisorButtonStyle()) }
             }
             if let message = hotspot.message { caption(message, color: Palette.text) }
-            caption("Visor использует доступ только чтобы найти сеть по названию, места не читает. Пароль хранится в связке ключей и никуда не отправляется.")
+            caption(String(localized: "Visor использует доступ только чтобы найти сеть по названию, места не читает. Пароль хранится в связке ключей и никуда не отправляется."))
         }
         .task {
             hotspot.refreshLocation()
@@ -301,7 +301,7 @@ struct HotspotSettings: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Circle().fill(ready ? AgentState.done.color : AgentState.waiting.color).frame(width: 8, height: 8)
-                Text(ready ? "Готов к подключению" : "Не настроено").font(.system(size: 13, weight: .semibold))
+                Text(ready ? String(localized: "Готов к подключению") : String(localized: "Не настроено")).font(.system(size: 13, weight: .semibold))
             }
             ForEach(steps, id: \.title) { step in
                 HStack(spacing: 6) {
@@ -318,7 +318,7 @@ struct HotspotSettings: View {
                 Text(currentText(connected: connected)).font(.system(size: 12))
             }
             HStack(spacing: 8) {
-                Button(hotspot.checking ? "Ищу…" : "Проверить хотспот") { Task { await hotspot.runCheck() } }
+                Button(hotspot.checking ? String(localized: "Ищу…") : String(localized: "Проверить хотспот")) { Task { await hotspot.runCheck() } }
                     .buttonStyle(VisorButtonStyle()).disabled(hotspot.checking || name.isEmpty)
                 if let check = hotspot.check {
                     Text(check.text).font(.system(size: 11.5)).foregroundStyle(check.ok ? AgentState.done.color : AgentState.waiting.color)
@@ -334,8 +334,8 @@ struct HotspotSettings: View {
     }
 
     private func currentText(connected: Bool) -> String {
-        if let current = hotspot.currentSSID { return connected ? "Сейчас подключён к хотспоту: \(current)" : "Сейчас в сети: \(current)" }
-        return hotspot.locationAllowed ? "Сейчас не подключён к Wi-Fi" : "Название текущей сети скрыто: нужен доступ к названиям сетей"
+        if let current = hotspot.currentSSID { return connected ? String(localized: "Сейчас подключён к хотспоту: \(current)") : String(localized: "Сейчас в сети: \(current)") }
+        return hotspot.locationAllowed ? String(localized: "Сейчас не подключён к Wi-Fi") : String(localized: "Название текущей сети скрыто: нужен доступ к названиям сетей")
     }
 
     private func field(_ title: String, text: Binding<String>) -> some View {

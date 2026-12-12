@@ -41,7 +41,7 @@ final class PlaylistLibrary {
         if sourceID == MediaSource.spotify.id {
             guard SpotifyConnect.shared.signedIn else {
                 items = []
-                message = "Чтобы видеть плейлисты Spotify, войдите в Spotify (кнопка «Где играет»)."
+                message = String(localized: "Чтобы видеть плейлисты Spotify, войдите в Spotify (кнопка «Где играет»).")
                 return
             }
             var all: [Item] = []
@@ -50,7 +50,7 @@ final class PlaylistLibrary {
             while offset < 200 {
                 guard let (code, data) = try? await SpotifyConnect.shared.call("GET", "/me/playlists?limit=50&offset=\(offset)", body: nil),
                       code == 200 else {
-                    if all.isEmpty { message = "Spotify не отдал список плейлистов. Попробуйте «Обновить»." }
+                    if all.isEmpty { message = String(localized: "Spotify не отдал список плейлистов. Попробуйте «Обновить».") }
                     break
                 }
                 let page = Self.parseSpotify(data)
@@ -67,19 +67,19 @@ final class PlaylistLibrary {
             """
             let output = await Shell.run("/usr/bin/osascript", ["-e", script]) ?? ""
             items = Self.parseAppleNames(output)
-            if items.isEmpty { message = "В Музыке нет своих плейлистов, или Visor не получил доступ к Музыке." }
+            if items.isEmpty { message = String(localized: "В Музыке нет своих плейлистов, или Visor не получил доступ к Музыке.") }
         } else if let track = PlayerController.shared.nowPlaying, track.source.id == sourceID, WebMusic.service(track.source) != nil {
             switch await WebMusic.playlists(track, withTrack: false) {
             case .success(let lists):
                 items = lists.map { Item(id: $0.id, name: $0.name, tracks: $0.count, owner: nil) }
-                if items.isEmpty { message = "Плейлистов пока нет." }
+                if items.isEmpty { message = String(localized: "Плейлистов пока нет.") }
             case .failure(let failure):
                 items = []
                 message = failure.text
             }
         } else {
             items = []
-            message = "Плейлисты включаются для Spotify, Музыки, Яндекс Музыки, YouTube Music и SoundCloud."
+            message = String(localized: "Плейлисты включаются для Spotify, Музыки, Яндекс Музыки, YouTube Music и SoundCloud.")
         }
         loaded = (sourceID, Date())
     }
@@ -95,7 +95,7 @@ final class PlaylistLibrary {
         } else {
             await MusicSearchModel.launchInBackground(MediaSource.appleMusic.bundleID)
             let result = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"Music\" to play playlist \(MusicSearchModel.quoted(item.name))\nreturn \"ok\""])
-            if result?.contains("ok") != true { message = "Музыка не включила «\(item.name)»."; return }
+            if result?.contains("ok") != true { message = String(localized: "Музыка не включила «\(item.name)»."); return }
         }
         playingID = item.id
     }
@@ -125,7 +125,7 @@ final class PlaylistLibrary {
             while offset < 500 {
                 guard let (code, data) = try? await SpotifyConnect.shared.call("GET", "/playlists/\(item.id)/items?limit=50&offset=\(offset)", body: nil),
                       code == 200, let page = Self.parseSpotifySongs(data) else {
-                    if found.isEmpty { message = "Spotify не отдал песни плейлиста. Попробуйте ещё раз." }
+                    if found.isEmpty { message = String(localized: "Spotify не отдал песни плейлиста. Попробуйте ещё раз.") }
                     break
                 }
                 found += page.songs
@@ -145,7 +145,7 @@ final class PlaylistLibrary {
         // Пока шла загрузка, могли открыть другой плейлист или вернуться к списку.
         guard opened == item else { return }
         songs = found.enumerated().map { Song(id: $1.id, title: $1.title, artist: $1.artist, index: $0 + 1) }
-        if songs.isEmpty, message == nil { message = "В плейлисте нет песен, или сервис их не отдал." }
+        if songs.isEmpty, message == nil { message = String(localized: "В плейлисте нет песен, или сервис их не отдал.") }
     }
 
     /// Включает выбранную песню. Плейлист остаётся очередью: после неё идут его следующие песни.
@@ -160,7 +160,7 @@ final class PlaylistLibrary {
         } else {
             await MusicSearchModel.launchInBackground(MediaSource.appleMusic.bundleID)
             let result = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"Music\" to play track \(song.index) of playlist \(MusicSearchModel.quoted(item.name))\nreturn \"ok\""])
-            if result?.contains("ok") != true { message = "Музыка не включила «\(song.title)»."; return }
+            if result?.contains("ok") != true { message = String(localized: "Музыка не включила «\(song.title)»."); return }
         }
         playingID = item.id
     }
@@ -231,7 +231,7 @@ struct PlaylistsScreen: View {
                             .background(Palette.hover, in: Circle()).contentShape(Circle())
                     }
                     .buttonStyle(PressStyle())
-                    .hint("К плейлистам", nil)
+                    .hint(String(localized: "К плейлистам"), nil)
                     Text(opened.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     if !library.songs.isEmpty {
                         Text("\(library.songs.count) \(Self.songs(library.songs.count))").font(.system(size: 11.5)).foregroundStyle(Palette.muted)
@@ -251,7 +251,7 @@ struct PlaylistsScreen: View {
                 }
                 .font(.system(size: 12)).disabled(library.loading)
                 .opacity(library.opened == nil ? 1 : 0).allowsHitTesting(library.opened == nil)
-                .hint("Обновить список", "Перечитать плейлисты и то, в каких из них есть песня.")
+                .hint(String(localized: "Обновить список"), String(localized: "Перечитать плейлисты и то, в каких из них есть песня."))
                 Button {
                     library.close()
                     player.showPlaylists = false
@@ -260,13 +260,13 @@ struct PlaylistsScreen: View {
                         .background(Palette.hover, in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .hint("Назад к плееру", nil, keys: ["Esc"])
+                .hint(String(localized: "Назад к плееру"), nil, keys: ["Esc"])
             }
             if let opened = library.opened {
                 if library.songsLoading {
                     ProgressView().controlSize(.small).frame(maxHeight: .infinity)
                 } else if library.songs.isEmpty {
-                    Text(library.message ?? "Песен нет.")
+                    Text(library.message ?? String(localized: "Песен нет."))
                         .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                         .frame(maxWidth: 420, maxHeight: .infinity)
                 } else {
@@ -279,7 +279,7 @@ struct PlaylistsScreen: View {
             } else if library.loading && library.items.isEmpty {
                 ProgressView().controlSize(.small).frame(maxHeight: .infinity)
             } else if library.items.isEmpty {
-                Text(library.message ?? "Плейлистов нет.")
+                Text(library.message ?? String(localized: "Плейлистов нет."))
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                     .frame(maxWidth: 420, maxHeight: .infinity)
             } else {
@@ -300,7 +300,7 @@ struct PlaylistsScreen: View {
 
     private func summary(_ track: NowPlaying) -> String {
         let count = actions.playlists.filter { actions.contains(track, in: $0) }.count
-        return count == 0 ? "«\(track.title)» ещё ни в одном" : "«\(track.title)» есть в \(count)"
+        return count == 0 ? String(localized: "«\(track.title)» ещё ни в одном") : String(localized: "«\(track.title)» есть в \(count)")
     }
 
     private func row(_ item: PlaylistLibrary.Item) -> some View {
@@ -328,7 +328,7 @@ struct PlaylistsScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .hint("Включить «\(item.name)»", "Плейлист заиграет с начала.")
+            .hint(String(localized: "Включить «\(item.name)»"), String(localized: "Плейлист заиграет с начала."))
             Button {
                 Task { await library.open(item, sourceID: sourceID) }
             } label: {
@@ -336,7 +336,7 @@ struct PlaylistsScreen: View {
                     .frame(width: 34, height: 40).contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .hint("Песни плейлиста", "Открыть «\(item.name)» и включить любую песню из него.")
+            .hint(String(localized: "Песни плейлиста"), String(localized: "Открыть «\(item.name)» и включить любую песню из него."))
             songToggle(item)
         }
         .background(RoundedRectangle(cornerRadius: 10).fill(Palette.card))
@@ -377,7 +377,7 @@ struct PlaylistsScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .hint("Включить «\(song.title)»", "Дальше пойдут следующие песни плейлиста.")
+        .hint(String(localized: "Включить «\(song.title)»"), String(localized: "Дальше пойдут следующие песни плейлиста."))
     }
 
     /// Добавить или убрать играющую песню. Только в своих и общих плейлистах: в чужие Spotify писать не даёт.
@@ -399,8 +399,8 @@ struct PlaylistsScreen: View {
             }
             .buttonStyle(PressStyle())
             .disabled(actions.busy || (inside && !removable))
-            .hint(inside ? "Убрать песню" : "Добавить песню",
-                  inside ? "«\(track.title)» уже в «\(item.name)». Нажмите, чтобы убрать." : "Добавить «\(track.title)» в «\(item.name)».")
+            .hint(inside ? String(localized: "Убрать песню") : String(localized: "Добавить песню"),
+                  inside ? String(localized: "«\(track.title)» уже в «\(item.name)». Нажмите, чтобы убрать.") : String(localized: "Добавить «\(track.title)» в «\(item.name)»."))
         }
     }
 
@@ -410,6 +410,7 @@ struct PlaylistsScreen: View {
     }
 
     nonisolated static func songs(_ n: Int) -> String {
+        guard L10n.russian else { return n == 1 ? "song" : "songs" }
         let mod10 = n % 10, mod100 = n % 100
         if mod10 == 1 && mod100 != 11 { return "песня" }
         if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "песни" }

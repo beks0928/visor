@@ -50,10 +50,10 @@ enum CIState: Equatable, Sendable {
 
     var title: String {
         switch self {
-        case .unknown: "нет проверок"
-        case .running: "идут"
-        case .passing: "прошли"
-        case .failing: "упали"
+        case .unknown: String(localized: "нет проверок")
+        case .running: String(localized: "идут")
+        case .passing: String(localized: "прошли")
+        case .failing: String(localized: "упали")
         }
     }
 }
@@ -75,11 +75,11 @@ enum DeployState: Equatable, Sendable {
 
     var title: String {
         switch self {
-        case .ready: "готов"
-        case .building: "собирается"
-        case .queued: "в очереди"
-        case .error: "ошибка"
-        case .canceled: "отменён"
+        case .ready: String(localized: "готов")
+        case .building: String(localized: "собирается")
+        case .queued: String(localized: "в очереди")
+        case .error: String(localized: "ошибка")
+        case .canceled: String(localized: "отменён")
         }
     }
 }
@@ -257,9 +257,9 @@ final class DevServices {
         guard let token = SecretStore.get("github") else { return }
         if case .loaded = pulls {} else { pulls = .loading }
         do { pulls = .loaded(try await DevAPI.fetchPulls(token: token)) } catch DevAPI.Failure.token {
-            pulls = .failed("GitHub не принял токен. Создайте новый и вставьте заново.")
+            pulls = .failed(String(localized: "GitHub не принял токен. Создайте новый и вставьте заново."))
         } catch {
-            pulls = .failed("Нет связи с GitHub.")
+            pulls = .failed(String(localized: "Нет связи с GitHub."))
         }
     }
 
@@ -267,9 +267,9 @@ final class DevServices {
         guard let token = SecretStore.get("vercel") else { return }
         if case .loaded = deployments {} else { deployments = .loading }
         do { deployments = .loaded(try await DevAPI.fetchDeployments(token: token)) } catch DevAPI.Failure.token {
-            deployments = .failed("Vercel не принял токен. Создайте новый и вставьте заново.")
+            deployments = .failed(String(localized: "Vercel не принял токен. Создайте новый и вставьте заново."))
         } catch {
-            deployments = .failed("Нет связи с Vercel.")
+            deployments = .failed(String(localized: "Нет связи с Vercel."))
         }
     }
 

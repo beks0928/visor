@@ -6,6 +6,11 @@ import SwiftUI
 struct VisorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    init() {
+        // Прежние установки остаются на русском: язык записывается до первой переведённой строки.
+        AppLanguage.migrateExistingInstall()
+    }
+
     var body: some Scene {
         // Окон нет: всё живёт в острове и в строке меню.
         Settings { EmptyView() }
@@ -137,17 +142,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image?.isTemplate = true
         }
         let menu = NSMenu()
-        let toggle = NSMenuItem(title: "Открыть остров", action: #selector(toggleIsland), keyEquivalent: " ")
+        let toggle = NSMenuItem(title: String(localized: "Открыть остров"), action: #selector(toggleIsland), keyEquivalent: " ")
         toggle.keyEquivalentModifierMask = [.option]
         toggle.target = self
         menu.addItem(toggle)
         menu.addItem(.separator())
         if Feedback.repository != nil {
-            let report = NSMenuItem(title: "Сообщить о проблеме…", action: #selector(reportProblem), keyEquivalent: "")
+            let report = NSMenuItem(title: String(localized: "Сообщить о проблеме…"), action: #selector(reportProblem), keyEquivalent: "")
             report.target = self
             menu.addItem(report)
         }
-        let quit = NSMenuItem(title: "Выйти из Visor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: String(localized: "Выйти из Visor"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
         menu.delegate = self
         item.menu = menu
@@ -171,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension AppDelegate: NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
-        toggleItem?.title = IslandController.shared.model.isOpen ? "Свернуть остров" : "Открыть остров"
+        toggleItem?.title = IslandController.shared.model.isOpen ? String(localized: "Свернуть остров") : String(localized: "Открыть остров")
     }
 }
 

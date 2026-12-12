@@ -17,7 +17,7 @@ private enum PlanFormat {
 
     private static func formatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = L10n.locale
         formatter.dateFormat = format
         return formatter
     }
@@ -28,9 +28,9 @@ private enum PlanFormat {
     static func dayName(_ date: Date, now: Date = Date()) -> String {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
         switch days {
-        case 0: return "сегодня"
-        case 1: return "завтра"
-        case 2: return "послезавтра"
+        case 0: return String(localized: "сегодня")
+        case 1: return String(localized: "завтра")
+        case 2: return String(localized: "послезавтра")
         default:
             let text = formatter("EEE d MMMM").string(from: date)
             return text.prefix(1).uppercased() + text.dropFirst()
@@ -41,7 +41,7 @@ private enum PlanFormat {
     static func dayNumber(_ date: Date) -> String { formatter("d").string(from: date) }
 
     static func range(_ event: CalendarEvent) -> String {
-        event.isAllDay ? "весь день" : "\(hhmm(event.start))–\(hhmm(event.end))"
+        event.isAllDay ? String(localized: "весь день") : "\(hhmm(event.start))–\(hhmm(event.end))"
     }
 
     static func overlaps(_ event: CalendarEvent, day: Date) -> Bool {
@@ -132,17 +132,17 @@ struct PlansPage: View {
 
     private var previewLine: String? {
         guard !input.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        guard let parsed = QuickParser.parse(input) else { return "Добавьте название." }
+        guard let parsed = QuickParser.parse(input) else { return String(localized: "Добавьте название.") }
         if let start = parsed.start {
             let end = start.addingTimeInterval(TimeInterval(parsed.durationMinutes * 60))
             let when = "\(PlanFormat.dayName(start)) \(PlanFormat.hhmm(start))–\(PlanFormat.hhmm(end))"
             if calendar.access == .granted {
-                return "Событие «\(parsed.title)», \(when), календарь «\(calendar.destinationName ?? "по умолчанию")». Enter добавит."
+                return String(localized: "Событие «\(parsed.title)», \(when), календарь «\(calendar.destinationName ?? String(localized: "по умолчанию"))». Enter добавит.")
             }
-            return "Календарь не подключён: «\(parsed.title)» (\(when)) добавится как дело."
+            return String(localized: "Календарь не подключён: «\(parsed.title)» (\(when)) добавится как дело.")
         }
         let target = parsed.horizon() ?? horizon
-        return "Дело «\(parsed.title)» в списке «\(target.title)». Enter добавит."
+        return String(localized: "Дело «\(parsed.title)» в списке «\(target.title)». Enter добавит.")
     }
 
     private func submit() {
@@ -151,15 +151,15 @@ struct PlansPage: View {
         if parsed.isEvent, calendar.access == .granted {
             do {
                 try calendar.create(parsed)
-                notice = "Добавлено в календарь «\(calendar.destinationName ?? "по умолчанию")»"
+                notice = String(localized: "Добавлено в календарь «\(calendar.destinationName ?? String(localized: "по умолчанию"))»")
             } catch {
-                notice = "Не получилось добавить событие: \(error.localizedDescription)"
+                notice = String(localized: "Не получилось добавить событие: \(error.localizedDescription)")
                 return
             }
         } else {
             let title = parsed.isEvent ? "\(parsed.title) · \(PlanFormat.dayName(parsed.start ?? Date())) \(PlanFormat.hhmm(parsed.start ?? Date()))" : parsed.title
             plans.add(title: title, horizon: parsed.horizon() ?? horizon, due: parsed.date)
-            notice = "Добавлено в дела"
+            notice = String(localized: "Добавлено в дела")
         }
         input = ""
         reload()
@@ -200,14 +200,14 @@ struct PlansPage: View {
     @ViewBuilder
     private var dayContent: some View {
         if let next = calendar.nextEvent() { MeetingCard(event: next) }
-        label("События сегодня")
+        label(String(localized: "События сегодня"))
         let today = events.filter { PlanFormat.overlaps($0, day: Date()) }
         if today.isEmpty {
-            hint(calendar.access == .granted ? "Событий нет." : "События появятся после подключения календаря.")
+            hint(calendar.access == .granted ? String(localized: "Событий нет.") : String(localized: "События появятся после подключения календаря."))
         } else {
             ForEach(today) { EventRow(event: $0) }
         }
-        tasksSection(.day, title: "Дела на сегодня")
+        tasksSection(.day, title: String(localized: "Дела на сегодня"))
     }
 
     // MARK: Неделя
@@ -221,12 +221,12 @@ struct PlansPage: View {
             let dayEvents = events.filter { PlanFormat.overlaps($0, day: day) }
             label(PlanFormat.dayName(day))
             if dayEvents.isEmpty {
-                hint("Свободно")
+                hint(String(localized: "Свободно"))
             } else {
                 ForEach(dayEvents) { EventRow(event: $0) }
             }
         }
-        tasksSection(.week, title: "Дела на неделю")
+        tasksSection(.week, title: String(localized: "Дела на неделю"))
     }
 
     // MARK: Месяц
@@ -252,7 +252,7 @@ struct PlansPage: View {
             Spacer()
         }
         HStack(spacing: 4) {
-            ForEach(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"], id: \.self) {
+            ForEach([String(localized: "Пн"), String(localized: "Вт"), String(localized: "Ср"), String(localized: "Чт"), String(localized: "Пт"), String(localized: "Сб"), String(localized: "Вс")], id: \.self) {
                 Text($0).font(.system(size: 11)).foregroundStyle(Palette.muted).frame(maxWidth: .infinity)
             }
         }
@@ -268,8 +268,8 @@ struct PlansPage: View {
         }
         label(PlanFormat.dayName(selectedDay))
         let dayEvents = events.filter { PlanFormat.overlaps($0, day: selectedDay) }
-        if dayEvents.isEmpty { hint("Событий нет.") } else { ForEach(dayEvents) { EventRow(event: $0) } }
-        tasksSection(.month, title: "Дела на месяц")
+        if dayEvents.isEmpty { hint(String(localized: "Событий нет.")) } else { ForEach(dayEvents) { EventRow(event: $0) } }
+        tasksSection(.month, title: String(localized: "Дела на месяц"))
     }
 
     private func dayCell(_ day: Date, today: Date) -> some View {
@@ -304,9 +304,9 @@ struct PlansPage: View {
                 .background(Circle().fill(Palette.card))
                 .contentShape(Circle())
         }
-        .hint(value < 0 ? "Прошлый месяц" : "Следующий месяц")
+        .hint(value < 0 ? String(localized: "Прошлый месяц") : String(localized: "Следующий месяц"))
         .buttonStyle(.plain)
-        .accessibilityLabel(value < 0 ? "Прошлый месяц" : "Следующий месяц")
+        .accessibilityLabel(value < 0 ? String(localized: "Прошлый месяц") : String(localized: "Следующий месяц"))
     }
 
     // MARK: Общее
@@ -316,7 +316,7 @@ struct PlansPage: View {
         label(title)
         let list = plans.tasks(in: target)
         if list.isEmpty {
-            hint("Пока пусто. Напишите дело в строке выше и нажмите Enter.")
+            hint(String(localized: "Пока пусто. Напишите дело в строке выше и нажмите Enter."))
         } else {
             ForEach(list) { TaskRow(task: $0, plans: plans) }
         }
@@ -377,8 +377,8 @@ struct TaskRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .hint(task.done ? "Вернуть в дела" : "Отметить сделанным")
-            .accessibilityLabel(task.done ? "Снять отметку" : "Отметить сделанным")
+            .hint(task.done ? String(localized: "Вернуть в дела") : String(localized: "Отметить сделанным"))
+            .accessibilityLabel(task.done ? String(localized: "Снять отметку") : String(localized: "Отметить сделанным"))
             Text(task.title)
                 .font(.system(size: 13))
                 .foregroundStyle(task.done ? Palette.muted : Color.white)
@@ -396,7 +396,7 @@ struct TaskRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .hint("Удалить дело")
+            .hint(String(localized: "Удалить дело"))
             .accessibilityLabel("Удалить дело")
         }
         .padding(.horizontal, 10)
@@ -417,7 +417,7 @@ struct MeetingCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ближайшая встреча").font(.system(size: 11)).foregroundStyle(Palette.muted)
                     Text(event.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    Text(started ? "идёт сейчас · до \(PlanFormat.hhmm(event.end))" : "через \(PlanFormat.humanMinutes(minutes)) · в \(PlanFormat.hhmm(event.start))")
+                    Text(started ? String(localized: "идёт сейчас · до \(PlanFormat.hhmm(event.end))") : String(localized: "через \(PlanFormat.humanMinutes(minutes)) · в \(PlanFormat.hhmm(event.start))"))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                 }
@@ -436,10 +436,10 @@ struct MeetingCard: View {
 extension PlanFormat {
     /// 42 мин, 1 ч 05 мин, 3 ч.
     static func humanMinutes(_ minutes: Int) -> String {
-        if minutes < 60 { return "\(max(minutes, 1)) мин" }
+        if minutes < 60 { return String(localized: "\(max(minutes, 1)) мин") }
         let hours = minutes / 60, rest = minutes % 60
-        if hours >= 24 { return "\(hours / 24) д" }
-        return rest == 0 ? "\(hours) ч" : "\(hours) ч \(String(format: "%02d", rest)) мин"
+        if hours >= 24 { return String(localized: "\(hours / 24) д") }
+        return rest == 0 ? String(localized: "\(hours) ч") : String(localized: "\(hours) ч \(String(format: "%02d", rest)) мин")
     }
 }
 
@@ -449,14 +449,14 @@ struct AccessCard: View {
     var body: some View {
         let denied = calendar.access == .denied
         VStack(alignment: .leading, spacing: 8) {
-            Text(denied ? "Нет доступа к календарю" : "Календарь не подключён").font(.system(size: 13, weight: .semibold))
+            Text(denied ? String(localized: "Нет доступа к календарю") : String(localized: "Календарь не подключён")).font(.system(size: 13, weight: .semibold))
             Text(denied
-                 ? "Разрешите доступ в настройках macOS: Конфиденциальность и безопасность, Календари."
-                 : "Visor покажет ближайшие встречи и добавит события из строки ввода. Дела работают и без календаря.")
+                 ? String(localized: "Разрешите доступ в настройках macOS: Конфиденциальность и безопасность, Календари.")
+                 : String(localized: "Visor покажет ближайшие встречи и добавит события из строки ввода. Дела работают и без календаря."))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.muted)
             HStack(spacing: 8) {
-                Button(denied ? "Открыть настройки" : "Разрешить доступ") {
+                Button(denied ? String(localized: "Открыть настройки") : String(localized: "Разрешить доступ")) {
                     if denied {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
                             NSWorkspace.shared.open(url)
@@ -486,7 +486,7 @@ struct MeetingCapsule: View {
             if let event = calendar.imminentEvent(at: context.date) {
                 let started = event.start <= context.date
                 let title = event.title.count > 10 ? String(event.title.prefix(9)) + "…" : event.title
-                Text(started ? "идёт · \(title)" : "\(PlanFormat.hhmm(event.start)) \(title)")
+                Text(started ? String(localized: "идёт · \(title)") : "\(PlanFormat.hhmm(event.start)) \(title)")
                     .font(.system(size: 10.5, design: .rounded).monospacedDigit())
                     .fixedSize()
                     .padding(.horizontal, 9)

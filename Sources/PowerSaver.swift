@@ -74,17 +74,17 @@ final class PowerSaver {
         guard action != .none else { return }
         await checkRule()
         guard ruleReady == true else {
-            message = "Нужно правило, которое разрешает менять режим энергосбережения без пароля."
+            message = String(localized: "Нужно правило, которое разрешает менять режим энергосбережения без пароля.")
             return
         }
         let result = await LidAwake.run(LidPmset.sudo, PowerSaverPolicy.arguments(on: action == .enable))
         guard result.status == 0 else {
-            message = "Не получилось переключить энергосбережение: \(result.output.trimmingCharacters(in: .whitespacesAndNewlines))"
+            message = String(localized: "Не получилось переключить энергосбережение: \(result.output.trimmingCharacters(in: .whitespacesAndNewlines))")
             return
         }
         setOwned(action == .enable)
-        message = action == .enable ? "Заряд \(battery.percent) %: включён режим энергосбережения."
-            : "Режим энергосбережения выключен: Mac на зарядке или заряд поднялся."
+        message = action == .enable ? String(localized: "Заряд \(battery.percent) %: включён режим энергосбережения.")
+            : String(localized: "Режим энергосбережения выключен: Mac на зарядке или заряд поднялся.")
     }
 
     private func setOwned(_ value: Bool) {
@@ -251,24 +251,24 @@ struct PowerExtrasSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SettingRow(title: "Энергосбережение ниже") {
+            SettingRow(title: String(localized: "Энергосбережение ниже")) {
                 StepSlider(value: saver.level, range: PowerSaverPolicy.levelRange, step: 2,
-                           label: { $0 == 0 ? "Выкл" : "\($0) %" }) { saver.level = $0 }
-                .hint("Порог энергосбережения", "Шаг 2 %. В самом начале — «Выкл».")
+                           label: { $0 == 0 ? String(localized: "Выкл") : "\($0) %" }) { saver.level = $0 }
+                .hint(String(localized: "Порог энергосбережения"), String(localized: "Шаг 2 %. В самом начале — «Выкл»."))
             }
             if saver.level > 0, saver.ruleReady == false {
-                SettingRow(title: "Разрешение", subtitle: "macOS спросит пароль один раз") {
+                SettingRow(title: String(localized: "Разрешение"), subtitle: String(localized: "macOS спросит пароль один раз")) {
                     Button("Разрешить без пароля") { Task { await LidAwake.shared.installRule() } }
                         .buttonStyle(VisorButtonStyle()).disabled(LidAwake.shared.busy)
                 }
             }
             if let message = saver.message { caption(message, color: Palette.text) }
-            caption("Работает только пока крышка закрыта, а режим «не засыпать» включён. Выключается сам, когда крышку открыли, Mac встал на зарядку или заряд поднялся на 5 % выше порога. Включённый вами вручную режим Visor не трогает.")
-            SettingRow(title: "Выключать звук при закрытой крышке", subtitle: "вернётся при открытии",
+            caption(String(localized: "Работает только пока крышка закрыта, а режим «не засыпать» включён. Выключается сам, когда крышку открыли, Mac встал на зарядку или заряд поднялся на 5 % выше порога. Включённый вами вручную режим Visor не трогает."))
+            SettingRow(title: String(localized: "Выключать звук при закрытой крышке"), subtitle: String(localized: "вернётся при открытии"),
                        toggle: Binding(get: { actions.muteOnClose }, set: { actions.muteOnClose = $0 }))
-            SettingRow(title: "Замораживать остальные программы", subtitle: "при закрытой крышке",
+            SettingRow(title: String(localized: "Замораживать остальные программы"), subtitle: String(localized: "при закрытой крышке"),
                        toggle: Binding(get: { actions.freezeOthers }, set: { actions.freezeOthers = $0 }))
-            caption("Замораживаются все программы, кроме отмеченных ниже, вместе с их фоновыми процессами. Они не греют Mac, а при открытии крышки продолжают с того же места. Программы Apple, Visor и Терминал не трогаются. Загрузки и звонки в замороженной программе остановятся: отметьте всё, что должно работать, например Claude.")
+            caption(String(localized: "Замораживаются все программы, кроме отмеченных ниже, вместе с их фоновыми процессами. Они не греют Mac, а при открытии крышки продолжают с того же места. Программы Apple, Visor и Терминал не трогаются. Загрузки и звонки в замороженной программе остановятся: отметьте всё, что должно работать, например Claude."))
             if actions.freezeOthers {
                 Text("Продолжают работать").font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 12).padding(.top, 4)
                 ForEach(apps, id: \.bundle) { app in

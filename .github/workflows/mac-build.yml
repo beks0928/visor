@@ -1,0 +1,86 @@
+name: Mac build
+
+# Сборка Mac-версии без Mac: xcodegen, xcodebuild, снимки экранов на русском и английском, PNG артефактом.
+# Запуск: вручную (Actions → Mac build → Run workflow) или сам при изменениях в Sources/ и project.yml.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Sources/**'
+      - 'project.yml'
+      - '.github/workflows/mac-build.yml'
+  pull_request:
+    paths:
+      - 'Sources/**'
+      - 'project.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -v beta | sort -V | tail -1)
+          [ -n "$X" ] && sudo xcode-select -s "$X"
+          xcodebuild -version
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Сборка
+        run: |
+          set -o pipefail
+          xcodebuild -project Visor.xcodeproj -scheme Visor -configuration Debug \
+            -derivedDataPath build/dd -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY=- SWIFT_EMIT_LOC_STRINGS=YES \
+            build > build.log 2>&1 || { grep -E 'error:' build.log | sort -u | head -300; exit 1; }
+          grep -E 'BUILD' build.log
+          test -x build/dd/Build/Products/Debug/Visor.app/Contents/MacOS/Visor
+
+      - name: Строки для перевода
+        if: always()
+        run: |
+          mkdir -p strings
+          find build/dd -name '*.stringsdata' -exec cp {} strings/ \; || true
+          ls strings | wc -l
+          for f in strings/*.stringsdata; do echo "@@SD $(basename "$f")"; (plutil -convert json -o - "$f" 2>/dev/null || cat "$f"); echo; done
+
+      - name: Снимки
+        if: success()
+        run: |
+          APP=build/dd/Build/Products/Debug/Visor.app/Contents/MacOS/Visor
+          for lang in en ru; do
+            mkdir -p "snapshots/$lang"
+            ( "$APP" --snapshot "$PWD/snapshots/$lang" -AppleLanguages "($lang)" -AppleLocale "${lang}_US" & PID=$!; \
+              for i in $(seq 1 120); do kill -0 $PID 2>/dev/null || break; sleep 1; done; kill $PID 2>/dev/null || true ) || true
+            ls "snapshots/$lang" | head -100
+            cat "snapshots/$lang/errors.txt" 2>/dev/null || true
+          done
+
+      - name: Английские снимки в журнал
+        if: success()
+        run: |
+          for n in open-agents agent-question agent-plan closed-agent media-player time-pomodoro plans-week clipboard dev-system onboarding open-add settings-general; do
+            f="snapshots/en/$n.png"; [ -f "$f" ] || continue
+            echo "@@PNG $n"; base64 -i "$f" | tr -d '\n'; echo; echo "@@END"
+          done
+
+      - name: Артефакты
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visor-mac-build
+          path: |
+            snapshots
+            strings
+            build.log
+          if-no-files-found: warn

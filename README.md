@@ -1,59 +1,59 @@
 # Visor
 
-Остров в вырезе MacBook. Показывает, что делают ваши ИИ-агенты, играет музыку с текстом песен, ведёт таймеры, календарь и буфер обмена, а ещё умеет не давать Mac засыпать при закрытой крышке. Бесплатно, с открытым кодом. Интерфейс на русском. macOS 15 и новее, а также Windows 10 и 11.
+**English** · [Русский](README.ru.md)
 
-## Скачать
+An island in your MacBook notch. It shows what your AI coding agents are doing, plays music with synced lyrics, runs timers, keeps your calendar and clipboard close, and can keep your Mac awake with the lid closed. Free and open source. English and Russian interface (follows your system language). macOS 15 or later; there is also a Windows 10/11 version (Russian interface for now).
 
-| Устройство | Файл | Одной командой |
+![Agents tab: a permission request and plan limits](docs/screenshots/en-agents.png)
+
+## Download
+
+| Device | File | One command |
 |---|---|---|
-| Mac (macOS 15+) | [Visor.dmg](../../releases/latest/download/Visor.dmg) | `curl -fsSL https://raw.githubusercontent.com/beks0928/visor/main/scripts/install.sh \| bash` в Терминале |
-| Windows 10/11, обычный ноутбук или ПК | [Visor-Windows-x64.zip](../../releases/latest/download/Visor-Windows-x64.zip) | `irm https://raw.githubusercontent.com/beks0928/visor/main/windows/scripts/install.ps1 \| iex` в PowerShell |
-| Windows на ARM (Snapdragon) | [Visor-Windows-arm64.zip](../../releases/latest/download/Visor-Windows-arm64.zip) | та же команда: архитектуру она определит сама |
+| Mac (macOS 15+) | [Visor.dmg](../../releases/latest/download/Visor.dmg) | `curl -fsSL https://raw.githubusercontent.com/beks0928/visor/main/scripts/install.sh \| bash` in Terminal |
+| Windows 10/11, regular laptop or PC | [Visor-Windows-x64.zip](../../releases/latest/download/Visor-Windows-x64.zip) | `irm https://raw.githubusercontent.com/beks0928/visor/main/windows/scripts/install.ps1 \| iex` in PowerShell |
+| Windows on ARM (Snapdragon) | [Visor-Windows-arm64.zip](../../releases/latest/download/Visor-Windows-arm64.zip) | same command, it detects the architecture |
 
-Код обеих версий в этом репозитории: Mac в корне (`Sources`, SwiftUI), Windows в папке [`windows`](windows) (.NET 10 + WPF). У Windows-ноутбуков нет выреза, поэтому вместо острова сверху по центру экрана висит глазик, таблетка или оба: подробности в [windows/README.md](windows/README.md). Дальше в этом файле — про Mac.
+Both versions live in this repo: Mac at the root (`Sources`, SwiftUI), Windows in [`windows`](windows) (.NET 10 + WPF). Windows laptops have no notch, so the eye and the pill sit at the top center of the screen instead: see [windows/README.md](windows/README.md). The rest of this file is about the Mac.
 
-**Обновления.** Visor раз в сутки проверяет, вышла ли новая версия. Если да, таблетка покажет «Вышла версия X», а в «Настройки → Основные» появится кнопка «Обновить»: она запускает ту же команду установки, Visor закроется, обновится и откроется сам. Без нажатия ничего не скачивается.
+**Updates.** Once a day Visor checks for a new version. If there is one, the pill says so and Settings → General gets an Update button: it runs the same install command, and Visor closes, updates and reopens. Nothing is downloaded until you press it.
 
-![Свёрнутый остров: агент работает](docs/screenshots/island-closed.png)
+## Features
 
-![Вкладка «Агенты»: запрос разрешения и лимиты плана](docs/screenshots/agents.png)
+![Collapsed island: an agent is working, a timer is running](docs/screenshots/en-island-closed.png)
 
-![Вкладка «Время»: Pomodoro](docs/screenshots/pomodoro.png)
+![Time tab: Pomodoro](docs/screenshots/en-pomodoro.png)
 
-<!-- Сюда хорошо добавить снимки настоящего экрана: остров в вырезе, плеер, Awake. -->
+- **Agents.** Live status of Claude Code, Codex, Gemini CLI and Qwen Code in the notch. Permission requests and questions arrive in the island and you answer them right there. Plan limits, event sounds, jump to the agent's terminal window. Any other agent with hooks can be connected by hand.
+- **Player.** Spotify and Apple Music: artwork, seeking, likes, playlists, lyrics with the current line highlighted. A song playing on your phone shows up on the Mac.
+- **Awake.** Your Mac stays awake with the lid closed until you say stop: timer, battery floor, Low Power Mode, freezing other apps, switching to your iPhone hotspot when Wi-Fi drops.
+- **Plans and time.** Calendar (Google, iCloud, Exchange, .ics subscriptions), tasks, timer, stopwatch, Pomodoro, world clocks.
+- **Chat.** 10 models with your own keys: Claude, Gemini, OpenAI, DeepSeek, Qwen, Mistral, Groq, Grok, OpenRouter, Kimi.
+- **Everything else.** Clipboard history and snippets, a shelf for files and screenshots, a one-line calculator with currency rates, voice dictation (Russian), a Dev panel (CPU, ports, GitHub PRs, Vercel deploys).
+- Right-click the island to hide the eye or the pill, swap their sides, and pick what they show.
 
-## Что умеет
+## Install
 
-- **Агенты.** Статус Claude Code, Codex, Gemini CLI и Qwen Code в вырезе. Запрос разрешения приходит в остров, отвечаете там же. Лимиты плана, звуки событий. Любого другого агента с хуками можно подключить вручную.
-- **Плеер.** Spotify и Apple Music: обложка, перемотка, лайк, плейлисты, текст песен с подсветкой строки. Песня с телефона видна на Mac.
-- **Awake.** Mac не засыпает при закрытой крышке, пока вы не скажете: таймер, порог заряда, энергосбережение, заморозка лишних программ, переход на хотспот iPhone, если пропал Wi-Fi.
-- **Планы и время.** Календарь (Google, iCloud, Exchange, подписки .ics), дела, таймер, секундомер, Pomodoro, мировые часы.
-- **Чат.** 10 моделей по вашим ключам: Claude, Gemini, OpenAI, DeepSeek, Qwen, Mistral, Groq, Grok, OpenRouter, Kimi.
-- **Остальное.** Буфер обмена с историей, полка для файлов и фото, калькулятор с курсами валют, диктовка голосом, Dev-панель (порты, GitHub, Vercel, система).
-- Правый клик по острову: спрятать глазок или таблетку, поменять их местами, выбрать, что показывать.
+You need a Mac with macOS 15 or later. A notch is nice, but the island works without one.
 
-## Установка
-
-Нужен Mac с macOS 15 или новее. Лучше с вырезом, но остров работает и без него.
-
-### Одной командой (рекомендуется)
+### One command (recommended)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/beks0928/visor/main/scripts/install.sh | bash
 ```
 
-Скрипт скачивает последнюю версию, проверяет контрольную сумму, кладёт Visor в «Программы» и запускает. Файл скачивается через `curl`, поэтому macOS не показывает предупреждение «нельзя проверить разработчика».
+The script downloads the latest version, checks its checksum, puts Visor in Applications and launches it. The file comes through `curl`, so macOS doesn't show the "can't verify the developer" warning.
 
-### Образом `Visor.dmg`
+### From `Visor.dmg`
 
-1. Скачайте `Visor.dmg` со [страницы релизов](../../releases), откройте и перетащите Visor в «Программы».
-2. Если macOS не открывает программу («нельзя проверить разработчика»), нажмите на неё правой кнопкой, «Открыть» и подтвердите. Либо один раз снимите метку карантина:
+1. Download `Visor.dmg` from the [releases page](../../releases), open it and drag Visor to Applications.
+2. Releases are not notarized yet. If macOS refuses to open the app ("can't verify the developer"), right-click it, choose Open and confirm. Or remove the quarantine flag once:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Visor.app
 ```
 
-### Собрать самому
+### Build it yourself
 
 ```bash
 brew install xcodegen
@@ -61,76 +61,76 @@ git clone https://github.com/beks0928/visor.git && cd visor
 scripts/install-local.sh
 ```
 
-Скрипт собирает приложение, ставит в «Программы» и запускает. Подробности про подпись в начале `scripts/install-local.sh` и `scripts/release.sh`.
+The script builds the app, installs it to Applications and launches it. Signing details are at the top of `scripts/install-local.sh` and `scripts/release.sh`.
 
-### Удаление
+### Uninstall
 
 ```bash
 scripts/uninstall.sh
 ```
 
-Убирает приложение, его данные, агента «не засыпать» и правило sudoers. Хуки агентов отключаются кнопкой в «Настройки → Агенты».
+Removes the app, its data, the Awake helper and the sudoers rule. Agent hooks are disconnected with the button in Settings → Agents.
 
-## Первый запуск
+## First launch
 
-Visor ничего не делает без вашего разрешения и сам при входе в систему не запускается. Автозапуск включается в «Настройки → Основные → Запускать при входе в систему». Остров открывается наведением, кликом или клавишами Option+Пробел (сочетание меняется в настройках).
+Visor does nothing without your permission and doesn't start at login on its own. Turn that on in Settings → General → Launch at login. Open the island by hovering, clicking, or pressing Option+Space (you can change the shortcut).
 
 ### Spotify
 
-Лайки, плейлисты и песня с телефона идут через Spotify Web API и требуют **вашего собственного Client ID** (так делает любое приложение с открытым кодом):
+Likes, playlists and the song on your phone go through the Spotify Web API and need **your own Client ID** (as with any open-source app):
 
-1. На [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) создайте приложение. В «Redirect URI» впишите `http://127.0.0.1:8888/callback`.
-2. В Visor: «Медиа → Музыка» (раздел поиска Spotify). Вставьте Client ID и Client Secret.
-3. Нажмите «Войти в Spotify» и подтвердите все пункты в окне согласия.
+1. Create an app at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard). Set the Redirect URI to `http://127.0.0.1:8888/callback`.
+2. In Visor, open Media → Music (the Spotify search section) and paste the Client ID and Client Secret.
+3. Press Sign in to Spotify and accept every item on the consent screen.
 
-С февраля 2026 Spotify требует Premium у владельца приложения в режиме разработчика и ограничивает число пользователей. Для одного человека этого достаточно. Если что-то отвечает ошибкой, Visor пишет её причину на экране, а запросы (без токенов) лежат в `~/Library/Application Support/Visor/spotify.log`.
+Since February 2026 Spotify requires Premium for the owner of a developer-mode app and limits the number of users. That's enough for one person. When something fails, Visor shows the reason on screen, and the requests (without tokens) are logged to `~/Library/Application Support/Visor/spotify.log`.
 
-### Агенты
+### Agents
 
-«Настройки → Агенты» → «Подключить» у нужного агента. Перед записью Visor показывает, что изменится, и делает копию файла настроек. Чужие хуки не трогаются. Во вкладке «Агенты» видны три выбранных агента, остальные лежат в настройках. Для другого агента есть готовая команда хука там же.
+Settings → Agents → Connect next to the agent you use. Before writing, Visor shows exactly what will change and makes a backup of the settings file. Other hooks are left alone. The Agents tab shows three chosen agents; the rest are in settings, along with a ready-made hook command for any other agent.
 
-### Awake (при закрытой крышке)
+### Awake (lid closed)
 
-Работает как Insomnia: команда `pmset -a disablesleep`. Для неё нужно правило sudoers, которое разрешает без пароля четыре команды `pmset` (`disablesleep 1|0` и `lowpowermode 1|0`). Кнопка «Разрешить без пароля» в «Настройки → Awake» ставит его после запроса пароля macOS, один раз. Правило проверяется утилитой `visudo` перед записью. Если Insomnia уже установлена, её правило подходит для режима «не засыпать».
+Works like Insomnia: `pmset -a disablesleep`. It needs a sudoers rule that allows four `pmset` commands without a password (`disablesleep 1|0` and `lowpowermode 1|0`). The "Allow without password" button in Settings → Awake installs it after one macOS password prompt. The rule is checked with `visudo` before it's written. If Insomnia is already installed, its rule works too.
 
-Закрытый Mac в работе греется: ставьте его на твёрдую поверхность, не в сумку.
+A closed Mac under load gets warm: keep it on a hard surface, not in a bag.
 
-## Что просит доступ
+## Permissions
 
-| Доступ | Зачем | Когда спросит |
+| Access | Why | When it asks |
 |---|---|---|
-| Календарь | Планы и ближайшая встреча | Кнопка «Разрешить доступ» во вкладке «Планы» |
-| Микрофон и распознавание речи | Диктовка | Кнопка микрофона |
-| Автоматизация | Трек и кнопки Музыки и Spotify, вкладки браузеров | Вкладка «Медиа» |
-| Геопозиция | Только чтобы macOS показала названия Wi-Fi сетей для хотспота. Места Visor не читает | Кнопка «Разрешить» в Awake |
-| Пароль администратора | Правило sudoers для «не засыпать» | Кнопка «Разрешить без пароля» в Awake |
-| Рабочий стол | Снимки экрана на полку | Первый снимок экрана |
+| Calendar | Plans and your next meeting | Allow access button on the Plans tab |
+| Microphone and speech recognition | Dictation | The microphone button |
+| Automation | Track info and controls for Music and Spotify, browser tabs | Media tab |
+| Location | Only so macOS shows Wi-Fi network names for the hotspot. Visor never reads where you are | Allow button in Awake |
+| Administrator password | The sudoers rule for Awake | Allow without password button in Awake |
+| Desktop folder | Screenshots on the shelf | Your first screenshot |
 
-## Что уходит в сеть
+## What goes over the network
 
-Остальное работает на вашем Mac. Аналитики и учётных записей нет.
+Everything else stays on your Mac. No analytics, no accounts.
 
-- Курсы валют: open.er-api.com, раз в час.
-- Перевод: Google Переводчик (неофициальный адрес), текст из поля перевода.
-- Обложки и фото артистов: Deezer, название трека и артиста. Тексты песен: lrclib.net.
-- Spotify: ваш аккаунт по вашему Client ID.
-- Чат: сервис выбранной модели по вашему ключу.
-- GitHub и Vercel: только по вашим токенам и только когда модуль включён.
+- Currency rates: open.er-api.com, once an hour.
+- Translation: Google Translate (unofficial endpoint), only the text in the translate field.
+- Artwork and artist photos: Deezer, with the track and artist name. Lyrics: lrclib.net.
+- Spotify: your account, through your Client ID.
+- Chat: the provider of the model you picked, with your key.
+- GitHub and Vercel: only with your tokens and only when the module is on.
 
-Ключи и токены лежат в связке ключей macOS и никуда, кроме своего сервиса, не отправляются.
+Keys and tokens are stored in the macOS Keychain and are only sent to their own service.
 
-## Отзывы и ошибки
+## Feedback and bugs
 
-Нашли ошибку или хотите что-то добавить? [Создайте обращение](../../issues/new/choose): там две формы, «Ошибка» и «Идея». Версию Visor видно в «Настройки → Основные». Чем точнее описание и скриншот, тем быстрее починим.
+Found a bug or want something added? [Open an issue](../../issues/new/choose): there are two forms, Bug and Idea. Your Visor version is in Settings → General. A clear description and a screenshot help a lot.
 
-## Сборка для раздачи
+## Building a release
 
 ```bash
 VISOR_SIGN_IDENTITY=- scripts/release.sh
 ```
 
-Собирает `Visor.zip`, `Visor.dmg` и `SHA256SUMS` в `build/release` без нотаризации. Эти три файла нужно приложить к релизу на GitHub: `install.sh` читает именно их. К тому же релизу прикладывается Windows-версия: `windows/scripts/release.sh` (нужен .NET 10 SDK, работает и на Mac) собирает `Visor-Windows-x64.zip`, `Visor-Windows-arm64.zip` и `SHA256SUMS-windows` в `build/release-windows` с той же версией из `project.yml`. С аккаунтом Apple Developer: `VISOR_SIGN_IDENTITY="Developer ID Application: Имя (TEAMID)" scripts/release.sh` подпишет и нотаризует образ, тогда предупреждений не будет и у скачанного браузером dmg.
+Builds `Visor.zip`, `Visor.dmg` and `SHA256SUMS` in `build/release` without notarization. Attach these three files to the GitHub release: `install.sh` reads exactly them. The Windows build goes on the same release: `windows/scripts/release.sh` (needs the .NET 10 SDK, works on a Mac too) builds `Visor-Windows-x64.zip`, `Visor-Windows-arm64.zip` and `SHA256SUMS-windows` in `build/release-windows` with the same version from `project.yml`. With an Apple Developer account, `VISOR_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" scripts/release.sh` signs and notarizes the image, so a dmg downloaded in a browser opens without warnings too.
 
-## Лицензия
+## License
 
-MIT, см. [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

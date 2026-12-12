@@ -65,7 +65,7 @@ struct ChatPage: View {
     // MARK: Нет ключа
 
     private var keyCard: some View {
-        DevCard(title: "\(store.provider.title): подключение") {
+        DevCard(title: String(localized: "\(store.provider.title): подключение")) {
             Text("Нужен ваш ключ \(store.provider.title). Нажмите «Создать ключ», скопируйте его и вставьте сюда. Ключ хранится в связке ключей macOS и уходит только на сервер \(store.provider.title). Запросы оплачиваете вы по своему тарифу.")
                 .font(.system(size: 12.5)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -145,7 +145,7 @@ struct ChatPage: View {
                 Text(message).font(.system(size: 11.5)).foregroundStyle(AgentState.waiting.color)
             }
             HStack(spacing: 8) {
-                TextField(dictation.isListening ? "Слушаю…" : "Сообщение", text: $draft, axis: .vertical)
+                TextField(dictation.isListening ? String(localized: "Слушаю…") : String(localized: "Сообщение"), text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...3)
                     .focused($focused)
@@ -164,7 +164,7 @@ struct ChatPage: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .hint("Диктовка по-русски")
+                .hint(String(localized: "Диктовка по-русски"))
                 Button("Отправить", action: send)
                     .buttonStyle(VisorButtonStyle(kind: .primary))
                     .disabled(store.isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

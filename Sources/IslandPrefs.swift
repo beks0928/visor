@@ -11,17 +11,17 @@ enum ScreenChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .auto: "Авто"
-        case .main: "Основной"
-        case .cursor: "Где курсор"
+        case .auto: String(localized: "Авто")
+        case .main: String(localized: "Основной")
+        case .cursor: String(localized: "Где курсор")
         }
     }
 
     var hint: String {
         switch self {
-        case .auto: "Экран с вырезом, а если выреза нет, основной"
-        case .main: "Экран со строкой меню"
-        case .cursor: "Остров переезжает на экран, где сейчас курсор"
+        case .auto: String(localized: "Экран с вырезом, а если выреза нет, основной")
+        case .main: String(localized: "Экран со строкой меню")
+        case .cursor: String(localized: "Остров переезжает на экран, где сейчас курсор")
         }
     }
 }
@@ -33,9 +33,9 @@ enum HotKeyChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .option: "⌥ Пробел"
-        case .optionShift: "⌥⇧ Пробел"
-        case .commandShift: "⌘⇧ Пробел"
+        case .option: String(localized: "⌥ Пробел")
+        case .optionShift: String(localized: "⌥⇧ Пробел")
+        case .commandShift: String(localized: "⌘⇧ Пробел")
         }
     }
 
@@ -197,7 +197,7 @@ final class IslandPrefs {
             try LaunchAtLogin.set(enabled)
             launchError = nil
         } catch {
-            launchError = "macOS не дала включить автозапуск. Положите Visor в «Программы» и попробуйте снова."
+            launchError = String(localized: "macOS не дала включить автозапуск. Положите Visor в «Программы» и попробуйте снова.")
         }
         refreshLaunch()
     }

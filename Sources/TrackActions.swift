@@ -85,7 +85,7 @@ final class TrackActions {
     }
     /// Сколько секунд висит сообщение: итог удачного действия коротко, ошибка дольше, чтобы её успели прочитать.
     nonisolated static func lifetime(of message: String?) -> Double {
-        let done = ["Добавлено", "Убрано", "Ссылка на песню", "Вход выполнен", "Играет на"]
+        let done = [String(localized: "Добавлено"), String(localized: "Убрано"), String(localized: "Ссылка на песню"), String(localized: "Вход выполнен"), String(localized: "Играет на")]
         if message?.contains("Apple Events") == true { return 20 }
         return done.contains { message?.hasPrefix($0) == true } ? 1 : 6
     }
@@ -124,7 +124,7 @@ final class TrackActions {
     /// Запрос в Spotify. nil: ответа нет, причина уже в `message`.
     private func spotify(_ method: String, _ path: String, body: Data? = nil, quiet: Bool = false) async -> (Int, Data)? {
         guard SpotifyConnect.shared.signedIn else {
-            if !quiet { message = "Войдите в Spotify, чтобы лайкать песни и добавлять их в плейлисты."; needsLogin = true }
+            if !quiet { message = String(localized: "Войдите в Spotify, чтобы лайкать песни и добавлять их в плейлисты."); needsLogin = true }
             return nil
         }
         do {
@@ -133,21 +133,21 @@ final class TrackActions {
                 if !quiet {
                     let missing = SpotifyConnect.shared.missingScopes(Self.neededScopes)
                     if !missing.isEmpty {
-                        message = "Spotify не выдал права на лайки и плейлисты. Нажмите «Войти в Spotify» и в окне согласия подтвердите все пункты."
+                        message = String(localized: "Spotify не выдал права на лайки и плейлисты. Нажмите «Войти в Spotify» и в окне согласия подтвердите все пункты.")
                         needsLogin = true
                     } else if result.0 == 401 {
-                        message = "Вход в Spotify устарел: войдите заново."
+                        message = String(localized: "Вход в Spotify устарел: войдите заново.")
                         needsLogin = true
                     } else {
                         // Права выданы, а Spotify отказывает: новый вход не поможет, поэтому «Войти» не предлагается.
-                        message = "Spotify отказал (\(result.0)): \(SpotifyConnect.errorMessage(result.1) ?? "без пояснения"). Подробности в spotify.log."
+                        message = String(localized: "Spotify отказал (\(result.0)): \(SpotifyConnect.errorMessage(result.1) ?? String(localized: "без пояснения")). Подробности в spotify.log.")
                     }
                 }
                 return nil
             }
             return result
         } catch {
-            if !quiet { message = "Нет ответа от Spotify: проверьте интернет." }
+            if !quiet { message = String(localized: "Нет ответа от Spotify: проверьте интернет.") }
             return nil
         }
     }
@@ -196,24 +196,24 @@ final class TrackActions {
             guard let (code, _) = await spotify(want ? "PUT" : "DELETE", "/me/library?uris=\(SpotifyID.uri(id))") else { return }
             if (200...204).contains(code) {
                 liked = want
-                message = want ? "Добавлено в «Любимые треки»." : "Убрано из любимых."
+                message = want ? String(localized: "Добавлено в «Любимые треки».") : String(localized: "Убрано из любимых.")
             } else {
-                message = "Spotify ответил кодом \(code)."
+                message = String(localized: "Spotify ответил кодом \(code).")
             }
         } else if isApple(track) {
             _ = await osascript("Music", "set favorited of current track to \(want)")
             let now = await osascript("Music", "return favorited of current track") == "true"
             if now == want {
                 liked = want
-                message = want ? "Добавлено в «Любимые»." : "Убрано из любимых."
+                message = want ? String(localized: "Добавлено в «Любимые».") : String(localized: "Убрано из любимых.")
             } else {
-                message = "Музыка не приняла лайк. Для песен вне вашей медиатеки сначала добавьте песню в медиатеку."
+                message = String(localized: "Музыка не приняла лайк. Для песен вне вашей медиатеки сначала добавьте песню в медиатеку.")
             }
         } else if let service = web(track) {
             switch await WebMusic.setLike(track, want) {
             case .success(let now):
                 liked = now
-                message = now ? "Добавлено в «Мне нравится» (\(service.title))." : "Убрано из «Мне нравится»."
+                message = now ? String(localized: "Добавлено в «Мне нравится» (\(service.title)).") : String(localized: "Убрано из «Мне нравится».")
             case .failure(let failure):
                 message = failure.text
             }
@@ -274,20 +274,20 @@ final class TrackActions {
             if (200...201).contains(code) {
                 membership[playlist.id, default: []].insert(id)
                 membershipSnapshots[playlist.id] = nil
-                message = "Добавлено в «\(playlist.name)»."
+                message = String(localized: "Добавлено в «\(playlist.name)».")
             } else {
-                message = "Spotify ответил кодом \(code)."
+                message = String(localized: "Spotify ответил кодом \(code).")
             }
         } else if isApple(track) {
             let script = "tell application \"Music\" to duplicate current track to playlist \(MusicSearchModel.quoted(playlist.name))\nreturn \"ok\""
             let output = await Shell.run("/usr/bin/osascript", ["-e", script])
-            message = output?.contains("ok") == true ? "Добавлено в «\(playlist.name)»."
-                : "Не получилось добавить: песня должна быть в вашей медиатеке Музыки."
+            message = output?.contains("ok") == true ? String(localized: "Добавлено в «\(playlist.name)».")
+                : String(localized: "Не получилось добавить: песня должна быть в вашей медиатеке Музыки.")
         } else if web(track) != nil {
             switch await WebMusic.add(track, to: playlist.id) {
             case .success:
                 membership[playlist.id, default: []].insert(track.trackKey)
-                message = "Добавлено в «\(playlist.name)»."
+                message = String(localized: "Добавлено в «\(playlist.name)».")
             case .failure(let failure):
                 message = failure.text
             }
@@ -304,7 +304,7 @@ final class TrackActions {
             switch await WebMusic.remove(track, from: playlist.id) {
             case .success:
                 membership[playlist.id]?.remove(track.trackKey)
-                message = "Убрано из «\(playlist.name)»."
+                message = String(localized: "Убрано из «\(playlist.name)».")
             case .failure(let failure):
                 message = failure.text
             }
@@ -319,9 +319,9 @@ final class TrackActions {
         if (200...204).contains(code) {
             membership[playlist.id]?.remove(id)
             membershipSnapshots[playlist.id] = nil
-            message = "Убрано из «\(playlist.name)»."
+            message = String(localized: "Убрано из «\(playlist.name)».")
         } else {
-            message = "Spotify ответил кодом \(code)."
+            message = String(localized: "Spotify ответил кодом \(code).")
         }
     }
 
@@ -338,14 +338,14 @@ final class TrackActions {
             _ = await osascript("Spotify", "set shuffling to \(want)")
             shuffling = await osascript("Spotify", "return shuffling") == "true"
         } else if let (code, _) = await spotify("PUT", "/me/player/shuffle?state=\(want)") {
-            if (200...204).contains(code) { shuffling = want } else { message = "Spotify ответил кодом \(code)." }
+            if (200...204).contains(code) { shuffling = want } else { message = String(localized: "Spotify ответил кодом \(code).") }
         }
     }
 
     func copyLink(_ track: NowPlaying) {
         guard let id = track.trackID else { return }
         ClipboardStore.shared.copyPlain("https://open.spotify.com/track/\(id)")
-        message = "Ссылка на песню скопирована."
+        message = String(localized: "Ссылка на песню скопирована.")
     }
 
     /// Вход в Spotify с новыми правами. Причина неудачи (порт, Redirect URI, отказ) показывается как есть, а не прячется.
@@ -355,17 +355,17 @@ final class TrackActions {
         stateKey = ""
         playlistsLoaded = nil
         guard SpotifyConnect.shared.signedIn else {
-            message = SpotifyConnect.shared.message ?? "Вход не завершён."
+            message = SpotifyConnect.shared.message ?? String(localized: "Вход не завершён.")
             needsLogin = true
             return
         }
         let missing = SpotifyConnect.shared.missingScopes(Self.neededScopes)
         if missing.isEmpty {
             needsLogin = false
-            message = "Вход выполнен: лайки и плейлисты доступны."
+            message = String(localized: "Вход выполнен: лайки и плейлисты доступны.")
         } else {
             needsLogin = true
-            message = "Spotify выдал не все права (нет: \(missing.joined(separator: ", "))). Войдите ещё раз и подтвердите все пункты."
+            message = String(localized: "Spotify выдал не все права (нет: \(missing.joined(separator: ", "))). Войдите ещё раз и подтвердите все пункты.")
         }
         if let track {
             // refresh сбрасывает сообщение, а итог входа должен остаться на экране.
@@ -401,7 +401,7 @@ struct LikeButton: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .hint(actions.liked ? "Убрать из любимых" : "Добавить в любимые")
+                .hint(actions.liked ? String(localized: "Убрать из любимых") : String(localized: "Добавить в любимые"))
             }
         }
         .task(id: track.trackKey) { await actions.refresh(for: track) }
@@ -421,14 +421,14 @@ struct TrackActionBar: View {
                 HStack(spacing: 14) {
                     RoundIconButton(symbol: actions.liked ? "heart.fill" : "heart", size: 38, filled: actions.liked,
                                     fill: Self.heart, glyph: .white) { Task { await actions.toggleLike(track) } }
-                        .hint(actions.liked ? "Убрать из любимых" : "Добавить в любимые")
+                        .hint(actions.liked ? String(localized: "Убрать из любимых") : String(localized: "Добавить в любимые"))
                     PlaylistMenu(track: track, size: 38)
                     RoundIconButton(symbol: "shuffle", size: 38, filled: actions.shuffling, fill: Palette.selected, glyph: .white) {
                         Task { await actions.toggleShuffle(track) }
                     }
-                    .hint("Перемешивание")
+                    .hint(String(localized: "Перемешивание"))
                     if actions.canLink(track) {
-                        RoundIconButton(symbol: "link", size: 38) { actions.copyLink(track) }.hint("Скопировать ссылку на песню")
+                        RoundIconButton(symbol: "link", size: 38) { actions.copyLink(track) }.hint(String(localized: "Скопировать ссылку на песню"))
                     }
                 }
             } else {
@@ -443,7 +443,7 @@ struct TrackActionBar: View {
                     Text("Чтобы лайкать песни и добавлять их в плейлисты, войдите в Spotify и подтвердите все права.")
                         .font(.system(size: 11.5)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 }
-                Button(SpotifyConnect.shared.busy ? "Жду входа…" : "Войти в Spotify") { Task { await actions.login(for: track) } }
+                Button(SpotifyConnect.shared.busy ? String(localized: "Жду входа…") : String(localized: "Войти в Spotify")) { Task { await actions.login(for: track) } }
                     .font(.system(size: 12)).disabled(SpotifyConnect.shared.busy)
             }
         }
@@ -470,9 +470,9 @@ struct PlaylistMenu: View {
                         .frame(width: size, height: size).background(Circle().fill(Palette.hover)).contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .hint("Плейлисты", actions.isInAnyPlaylist(track)
-                      ? "Песня уже есть в плейлистах. Здесь же можно включить любой плейлист или убрать песню."
-                      : "Включить плейлист или добавить в него играющую песню.")
+                .hint(String(localized: "Плейлисты"), actions.isInAnyPlaylist(track)
+                      ? String(localized: "Песня уже есть в плейлистах. Здесь же можно включить любой плейлист или убрать песню.")
+                      : String(localized: "Включить плейлист или добавить в него играющую песню."))
             }
         }
         .task(id: track.trackKey) { await actions.loadPlaylists(for: track) }

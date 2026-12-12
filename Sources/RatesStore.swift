@@ -56,7 +56,7 @@ final class RatesStore {
             lastError = nil
             save()
         } catch {
-            lastError = "Нет сети или источник не отвечает. Показан последний курс."
+            lastError = String(localized: "Нет сети или источник не отвечает. Показан последний курс.")
         }
     }
 

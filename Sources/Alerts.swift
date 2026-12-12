@@ -36,7 +36,7 @@ enum AlertPolicy {
     /// Насколько сел Bluetooth-прибор: 0 — нормально, 1 — 20 % и меньше, 2 — 10 % и меньше.
     /// Считается по самому севшему наушнику или самому прибору, кейс не в счёт: он лежит в кармане.
     static func deviceLevel(_ device: BluetoothDevice) -> (bucket: Int, percent: Int)? {
-        let parts = device.batteries.filter { $0.label != "Кейс" }.map(\.percent)
+        let parts = device.batteries.filter { $0.label != String(localized: "Кейс") }.map(\.percent)
         guard device.connected, let low = parts.min() else { return nil }
         return (low <= 10 ? 2 : low <= 20 ? 1 : 0, low)
     }
@@ -65,14 +65,14 @@ enum AlertPolicy {
     static func batteryAlerts(previous: BatteryReading?, current: BatteryReading) -> (transient: [(CapsuleAlert, TimeInterval)], persistent: CapsuleAlert?) {
         var transient: [(CapsuleAlert, TimeInterval)] = []
         if let previous, !previous.onPower, current.onPower {
-            transient.append((CapsuleAlert(kind: .charging, text: "\(current.percent)% · заряжается", symbol: "bolt.fill", state: .done, blink: false), 3))
+            transient.append((CapsuleAlert(kind: .charging, text: String(localized: "\(current.percent)% · заряжается"), symbol: "bolt.fill", state: .done, blink: false), 3))
         }
         var persistent: CapsuleAlert?
         if !current.onPower {
             if current.percent <= criticalPercent {
-                persistent = CapsuleAlert(kind: .batteryCritical, text: "Заряд \(current.percent)%", symbol: "battery.0percent", state: .error, blink: true)
+                persistent = CapsuleAlert(kind: .batteryCritical, text: String(localized: "Заряд \(current.percent)%"), symbol: "battery.0percent", state: .error, blink: true)
             } else if current.percent <= lowPercent, previous.map({ $0.onPower || $0.percent > lowPercent }) ?? true {
-                transient.append((CapsuleAlert(kind: .batteryLow, text: "Заряд \(current.percent)%", symbol: "battery.25percent", state: .waiting, blink: true), 8))
+                transient.append((CapsuleAlert(kind: .batteryLow, text: String(localized: "Заряд \(current.percent)%"), symbol: "battery.25percent", state: .waiting, blink: true), 8))
             }
         }
         return (transient, persistent)
@@ -129,7 +129,7 @@ final class AlertCenter {
         var candidates = transient.map(\.alert)
         if let batteryPersistent { candidates.append(batteryPersistent) }
         if let permission = AgentCenter.shared.permissions.first {
-            candidates.append(CapsuleAlert(kind: .needsAnswer, text: "Нужен ответ · \(permission.agent.name)", symbol: "hand.raised.fill", state: .waiting, blink: true))
+            candidates.append(CapsuleAlert(kind: .needsAnswer, text: String(localized: "Нужен ответ · \(permission.agent.name)"), symbol: "hand.raised.fill", state: .waiting, blink: true))
         }
         let picked = AlertPolicy.pick(candidates)
         if picked != current { current = picked }
@@ -142,9 +142,9 @@ final class AlertCenter {
             guard let before = lastStates[key], before != session.state else { continue }
             let name = session.agent.name
             if session.state == .error {
-                flash(CapsuleAlert(kind: .failed, text: "Не вышло · \(name)", symbol: "exclamationmark.triangle.fill", state: .error, blink: true), seconds: 10)
+                flash(CapsuleAlert(kind: .failed, text: String(localized: "Не вышло · \(name)"), symbol: "exclamationmark.triangle.fill", state: .error, blink: true), seconds: 10)
             } else if session.state == .done, before == .working {
-                flash(CapsuleAlert(kind: .done, text: "Готово · \(name)", symbol: "checkmark.circle.fill", state: .done, blink: true), seconds: 6)
+                flash(CapsuleAlert(kind: .done, text: String(localized: "Готово · \(name)"), symbol: "checkmark.circle.fill", state: .done, blink: true), seconds: 6)
             }
         }
         lastStates = lastStates.filter { AgentCenter.shared.sessions[$0.key] != nil }

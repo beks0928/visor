@@ -9,10 +9,10 @@ enum ThermalLevel: Sendable {
 
     var title: String {
         switch self {
-        case .nominal: "Норма"
-        case .fair: "Тепло"
-        case .serious: "Горячо"
-        case .critical: "Перегрев"
+        case .nominal: String(localized: "Норма")
+        case .fair: String(localized: "Тепло")
+        case .serious: String(localized: "Горячо")
+        case .critical: String(localized: "Перегрев")
         }
     }
 }
@@ -248,8 +248,8 @@ final class SystemMonitor {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let section = (root["SPBluetoothDataType"] as? [[String: Any]])?.first else { return [] }
         let levels: [(key: String, label: String)] = [
-            ("device_batteryLevelMain", "Заряд"), ("device_batteryLevelLeft", "Левый"),
-            ("device_batteryLevelRight", "Правый"), ("device_batteryLevelCase", "Кейс"),
+            ("device_batteryLevelMain", String(localized: "Заряд")), ("device_batteryLevelLeft", String(localized: "Левый")),
+            ("device_batteryLevelRight", String(localized: "Правый")), ("device_batteryLevelCase", String(localized: "Кейс")),
         ]
         func read(_ key: String, connected: Bool) -> [BluetoothDevice] {
             (section[key] as? [[String: Any]] ?? []).compactMap { entry in

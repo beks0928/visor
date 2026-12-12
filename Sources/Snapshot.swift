@@ -328,6 +328,9 @@ enum Snapshot {
 
     /// Инструменты: калькулятор, проценты, единицы, валюты, курсы и их хранение.
     private static func toolsSelfTest(renderTo directory: String) -> Bool {
+        // Ожидаемые ответы ниже записаны по-русски: проверяем русские ответы и при английском интерфейсе.
+        UnitsEngine.forceRussian = true
+        defer { UnitsEngine.forceRussian = false }
         var failures: [String] = []
         func expect(_ name: String, _ ok: Bool) { if !ok { failures.append(name) } }
         func norm(_ text: String?) -> String? {
@@ -1714,7 +1717,7 @@ enum Snapshot {
         let showSuite = suite + ".show"
         UserDefaults(suiteName: showSuite)?.removePersistentDomain(forName: showSuite)
         let show = TimeStore(defaults: UserDefaults(suiteName: showSuite) ?? defaults)
-        show.start(seconds: 1122, label: "Фокус")
+        show.start(seconds: 1122, label: String(localized: "Фокус"))
         let model = IslandModel(defaults: UserDefaults(suiteName: "com.beksultan.visor.snapshot") ?? .standard)
         show.sub = .pomodoro
         save(TimePage(model: model, store: show).padding(14).frame(width: 860, height: 300, alignment: .top).background(Color.black),
@@ -2118,6 +2121,16 @@ enum Snapshot {
             return "\(found.host.bundleID)\(found.tty == nil ? "" : " +tty")"
         }
         print("ux: окна живых сессий Claude Code: \(live.isEmpty ? "сессий нет" : live.joined(separator: ", "))")
+
+        // Язык: прежние установки остаются на русском, новые следуют системе, выбор в настройках не трогается.
+        expect("язык прежних установок", AppLanguage.migrationChoice(domain: ["island.tab": "media"], supportExists: false, migrated: false) == .russian
+               && AppLanguage.migrationChoice(domain: nil, supportExists: true, migrated: false) == .russian
+               && AppLanguage.migrationChoice(domain: nil, supportExists: false, migrated: false) == nil
+               && AppLanguage.migrationChoice(domain: ["language.migrated": true], supportExists: false, migrated: false) == nil
+               && AppLanguage.migrationChoice(domain: ["island.tab": "media", "AppleLanguages": ["en"]], supportExists: true, migrated: false) == nil
+               && AppLanguage.migrationChoice(domain: ["island.tab": "media"], supportExists: true, migrated: true) == nil
+               && Onboarding.isFreshInstall(domain: ["language.migrated": true, "AppleLanguages": ["en"]], supportExists: false))
+        print("ux: язык интерфейса в этом запуске: \(Bundle.main.preferredLocalizations.first ?? "?"), сохранён: \(AppLanguage.saved)")
 
         if !failed.isEmpty { print("ux: не прошли — " + failed.joined(separator: "; ")) }
         return failed.isEmpty

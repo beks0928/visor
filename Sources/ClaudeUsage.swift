@@ -16,10 +16,10 @@ enum ClaudeUsage {
 
         var text: String {
             switch self {
-            case .notSignedIn: "Вход в приложении Claude сюда не подходит: нужен отдельный вход в claude в терминале."
-            case .expired: "Вход в claude устарел. Нажмите «Войти» или запустите claude в терминале."
-            case .network: "Нет связи с Anthropic, попробую позже."
-            case .rejected(let code): "Anthropic ответил \(code). Попробуйте войти заново: claude auth login"
+            case .notSignedIn: String(localized: "Вход в приложении Claude сюда не подходит: нужен отдельный вход в claude в терминале.")
+            case .expired: String(localized: "Вход в claude устарел. Нажмите «Войти» или запустите claude в терминале.")
+            case .network: String(localized: "Нет связи с Anthropic, попробую позже.")
+            case .rejected(let code): String(localized: "Anthropic ответил \(code). Попробуйте войти заново: claude auth login")
             }
         }
     }

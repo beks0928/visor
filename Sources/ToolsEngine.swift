@@ -50,13 +50,16 @@ enum ToolsEngine {
 
     /// Число по-русски с пробелом между тысячами и запятой в дробной части.
     static func number(_ value: Double, maxFraction: Int) -> String {
-        let formatter = formatters[maxFraction] ?? {
+        // Числа по-английски (1,234.5), когда ответы английские; ключ кеша различает оба языка.
+        let english = UnitsEngine.english
+        let key = english ? maxFraction + 1000 : maxFraction
+        let formatter = formatters[key] ?? {
             let f = NumberFormatter()
-            f.locale = Locale(identifier: "ru_RU")
+            f.locale = Locale(identifier: english ? "en_US" : "ru_RU")
             f.numberStyle = .decimal
             f.usesGroupingSeparator = true
             f.maximumFractionDigits = maxFraction
-            formatters[maxFraction] = f
+            formatters[key] = f
             return f
         }()
         return formatter.string(from: NSNumber(value: value)) ?? String(value)
@@ -84,7 +87,7 @@ enum ToolsEngine {
         let text = UnitsEngine.text(found.result, found.to)
         var detail: String?
         if let ratio = found.from.ratio(to: found.to) {
-            detail = "1 \(found.from.symbol) = \(UnitsEngine.format(ratio)) \(found.to.symbol)"
+            detail = "1 \(found.from.shown) = \(UnitsEngine.format(ratio)) \(found.to.shown)"
         }
         return ToolResult(kind: .units, headline: "\(UnitsEngine.text(found.amount, found.from)) = \(text)", value: text, detail: detail)
     }
@@ -468,7 +471,7 @@ enum ToolsEngine {
             rates.perUSD[code].map { money(value * $0 / sourceRate, code) }
         }
         return ToolResult(kind: .currency, headline: "\(money(value, source)) = \(money(result, target))", value: money(result, target),
-                          detail: "Курс: 1 \(source) = \(rateText) \(target)", extras: Array(extras),
+                          detail: (UnitsEngine.english ? "Rate" : "Курс") + ": 1 \(source) = \(rateText) \(target)", extras: Array(extras),
                           pair: CurrencyPair(from: source, to: target, amount: value))
     }
 

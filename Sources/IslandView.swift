@@ -26,30 +26,30 @@ enum IslandTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .agents: "Агенты"
-        case .chat: "Чат"
-        case .time: "Время"
-        case .plans: "Планы"
-        case .clipboard: "Буфер"
-        case .tools: "Инструменты"
-        case .shelf: "Полка"
+        case .agents: String(localized: "Агенты")
+        case .chat: String(localized: "Чат")
+        case .time: String(localized: "Время")
+        case .plans: String(localized: "Планы")
+        case .clipboard: String(localized: "Буфер")
+        case .tools: String(localized: "Инструменты")
+        case .shelf: String(localized: "Полка")
         case .dev: "Dev"
-        case .media: "Медиа"
+        case .media: String(localized: "Медиа")
         }
     }
 
     /// Пояснение для подсказки над иконкой вкладки.
     var detail: String {
         switch self {
-        case .agents: "Что делают Claude Code, Codex и другие агенты, запросы разрешения и лимиты плана."
-        case .chat: "Вопрос модели по вашему ключу: Claude, Gemini, OpenAI и другие."
-        case .time: "Pomodoro, таймер, секундомер и мировые часы."
-        case .plans: "Календарь и дела на сегодня и неделю."
-        case .clipboard: "История копирования и сохранённые сниппеты."
-        case .tools: "Калькулятор с курсами валют в одну строку и перевод."
-        case .shelf: "Полка для файлов и снимков экрана: перетащите сюда, заберёте потом."
-        case .dev: "Нагрузка Mac, Bluetooth, что греет, порты, GitHub и Vercel."
-        case .media: "Плеер Spotify и Apple Music с текстом песен, сайты, телесуфлёр и заметки."
+        case .agents: String(localized: "Что делают Claude Code, Codex и другие агенты, запросы разрешения и лимиты плана.")
+        case .chat: String(localized: "Вопрос модели по вашему ключу: Claude, Gemini, OpenAI и другие.")
+        case .time: String(localized: "Pomodoro, таймер, секундомер и мировые часы.")
+        case .plans: String(localized: "Календарь и дела на сегодня и неделю.")
+        case .clipboard: String(localized: "История копирования и сохранённые сниппеты.")
+        case .tools: String(localized: "Калькулятор с курсами валют в одну строку и перевод.")
+        case .shelf: String(localized: "Полка для файлов и снимков экрана: перетащите сюда, заберёте потом.")
+        case .dev: String(localized: "Нагрузка Mac, Bluetooth, что греет, порты, GitHub и Vercel.")
+        case .media: String(localized: "Плеер Spotify и Apple Music с текстом песен, сайты, телесуфлёр и заметки.")
         }
     }
 
@@ -81,13 +81,13 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .awake: "Awake"
-        case .chat: "Чат"
-        case .general: "Основные"
-        case .tabs: "Вкладки"
-        case .keys: "Клавиши"
-        case .sound: "Звук"
-        case .agents: "Агенты"
-        case .calendars: "Календари"
+        case .chat: String(localized: "Чат")
+        case .general: String(localized: "Основные")
+        case .tabs: String(localized: "Вкладки")
+        case .keys: String(localized: "Клавиши")
+        case .sound: String(localized: "Звук")
+        case .agents: String(localized: "Агенты")
+        case .calendars: String(localized: "Календари")
         }
     }
 }
@@ -114,9 +114,9 @@ enum CapsuleItem: Hashable {
 
     /// Виды таблеток в меню по правому клику.
     static let menuKinds: [(kind: String, title: String)] = [
-        ("clock", "Часы"), ("timer", "Таймер"), ("stopwatch", "Секундомер"), ("meeting", "Ближайшая встреча"),
-        ("agent", "Агент Claude"), ("music", "Музыка"), ("site", "Сайты: YouTube, TikTok…"),
-        ("tasks", "Дела на сегодня"), ("battery", "Низкий заряд"), ("limits", "Лимиты агентов"),
+        ("clock", String(localized: "Часы")), ("timer", String(localized: "Таймер")), ("stopwatch", String(localized: "Секундомер")), ("meeting", String(localized: "Ближайшая встреча")),
+        ("agent", String(localized: "Агент Claude")), ("music", String(localized: "Музыка")), ("site", String(localized: "Сайты: YouTube, TikTok…")),
+        ("tasks", String(localized: "Дела на сегодня")), ("battery", String(localized: "Низкий заряд")), ("limits", String(localized: "Лимиты агентов")),
     ]
 }
 
@@ -128,19 +128,19 @@ enum IslandModule: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .ports: "Порты"
+        case .ports: String(localized: "Порты")
         case .github: "GitHub"
         case .vercel: "Vercel"
-        case .headphones: "Наушники"
+        case .headphones: String(localized: "Наушники")
         }
     }
 
     var subtitle: String {
         switch self {
-        case .ports: "локальные серверы"
-        case .github: "PR и проверки CI"
-        case .vercel: "деплои"
-        case .headphones: "имя и заряд при подключении"
+        case .ports: String(localized: "локальные серверы")
+        case .github: String(localized: "PR и проверки CI")
+        case .vercel: String(localized: "деплои")
+        case .headphones: String(localized: "имя и заряд при подключении")
         }
     }
 }
@@ -389,7 +389,7 @@ struct IslandContextMenu: View {
         let lid = LidAwake.shared
         Toggle("Показывать глазок", isOn: Binding(get: { prefs.showEye }, set: { prefs.showEye = $0 }))
         Toggle("Показывать таблетку", isOn: Binding(get: { prefs.showCapsule }, set: { prefs.showCapsule = $0 }))
-        Button(prefs.swapSides ? "Глазок слева, таблетка справа" : "Таблетка слева, глазок справа") { prefs.swapSides.toggle() }
+        Button(prefs.swapSides ? String(localized: "Глазок слева, таблетка справа") : String(localized: "Таблетка слева, глазок справа")) { prefs.swapSides.toggle() }
         Menu("Скрыть остров на время") {
             Button("На 15 минут") { prefs.hiddenUntil = Date().addingTimeInterval(15 * 60) }
             Button("На час") { prefs.hiddenUntil = Date().addingTimeInterval(3600) }
@@ -419,7 +419,7 @@ struct IslandContextMenu: View {
                 Button("Выключить") { Task { await lid.stop() } }
             } else {
                 ForEach(LidPmset.durations, id: \.seconds) { option in
-                    Button(option.seconds == 0 ? "Пока не выключу" : "На \(option.title)") { Task { await lid.enable(seconds: option.seconds) } }
+                    Button(option.seconds == 0 ? String(localized: "Пока не выключу") : String(localized: "На \(option.title)")) { Task { await lid.enable(seconds: option.seconds) } }
                 }
             }
         }
@@ -541,9 +541,9 @@ struct AgentCapsule: View {
         guard session.state == .working, let since = session.workingSince else { return session.state.title }
         let seconds = max(0, Int(date.timeIntervalSince(since)))
         if seconds >= 3600 {
-            return String(format: "работает %d:%02d:%02d", seconds / 3600, seconds % 3600 / 60, seconds % 60)
+            return String(format: String(localized: "работает %d:%02d:%02d"), seconds / 3600, seconds % 3600 / 60, seconds % 60)
         }
-        return String(format: "работает %d:%02d", seconds / 60, seconds % 60)
+        return String(format: String(localized: "работает %d:%02d"), seconds / 60, seconds % 60)
     }
 }
 
@@ -553,8 +553,8 @@ struct LimitsCapsule: View {
 
     var body: some View {
         if let usage = AgentCenter.shared.usage[agent] {
-            let parts = [usage.fiveHour.map { "5ч \(Int($0.effectivePct().rounded()))%" },
-                         usage.sevenDay.map { "н \(Int($0.effectivePct().rounded()))%" }].compactMap { $0 }
+            let parts = [usage.fiveHour.map { String(localized: "5ч \(Int($0.effectivePct().rounded()))%") },
+                         usage.sevenDay.map { String(localized: "н \(Int($0.effectivePct().rounded()))%") }].compactMap { $0 }
                 + (usage.models ?? []).map { "\($0.name) \(Int($0.window.effectivePct().rounded()))%" }
             HStack(spacing: 5) {
                 Circle().fill(agent.color).frame(width: 5, height: 5)
@@ -625,7 +625,7 @@ struct TasksCapsule: View {
     var body: some View {
         let left = PlansStore.shared.tasks(in: .day).filter { !$0.done }.count
         if left > 0 {
-            PillLabel(text: left == 1 ? "1 дело" : "\(left) \(left < 5 ? "дела" : "дел")", maxWidth: nil) {
+            PillLabel(text: left == 1 ? String(localized: "1 дело") : (L10n.russian ? "\(left) \(left < 5 ? "дела" : "дел")" : "\(left) tasks"), maxWidth: nil) {
                 Image(systemName: "checklist").font(.system(size: 9, weight: .semibold))
             }
         }
@@ -756,22 +756,22 @@ struct OpenIsland: View {
             }
             .coordinateSpace(name: "tabsRow")
             .onPreferenceChange(TabFrames.self) { reorder.frames = $0 }
-            HeaderIcon(symbol: "plus", title: "Вкладки и модули", selected: model.page == .add, showsTitle: false, lifted: false,
-                       detail: "Какие вкладки видны и какие модули включены: порты, GitHub, Vercel.", keys: ["="]) {
+            HeaderIcon(symbol: "plus", title: String(localized: "Вкладки и модули"), selected: model.page == .add, showsTitle: false, lifted: false,
+                       detail: String(localized: "Какие вкладки видны и какие модули включены: порты, GitHub, Vercel."), keys: ["="]) {
                 model.togglePage(.add)
             }
             Spacer()
-            HeaderIcon(symbol: "gearshape", title: "Настройки", selected: model.page == .settings, showsTitle: false, lifted: false,
-                       detail: "Остров, вкладки, клавиши, звуки, агенты, календари, Awake и чат. Все клавиши: ⇧/", keys: [","]) {
+            HeaderIcon(symbol: "gearshape", title: String(localized: "Настройки"), selected: model.page == .settings, showsTitle: false, lifted: false,
+                       detail: String(localized: "Остров, вкладки, клавиши, звуки, агенты, календари, Awake и чат. Все клавиши: ⇧/"), keys: [","]) {
                 model.togglePage(.settings)
             }
-            HeaderIcon(symbol: model.isMuted ? "speaker.slash" : "speaker.wave.2", title: model.isMuted ? "Включить звук" : "Выключить звук",
+            HeaderIcon(symbol: model.isMuted ? "speaker.slash" : "speaker.wave.2", title: model.isMuted ? String(localized: "Включить звук") : String(localized: "Выключить звук"),
                        selected: false, showsTitle: false, lifted: false,
-                       detail: "Звуки Visor: агент закончил, нужен ответ, таймер.", keys: ["M"]) {
+                       detail: String(localized: "Звуки Visor: агент закончил, нужен ответ, таймер."), keys: ["M"]) {
                 model.toggleMute()
             }
-            HeaderIcon(symbol: "xmark", title: "Свернуть", selected: false, showsTitle: false, lifted: false,
-                       detail: "Остров уходит обратно в вырез.", keys: ["Esc"], action: onClose)
+            HeaderIcon(symbol: "xmark", title: String(localized: "Свернуть"), selected: false, showsTitle: false, lifted: false,
+                       detail: String(localized: "Остров уходит обратно в вырез."), keys: ["Esc"], action: onClose)
         }
     }
 }
@@ -973,11 +973,11 @@ struct AddPage: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            column(title: "Вкладки", caption: nil) {
+            column(title: String(localized: "Вкладки"), caption: nil) {
                 ForEach(model.tabOrder) { tab in
                     SwitchRow(
                         title: tab.title,
-                        subtitle: tab == .agents ? "всегда включена" : nil,
+                        subtitle: tab == .agents ? String(localized: "всегда включена") : nil,
                         symbol: tab.symbol,
                         isOn: Binding(
                             get: { model.enabledTabs.contains(tab) },
@@ -992,7 +992,7 @@ struct AddPage: View {
             }
             .coordinateSpace(name: "addList")
             .onPreferenceChange(TabFrames.self) { reorder.frames = $0 }
-            column(title: "Модули и интеграции", caption: "По умолчанию выключены") {
+            column(title: String(localized: "Модули и интеграции"), caption: String(localized: "По умолчанию выключены")) {
                 ForEach(IslandModule.allCases) { module in
                     SwitchRow(
                         title: module.title,
@@ -1046,7 +1046,7 @@ struct SwitchRow: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Palette.muted.opacity(0.7))
                     .frame(width: 12)
-                    .hint("Потяните, чтобы переставить")
+                    .hint(String(localized: "Потяните, чтобы переставить"))
             }
             if let symbol {
                 Image(systemName: symbol)
@@ -1061,10 +1061,10 @@ struct SwitchRow: View {
             Spacer(minLength: 8)
             if let onMove {
                 HStack(spacing: 0) {
-                    moveButton("arrow.up.to.line", label: "В начало") { onMove(-99) }
-                    moveButton("chevron.up", label: "Выше") { onMove(-1) }
-                    moveButton("chevron.down", label: "Ниже") { onMove(1) }
-                    moveButton("arrow.down.to.line", label: "В конец") { onMove(99) }
+                    moveButton("arrow.up.to.line", label: String(localized: "В начало")) { onMove(-99) }
+                    moveButton("chevron.up", label: String(localized: "Выше")) { onMove(-1) }
+                    moveButton("chevron.down", label: String(localized: "Ниже")) { onMove(1) }
+                    moveButton("arrow.down.to.line", label: String(localized: "В конец")) { onMove(99) }
                 }
             }
             Toggle(title, isOn: $isOn)

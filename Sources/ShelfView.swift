@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 private func filesWord(_ n: Int) -> String {
+    guard L10n.russian else { return n == 1 ? "file" : "files" }
     let tens = n % 100, ones = n % 10
     if tens > 10 && tens < 20 { return "файлов" }
     switch ones {
@@ -108,7 +109,7 @@ struct ShelfCard: View {
                     .background(Color.black.opacity(0.75), in: Circle())
             }
             .buttonStyle(.plain)
-            .hint("Удалить \(item.name)")
+            .hint(String(localized: "Удалить \(item.name)"))
             .accessibilityLabel("Удалить \(item.name)")
             .padding(10)
         }

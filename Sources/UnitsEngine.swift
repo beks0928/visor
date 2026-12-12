@@ -44,8 +44,23 @@ enum UnitsEngine {
             }
         }
 
+        /// Обозначение для ответа: по-английски, когда интерфейс английский.
+        var shown: String {
+            guard UnitsEngine.english else { return symbol }
+            if let english = UnitsEngine.englishSymbols[symbol] { return english }
+            // Площадь и объём из длины: «км²» → «km²».
+            if let power = symbol.last, power == "²" || power == "³", let base = UnitsEngine.englishSymbols[String(symbol.dropLast())] {
+                return base + String(power)
+            }
+            return symbol
+        }
+
         /// Подпись по числу: «1 год», «2 года», «5 лет». У дробных и у остальных единиц подпись одна.
         func label(for value: Double) -> String {
+            if UnitsEngine.english {
+                guard let forms = UnitsEngine.englishPlurals[symbol] else { return shown }
+                return value == 1 ? forms.0 : forms.1
+            }
             guard let forms = UnitsEngine.plurals[symbol], value == value.rounded(), abs(value) < 1e9 else { return symbol }
             let n = Int(abs(value)) % 100, last = n % 10
             if n >= 11, n <= 14 { return forms.2 }
@@ -65,6 +80,43 @@ enum UnitsEngine {
         let to: Unit
         let result: Double
     }
+
+    /// Ответы по-английски, когда интерфейс английский. Самопроверка в Snapshot включает русский принудительно,
+    /// потому что её ожидаемые ответы записаны по-русски.
+    nonisolated(unsafe) static var forceRussian = false
+    nonisolated static var english: Bool { !forceRussian && !L10n.russian }
+
+    /// Английские обозначения. Чего здесь нет, показывается как есть (°C, psi, mpg, hp).
+    fileprivate static let englishSymbols: [String: String] = [
+        "нм": "nm", "мкм": "µm", "мм": "mm", "см": "cm", "дм": "dm", "м": "m", "км": "km", "дюйм": "in", "фут": "ft", "ярд": "yd",
+        "миль": "mi", "мор. миль": "nmi", "а. е.": "au", "св. лет": "ly", "пк": "pc",
+        "мкг": "µg", "мг": "mg", "г": "g", "кг": "kg", "ц": "q", "т": "t", "кар": "ct", "унц": "oz", "тр. унц": "oz t", "фунт": "lb",
+        "стоун": "st", "пуд": "pood",
+        "мл": "ml", "сл": "cl", "дл": "dl", "л": "L", "ч. л.": "tsp", "ст. л.": "tbsp", "ч. л. (США)": "tsp (US)", "ст. л. (США)": "tbsp (US)",
+        "чашек": "cups", "стак": "glasses", "жидк. унц": "fl oz", "пинт": "pt", "кварт": "qt", "галл": "gal", "барр": "bbl",
+        "м/с": "m/s", "см/с": "cm/s", "км/мин": "km/min", "км/ч": "km/h", "км/с": "km/s", "м/мин": "m/min", "миль/ч": "mph", "фут/с": "ft/s",
+        "уз": "kn", "Мах": "Mach",
+        "бит": "bit", "кбит": "kbit", "Мбит": "Mbit", "Гбит": "Gbit", "Б": "B", "КБ": "KB", "МБ": "MB", "ГБ": "GB", "ТБ": "TB", "ПБ": "PB",
+        "КиБ": "KiB", "МиБ": "MiB", "ГиБ": "GiB", "ТиБ": "TiB",
+        "бит/с": "bit/s", "кбит/с": "kbit/s", "Мбит/с": "Mbit/s", "Гбит/с": "Gbit/s", "Б/с": "B/s", "КБ/с": "KB/s", "МБ/с": "MB/s", "ГБ/с": "GB/s",
+        "Дж": "J", "кДж": "kJ", "МДж": "MJ", "ГДж": "GJ", "кал": "cal", "ккал": "kcal", "Вт·ч": "Wh", "кВт·ч": "kWh",
+        "эВ": "eV", "кэВ": "keV", "МэВ": "MeV", "ГэВ": "GeV", "БТЕ": "BTU",
+        "нс": "ns", "мкс": "µs", "мс": "ms", "с": "s", "мин": "min", "ч": "h", "сут": "days", "нед": "weeks", "мес": "months", "лет": "years",
+        "век": "centuries", "сот.": "ares", "га": "ha", "акр": "acres",
+        "Па": "Pa", "гПа": "hPa", "кПа": "kPa", "МПа": "MPa", "мПа": "mPa", "ГПа": "GPa", "бар": "bar", "мбар": "mbar", "атм": "atm",
+        "ат": "at", "мм рт. ст.": "mmHg", "торр": "Torr",
+        "Вт": "W", "кВт": "kW", "МВт": "MW", "мВт": "mW", "ГВт": "GW", "л. с.": "PS",
+        "Н": "N", "мН": "mN", "кН": "kN", "МН": "MN", "кгс": "kgf", "тс": "tf", "дин": "dyn",
+        "Гц": "Hz", "кГц": "kHz", "МГц": "MHz", "ГГц": "GHz", "ТГц": "THz", "об/мин": "rpm", "об/с": "rps", "рад": "rad", "об": "rev",
+        "кг/м³": "kg/m³", "г/см³": "g/cm³", "г/л": "g/L",
+        "мА": "mA", "А": "A", "кА": "kA", "Ом": "Ω", "кОм": "kΩ", "МОм": "MΩ", "мА·ч": "mAh", "А·ч": "Ah", "л/100 км": "L/100 km", "км/л": "km/L",
+    ]
+
+    /// Английские слова с числом: «1 year», «2 years».
+    fileprivate static let englishPlurals: [String: (String, String)] = [
+        "лет": ("year", "years"), "мес": ("month", "months"), "нед": ("week", "weeks"), "сут": ("day", "days"), "век": ("century", "centuries"),
+        "чашек": ("cup", "cups"), "стак": ("glass", "glasses"), "сот.": ("are", "ares"), "акр": ("acre", "acres"),
+    ]
 
     fileprivate static let plurals: [String: (String, String, String)] = [
         "лет": ("год", "года", "лет"), "миль": ("миля", "мили", "миль"), "чашек": ("чашка", "чашки", "чашек"),

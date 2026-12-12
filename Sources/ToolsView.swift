@@ -6,7 +6,7 @@ enum ToolsSub: String, CaseIterable, Identifiable {
     case line, translate
 
     var id: String { rawValue }
-    var title: String { self == .line ? "Строка" : "Перевод" }
+    var title: String { self == .line ? String(localized: "Строка") : String(localized: "Перевод") }
 }
 
 /// Вкладка «Инструменты»: одна строка для счёта, процентов, единиц и валют, и перевод.
@@ -29,7 +29,10 @@ struct ToolsPage: View {
         if openTranslate { model.toolsSub = .translate }
     }
 
-    private static let examples = ["310$ в тенге", "100 долларов", "5000 тг в евро", "€50 to usd", "2.5к фунтов в рубли",
+    /// Примеры — настоящие запросы для парсера, поэтому не переводятся строкой: для английского интерфейса свой список.
+    private static var examples: [String] { L10n.russian ? russianExamples : englishExamples }
+    private static let englishExamples = ["310$ to tenge", "€50 to usd", "100 usd in eur", "84000 + 15%", "12*(3+4)", "72 f to c"]
+    private static let russianExamples = ["310$ в тенге", "100 долларов", "5000 тг в евро", "€50 to usd", "2.5к фунтов в рубли",
                                    "15% от 84 000", "84000 + 15%", "12*(3+4)", "5 миль в км", "72 f в c", "180 см в футы",
                                    "перевод hello"]
 
@@ -127,7 +130,7 @@ struct ToolsPage: View {
                 resultCard
                 currencyRow
                 rateInfo
-                label("Попробуйте")
+                label(String(localized: "Попробуйте"))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
                     ForEach(Self.examples, id: \.self) { example in
                         Button { input = example } label: {
@@ -168,7 +171,7 @@ struct ToolsPage: View {
                         }
                     }
                 }
-                Text(copied ? "Скопировано" : "Нажмите на результат, чтобы скопировать")
+                Text(copied ? String(localized: "Скопировано") : String(localized: "Нажмите на результат, чтобы скопировать"))
                     .font(.system(size: 11))
                     .foregroundStyle(copied ? AgentState.done.color : Palette.muted)
             }
@@ -209,7 +212,7 @@ struct ToolsPage: View {
             case .failed(let message):
                 Text(message).font(.system(size: 12)).foregroundStyle(AgentState.waiting.color)
             default:
-                Text(lineTranslation.output.isEmpty ? "Перевожу…" : lineTranslation.output)
+                Text(lineTranslation.output.isEmpty ? String(localized: "Перевожу…") : lineTranslation.output)
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(lineTranslation.output.isEmpty ? Palette.muted : Palette.text)
                     .lineLimit(4)
@@ -217,7 +220,7 @@ struct ToolsPage: View {
             }
             Text("Перевод на \(lineTranslation.targetName) · Google Переводчик").font(.system(size: 12)).foregroundStyle(Palette.muted)
             if !lineTranslation.output.isEmpty {
-                Text(copied ? "Скопировано" : "Нажмите на перевод, чтобы скопировать")
+                Text(copied ? String(localized: "Скопировано") : String(localized: "Нажмите на перевод, чтобы скопировать"))
                     .font(.system(size: 11))
                     .foregroundStyle(copied ? AgentState.done.color : Palette.muted)
             }
@@ -259,7 +262,7 @@ struct ToolsPage: View {
                     Button(code) { settings.setDefaultCurrency(code) }
                 }
             } label: {
-                Text(ToolsSettings.popular.contains(settings.defaultCurrency) ? "Ещё" : settings.defaultCurrency)
+                Text(ToolsSettings.popular.contains(settings.defaultCurrency) ? String(localized: "Ещё") : settings.defaultCurrency)
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.muted)
             }
@@ -279,7 +282,7 @@ struct ToolsPage: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .hint("Обновить курсы", "Курсы валют обновляются сами раз в час.")
+            .hint(String(localized: "Обновить курсы"), String(localized: "Курсы валют обновляются сами раз в час."))
             .disabled(rates.isRefreshing)
             .accessibilityLabel("Обновить курсы")
         }
@@ -287,11 +290,11 @@ struct ToolsPage: View {
 
     private var rateText: String {
         if let error = rates.lastError { return error }
-        if rates.isRefreshing { return "Обновляю курсы…" }
+        if rates.isRefreshing { return String(localized: "Обновляю курсы…") }
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = L10n.locale
         formatter.dateFormat = "d MMMM yyyy, HH:mm"
-        return "Курсы на \(formatter.string(from: rates.table.updated)) · open.er-api.com, обновляются раз в час"
+        return String(localized: "Курсы на \(formatter.string(from: rates.table.updated)) · open.er-api.com, обновляются раз в час")
     }
 
     private func label(_ text: String) -> some View {
@@ -311,9 +314,9 @@ enum TranslateTarget: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .auto: "Авто"
+        case .auto: String(localized: "Авто")
         case .english: "English"
-        case .russian: "Русский"
+        case .russian: String(localized: "Русский")
         case .german: "Deutsch"
         case .french: "Français"
         case .spanish: "Español"
@@ -323,7 +326,7 @@ enum TranslateTarget: String, CaseIterable, Identifiable {
     }
 
     var hint: String {
-        self == .auto ? "Русский текст переводится на английский, любой другой на русский" : "Перевести на этот язык"
+        self == .auto ? String(localized: "Русский текст переводится на английский, любой другой на русский") : String(localized: "Перевести на этот язык")
     }
 
     var code: String? {
@@ -371,7 +374,7 @@ final class LineTranslation {
     }
 
     var targetName: String {
-        Locale(identifier: "ru").localizedString(forLanguageCode: target) ?? target
+        L10n.locale.localizedString(forLanguageCode: target) ?? target
     }
 
     /// Перевод запускается через 0,6 секунды после последней буквы. Устаревший ответ отбрасывается.
@@ -393,10 +396,10 @@ final class LineTranslation {
                 status = .idle
             } catch GoogleTranslate.Failure.format {
                 guard !Task.isCancelled else { return }
-                status = .failed("Google ответил не так, как ожидалось. Возможно, он изменил адрес перевода.")
+                status = .failed(String(localized: "Google ответил не так, как ожидалось. Возможно, он изменил адрес перевода."))
             } catch {
                 guard !Task.isCancelled else { return }
-                status = .failed("Нет связи с Google. Проверьте интернет.")
+                status = .failed(String(localized: "Нет связи с Google. Проверьте интернет."))
             }
         }
     }
@@ -435,7 +438,7 @@ final class TranslateModel {
     }
 
     static func name(_ language: Locale.Language) -> String {
-        Locale(identifier: "ru").localizedString(forLanguageCode: language.minimalIdentifier) ?? language.minimalIdentifier
+        L10n.locale.localizedString(forLanguageCode: language.minimalIdentifier) ?? language.minimalIdentifier
     }
 }
 
@@ -538,10 +541,10 @@ struct TranslateTool: View {
                 state.status = .idle
             } catch GoogleTranslate.Failure.format {
                 guard !Task.isCancelled else { return }
-                state.status = .failed("Google ответил не так, как ожидалось. Возможно, он изменил адрес перевода.")
+                state.status = .failed(String(localized: "Google ответил не так, как ожидалось. Возможно, он изменил адрес перевода."))
             } catch {
                 guard !Task.isCancelled else { return }
-                state.status = .failed("Нет связи с Google. Проверьте интернет и нажмите «Повторить».")
+                state.status = .failed(String(localized: "Нет связи с Google. Проверьте интернет и нажмите «Повторить»."))
             }
         }
     }

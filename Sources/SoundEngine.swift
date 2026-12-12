@@ -9,19 +9,19 @@ enum SoundEvent: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .finish: "Агент закончил работу"
-        case .approval: "Агенту нужен ответ"
-        case .error: "Ошибка"
-        case .timer: "Таймер закончился"
+        case .finish: String(localized: "Агент закончил работу")
+        case .approval: String(localized: "Агенту нужен ответ")
+        case .error: String(localized: "Ошибка")
+        case .timer: String(localized: "Таймер закончился")
         }
     }
 
     var kindName: String {
         switch self {
-        case .finish: "Колокольчик"
-        case .approval: "Два тона"
-        case .error: "Низкий"
-        case .timer: "Арфа"
+        case .finish: String(localized: "Колокольчик")
+        case .approval: String(localized: "Два тона")
+        case .error: String(localized: "Низкий")
+        case .timer: String(localized: "Арфа")
         }
     }
 }

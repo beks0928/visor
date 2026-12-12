@@ -8,10 +8,10 @@ enum MediaSub: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .player: "Плеер"
-        case .web: "В Visor"
-        case .teleprompter: "Телесуфлёр"
-        case .notes: "Заметки"
+        case .player: String(localized: "Плеер")
+        case .web: String(localized: "В Visor")
+        case .teleprompter: String(localized: "Телесуфлёр")
+        case .notes: String(localized: "Заметки")
         }
     }
 }
@@ -122,11 +122,11 @@ struct PlayerPanel: View {
         if let denied = player.deniedApp {
             VStack(spacing: 6) {
                 Text("Visor не видит \(denied.name)").font(.system(size: 14, weight: .semibold))
-                Text("macOS не разрешила Visor читать, что играет. Откройте «Автоматизация», найдите Visor и включите «\(denied.name == "Apple Music" ? "Музыка" : denied.name)». Если Visor там нет, закройте и снова откройте \(denied.name).")
+                Text("macOS не разрешила Visor читать, что играет. Откройте «Автоматизация», найдите Visor и включите «\(denied.name == "Apple Music" ? String(localized: "Музыка") : denied.name)». Если Visor там нет, закройте и снова откройте \(denied.name).")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 460)
                 Button("Открыть «Автоматизацию»") { PlayerController.openAutomationSettings() }
                     .buttonStyle(VisorButtonStyle(kind: .primary))
-                    .hint("Системные настройки", "Конфиденциальность и безопасность → Автоматизация → Visor.")
+                    .hint(String(localized: "Системные настройки"), String(localized: "Конфиденциальность и безопасность → Автоматизация → Visor."))
             }
             .padding(12).frame(maxWidth: 520).background(RoundedRectangle(cornerRadius: 12).fill(Palette.card))
         } else if let idle = player.idleApps.first {
@@ -136,7 +136,7 @@ struct PlayerPanel: View {
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 460)
                 Button("Включить музыку") { Task { await player.startPlaying(idle) } }
                     .buttonStyle(VisorButtonStyle(kind: .primary))
-                    .hint("Включить музыку", "Заиграет то, что играло последним, или ваша медиатека.", keys: ["Пробел"])
+                    .hint(String(localized: "Включить музыку"), String(localized: "Заиграет то, что играло последним, или ваша медиатека."), keys: [String(localized: "Пробел")])
             }
             .padding(12).frame(maxWidth: 520).background(RoundedRectangle(cornerRadius: 12).fill(Palette.card))
         }
@@ -145,7 +145,7 @@ struct PlayerPanel: View {
     private var sources: some View {
         VStack(spacing: 10) {
             appStatus
-            Text(player.nowPlaying == nil ? "Ничего не играет" : "Выберите, откуда играть").font(.system(size: 17, weight: .semibold))
+            Text(player.nowPlaying == nil ? String(localized: "Ничего не играет") : String(localized: "Выберите, откуда играть")).font(.system(size: 17, weight: .semibold))
             Text("Visor показывает трек из запущенного приложения. Поддерживаются эти сервисы: откройте любой и включите музыку.")
                 .font(.system(size: 12.5)).foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center).frame(maxWidth: 440)
@@ -217,7 +217,7 @@ struct PlayerPanel: View {
                 CoverArt(image: player.cover, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                    Text(track.device.map { "\(track.artist) · на «\($0)»" } ?? track.artist)
+                    Text(track.device.map { String(localized: "\(track.artist) · на «\($0)»") } ?? track.artist)
                         .font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
                 }
                 Spacer()
@@ -227,7 +227,7 @@ struct PlayerPanel: View {
                         .background(Palette.hover, in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .hint((model?.lyricsExpanded ?? false) ? "Свернуть окно" : "Развернуть текст на весь экран")
+                .hint((model?.lyricsExpanded ?? false) ? String(localized: "Свернуть окно") : String(localized: "Развернуть текст на весь экран"))
                 Button {
                     IslandController.shared.setLyricsExpanded(false)
                     player.showLyrics = false
@@ -257,7 +257,7 @@ struct PlayerPanel: View {
                 CoverArt(image: player.cover, size: max(140, min(340, geometry.size.height - 150)))
                     .contentShape(Rectangle())
                     .onTapGesture { player.showCover = false }
-                    .hint("Вернуться к обычному виду")
+                    .hint(String(localized: "Вернуться к обычному виду"))
                 TrackActionBar(track: track)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -268,7 +268,7 @@ struct PlayerPanel: View {
                         .background(Palette.hover, in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .hint("Закрыть", nil, keys: ["Esc"])
+                .hint(String(localized: "Закрыть"), nil, keys: ["Esc"])
             }
         }
         .padding(.horizontal, 6)
@@ -279,7 +279,7 @@ struct PlayerPanel: View {
             CoverArt(image: player.cover, size: 200)
                 .contentShape(Rectangle())
                 .onTapGesture { player.showCover = true }
-                .hint("Открыть обложку")
+                .hint(String(localized: "Открыть обложку"))
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
                     sourceLabel(track.source)
@@ -331,7 +331,7 @@ struct PlayerPanel: View {
                     await player.refresh()
                 }
             } label: {
-                Text(SpotifyConnect.shared.busy ? "Переношу…" : "Играть здесь").font(.system(size: 11, weight: .medium))
+                Text(SpotifyConnect.shared.busy ? String(localized: "Переношу…") : String(localized: "Играть здесь")).font(.system(size: 11, weight: .medium))
                     .padding(.horizontal, 9).frame(height: 22)
                     .background(MediaSource.spotify.color, in: Capsule()).foregroundStyle(.black)
             }
@@ -353,10 +353,10 @@ struct PlayerPanel: View {
         if !connect.signedIn || connect.syncStatus != nil {
             HStack(spacing: 8) {
                 Image(systemName: "iphone.slash").font(.system(size: 11)).foregroundStyle(AgentState.waiting.color)
-                Text(connect.signedIn ? (connect.syncStatus ?? "") : "Телефон не виден: войдите в Spotify.")
+                Text(connect.signedIn ? (connect.syncStatus ?? "") : String(localized: "Телефон не виден: войдите в Spotify."))
                     .font(.system(size: 11)).foregroundStyle(AgentState.waiting.color).lineLimit(2)
                 Button { Task { await connect.signIn() } } label: {
-                    Text(connect.busy ? "Жду входа…" : "Войти").font(.system(size: 11, weight: .medium))
+                    Text(connect.busy ? String(localized: "Жду входа…") : String(localized: "Войти")).font(.system(size: 11, weight: .medium))
                         .padding(.horizontal, 9).frame(height: 22)
                         .background(MediaSource.spotify.color, in: Capsule()).foregroundStyle(.black)
                 }
@@ -411,14 +411,14 @@ struct PlayerPanel: View {
             // Spotify и Музыка через AppleScript, окно Visor напрямую, вкладки браузера и прочие приложения через «Сейчас играет» macOS.
             if controllable {
                 RoundIconButton(symbol: "backward.fill", size: 38) { Task { await player.send(.previous) } }
-                    .hint("Предыдущая песня", nil, keys: ["P", "⌘←"])
+                    .hint(String(localized: "Предыдущая песня"), nil, keys: ["P", "⌘←"])
                 RoundIconButton(symbol: isPlaying == true ? "pause.fill" : "play.fill",
                                 size: 52, filled: true, fill: source?.color ?? Palette.accent, glyph: source?.glyph ?? .black) {
                     Task { await player.send(.playPause) }
                 }
-                .hint(isPlaying == true ? "Пауза" : "Играть", "Перемотка на 10 секунд: ⇧← и ⇧→.", keys: ["Пробел"])
+                .hint(isPlaying == true ? String(localized: "Пауза") : String(localized: "Играть"), String(localized: "Перемотка на 10 секунд: ⇧← и ⇧→."), keys: [String(localized: "Пробел")])
                 RoundIconButton(symbol: "forward.fill", size: 38) { Task { await player.send(.next) } }
-                    .hint("Следующая песня", nil, keys: ["N", "⌘→"])
+                    .hint(String(localized: "Следующая песня"), nil, keys: ["N", "⌘→"])
             }
             // Одна кнопка плейлистов: включить любой плейлист и добавить или убрать играющую песню.
             if let track = player.nowPlaying {
@@ -426,13 +426,13 @@ struct PlayerPanel: View {
             }
             if source?.id == MediaSource.spotify.id {
                 RoundIconButton(symbol: "iphone.radiowaves.left.and.right", size: 38) { player.showDevices = true }
-                    .hint("Где играет", "Перенести Spotify на телефон, колонку или этот Mac.")
+                    .hint(String(localized: "Где играет"), String(localized: "Перенести Spotify на телефон, колонку или этот Mac."))
             }
             if source != nil {
                 RoundIconButton(symbol: "quote.bubble", size: 38, filled: player.showLyrics, fill: Palette.selected, glyph: .white) {
                     player.showLyrics.toggle()
                 }
-                .hint(player.showLyrics ? "Скрыть текст песни" : "Текст песни", "Строка, которая звучит сейчас, подсвечивается.")
+                .hint(player.showLyrics ? String(localized: "Скрыть текст песни") : String(localized: "Текст песни"), String(localized: "Строка, которая звучит сейчас, подсвечивается."))
             }
         }
     }
@@ -547,7 +547,7 @@ struct TeleprompterPanel: View {
                                     tint: dictation.isListening ? AgentState.error.color : .white) {
                         dictation.toggle(current: store.text) { store.text = $0 }
                     }
-                    .hint(dictation.isListening ? "Остановить диктовку" : "Диктовка", "Говорите по-русски, текст появится в поле.")
+                    .hint(dictation.isListening ? String(localized: "Остановить диктовку") : String(localized: "Диктовка"), String(localized: "Говорите по-русски, текст появится в поле."))
                     if case .failed(let message) = dictation.state {
                         Text(message).font(.system(size: 11)).foregroundStyle(AgentState.waiting.color).lineLimit(2)
                     }
@@ -601,9 +601,9 @@ struct TeleprompterPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 RoundIconButton(symbol: store.isRunning ? "pause.fill" : "play.fill", size: 38, filled: true) { store.toggle() }
-                    .hint(store.isRunning ? "Остановить прокрутку" : "Запустить прокрутку", "Скорость: ⌘↑ и ⌘↓.", keys: ["Пробел"])
+                    .hint(store.isRunning ? String(localized: "Остановить прокрутку") : String(localized: "Запустить прокрутку"), String(localized: "Скорость: ⌘↑ и ⌘↓."), keys: [String(localized: "Пробел")])
                 RoundIconButton(symbol: "backward.end.fill", size: 30) { store.rewind() }
-                    .hint("В начало текста", nil, keys: ["R"])
+                    .hint(String(localized: "В начало текста"), nil, keys: ["R"])
                 Toggle("Зеркало", isOn: Bindable(store).mirrored).toggleStyle(.switch).controlSize(.small)
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
             }
@@ -693,9 +693,9 @@ struct NotesPanel: View {
                                     tint: dictation.isListening ? AgentState.error.color : .white) {
                         dictation.toggle(current: store.note(note.id)?.body ?? "") { store.update(note.id, body: $0) }
                     }
-                    .hint(dictation.isListening ? "Остановить диктовку" : "Диктовка", "Говорите по-русски, текст добавится в заметку.")
-                    Button(note.pinned ? "Открепить" : "Закрепить") { store.togglePin(note.id) }.buttonStyle(VisorButtonStyle())
-                    Button(confirmDelete ? "Точно удалить?" : "Удалить") {
+                    .hint(dictation.isListening ? String(localized: "Остановить диктовку") : String(localized: "Диктовка"), String(localized: "Говорите по-русски, текст добавится в заметку."))
+                    Button(note.pinned ? String(localized: "Открепить") : String(localized: "Закрепить")) { store.togglePin(note.id) }.buttonStyle(VisorButtonStyle())
+                    Button(confirmDelete ? String(localized: "Точно удалить?") : String(localized: "Удалить")) {
                         if confirmDelete {
                             confirmDelete = false
                             selected = nil
@@ -711,7 +711,7 @@ struct NotesPanel: View {
                 }
             }
         } else {
-            DevCard(title: "Заметки") {
+            DevCard(title: String(localized: "Заметки")) {
                 Text("Заметок пока нет. Нажмите «Новая заметка».").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
             }
         }
@@ -730,11 +730,11 @@ struct LyricsView: View {
         Group {
             switch store.state {
             case .idle, .loading:
-                note("Ищу текст…")
+                note(String(localized: "Ищу текст…"))
             case .missing:
-                note("Текста этой песни нет в каталоге.")
+                note(String(localized: "Текста этой песни нет в каталоге."))
             case .failed:
-                note("Не получилось загрузить текст. Проверьте интернет.")
+                note(String(localized: "Не получилось загрузить текст. Проверьте интернет."))
             case .found:
                 if store.isSynced { synced } else { plain }
             }
@@ -817,6 +817,6 @@ struct DeviceVolume: View {
             .frame(width: 150)
             Image(systemName: "speaker.wave.3.fill").font(.system(size: 10)).foregroundStyle(Palette.muted)
         }
-        .hint("Громкость на телефоне")
+        .hint(String(localized: "Громкость на телефоне"))
     }
 }
