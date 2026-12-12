@@ -268,6 +268,7 @@ final class IslandController {
         case .needsAnswer, .failed, .done: openFromPill(.agent)
         case .charging, .batteryCritical, .batteryLow, .deviceLow, .deviceConnected: openFromPill(.battery)
         case .focus: openFromPill(.timer)
+        case .message: open(userInitiated: true)
         case .lidOff:
             open(userInitiated: true)
             model.openSettings(.awake)

@@ -2283,6 +2283,22 @@ enum Snapshot {
             expect("время агентов в итогах дня", DayStats(defaults: store).record(for: cardEnd).agentSeconds == 600 && DayStats.isFocusLabel("Focus 25") && !DayStats.isFocusLabel("Break"))
             store.removePersistentDomain(forName: statsSuite)
         }
+        // Команда visor и адреса visor://: без ключа ничего не делается, значения проверяются.
+        func cli(_ text: String) -> URL { URL(string: text) ?? URL(fileURLWithPath: "/") }
+        expect("команда visor", VisorCommand.parse(cli("visor://notify?text=%D0%A1%D0%B1%D0%BE%D1%80%D0%BA%D0%B0%20%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%B0&key=k1"), key: "k1") == .notify("Сборка готова")
+               && VisorCommand.parse(cli("visor://notify?text=hi&key=wrong"), key: "k1") == nil
+               && VisorCommand.parse(cli("visor://notify?text=hi"), key: "k1") == nil
+               && VisorCommand.parse(cli("visor://notify?text=hi&key=k1"), key: nil) == nil
+               && VisorCommand.parse(cli("visor://notify?text=%20&key=k1"), key: "k1") == nil
+               && VisorCommand.parse(cli("visor://pomodoro?key=k1"), key: "k1") == .pomodoro(minutes: 25)
+               && VisorCommand.parse(cli("visor://pomodoro?minutes=50&key=k1"), key: "k1") == .pomodoro(minutes: 50)
+               && VisorCommand.parse(cli("visor://pomodoro?minutes=999&key=k1"), key: "k1") == nil
+               && VisorCommand.parse(cli("visor://awake?hours=2&key=k1"), key: "k1") == .awake(hours: 2)
+               && VisorCommand.parse(cli("visor://awake?hours=30&key=k1"), key: "k1") == nil
+               && VisorCommand.parse(cli("visor://shutdown?key=k1"), key: "k1") == nil
+               && VisorCommand.parse(cli("https://notify?text=hi&key=k1"), key: "k1") == nil
+               && VisorCommand.awakeSeconds(hours: 2) == 7_200 && VisorCommand.awakeSeconds(hours: 0.01) == 300 && VisorCommand.awakeSeconds(hours: 1.04) == 3_600
+               && VisorCLI.script.hasPrefix("#!/bin/sh") && VisorCLI.script.contains("visor://notify?text="))
 
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in

@@ -24,6 +24,10 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSUIElement: true
+        # Адреса visor://… для команды visor в терминале (принимаются только с личным ключом из папки Visor).
+        CFBundleURLTypes:
+          - CFBundleURLName: com.beksultan.visor.cli
+            CFBundleURLSchemes: [visor]
         LSMinimumSystemVersion: "15.0"
         NSHumanReadableCopyright: "Visor"
         # Репозиторий для кнопок отзыва и обновления: «имя/репозиторий». Меняется скриптом scripts/set-repo.sh.

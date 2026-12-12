@@ -168,6 +168,7 @@ struct GeneralSettings: View {
                 }
                 UpdateRow()
                 WeeklyCardRow()
+                CLIRow()
                 caption(version)
             }
         }
