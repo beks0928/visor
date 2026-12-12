@@ -683,7 +683,7 @@ struct PlanConfirm: View {
                  ? (plan.feature == .limits ? String(localized: "Подключить лимиты \(plan.target.title): изменения в \(plan.target.displayPath)") : String(localized: "Подключить хуки \(plan.target.title): изменения в \(plan.target.displayPath)"))
                  : (plan.feature == .limits ? String(localized: "Отключить лимиты \(plan.target.title): изменения в \(plan.target.displayPath)") : String(localized: "Отключить хуки \(plan.target.title): изменения в \(plan.target.displayPath)")))
                 .font(.system(size: 13, weight: .semibold))
-            Text("Добавится строк: \(added), уберётся: \(removed). "
+            Text(String(localized: "Добавится строк: \(added), уберётся: \(removed). ")
                  + (plan.hasBackup ? String(localized: "Перед записью рядом создаётся копия файла.") : String(localized: "Файла ещё нет, он будет создан.")))
                 .font(.system(size: 11.5))
                 .foregroundStyle(Palette.muted)

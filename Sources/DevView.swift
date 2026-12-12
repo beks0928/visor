@@ -121,7 +121,7 @@ struct MeterRow: View {
 
 enum DevFormat {
     static func gigabytes(_ bytes: UInt64) -> String {
-        String(format: "%.1f", Double(bytes) / 1_073_741_824).replacingOccurrences(of: ".", with: ",") + String(localized: " ГБ")
+        String(format: "%.1f", Double(bytes) / 1_073_741_824).replacingOccurrences(of: ".", with: L10n.russian ? "," : ".") + String(localized: " ГБ")
     }
 
     static func duration(minutes: Int) -> String {

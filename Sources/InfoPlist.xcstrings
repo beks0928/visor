@@ -1,0 +1,83 @@
+{
+  "sourceLanguage": "ru",
+  "strings": {
+    "NSCalendarsFullAccessUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visor shows your upcoming meetings and adds events you type in the line on the Plans tab."
+          }
+        }
+      }
+    },
+    "NSCalendarsUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visor shows your upcoming meetings and adds events you type in the line on the Plans tab."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visor listens to the microphone only while you keep dictation on, so you can type by voice."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visor turns your speech into text for dictation in chat and notes."
+          }
+        }
+      }
+    },
+    "NSLocationUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visor looks for your iPhone hotspot by name when Wi-Fi drops. Visor does not read where you are."
+          }
+        }
+      }
+    },
+    "NSLocationAlwaysUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visor looks for your iPhone hotspot by name when Wi-Fi drops. Visor does not read where you are."
+          }
+        }
+      }
+    },
+    "NSAppleEventsUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visor shows what is playing in Music and Spotify, switches tracks, and brings the terminal tab with your agent to the front."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

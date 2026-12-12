@@ -122,7 +122,7 @@ struct PlayerPanel: View {
         if let denied = player.deniedApp {
             VStack(spacing: 6) {
                 Text("Visor не видит \(denied.name)").font(.system(size: 14, weight: .semibold))
-                Text("macOS не разрешила Visor читать, что играет. Откройте «Автоматизация», найдите Visor и включите «\(denied.name == "Apple Music" ? "Музыка" : denied.name)». Если Visor там нет, закройте и снова откройте \(denied.name).")
+                Text("macOS не разрешила Visor читать, что играет. Откройте «Автоматизация», найдите Visor и включите «\(denied.name == "Apple Music" ? String(localized: "Музыка") : denied.name)». Если Visor там нет, закройте и снова откройте \(denied.name).")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 460)
                 Button("Открыть «Автоматизацию»") { PlayerController.openAutomationSettings() }
                     .buttonStyle(VisorButtonStyle(kind: .primary))

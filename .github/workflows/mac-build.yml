@@ -66,6 +66,14 @@ jobs:
             cat "snapshots/$lang/errors.txt" 2>/dev/null || true
           done
 
+      - name: Английские снимки в журнал
+        if: success()
+        run: |
+          for n in open-agents agent-question agent-plan closed-agent media-player time-pomodoro plans-week clipboard dev-system onboarding open-add settings-general; do
+            f="snapshots/en/$n.png"; [ -f "$f" ] || continue
+            echo "@@PNG $n"; base64 -i "$f" | tr -d '\n'; echo; echo "@@END"
+          done
+
       - name: Артефакты
         if: always()
         uses: actions/upload-artifact@v4

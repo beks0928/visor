@@ -29,7 +29,10 @@ struct ToolsPage: View {
         if openTranslate { model.toolsSub = .translate }
     }
 
-    private static let examples = ["310$ в тенге", "100 долларов", "5000 тг в евро", "€50 to usd", "2.5к фунтов в рубли",
+    /// Примеры — настоящие запросы для парсера, поэтому не переводятся строкой: для английского интерфейса свой список.
+    private static var examples: [String] { L10n.russian ? russianExamples : englishExamples }
+    private static let englishExamples = ["310$ to tenge", "€50 to usd", "100 usd in eur", "84000 + 15%", "12*(3+4)", "72 f to c"]
+    private static let russianExamples = ["310$ в тенге", "100 долларов", "5000 тг в евро", "€50 to usd", "2.5к фунтов в рубли",
                                    "15% от 84 000", "84000 + 15%", "12*(3+4)", "5 миль в км", "72 f в c", "180 см в футы",
                                    "перевод hello"]
 
