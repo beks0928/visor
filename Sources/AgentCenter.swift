@@ -364,6 +364,10 @@ final class AgentCenter {
         session.discovered = false // события хуков точнее файлов процесса
         session.updated = now
         let before = session.state
+        // Время работы агента копится в итогах дня, когда задание закончилось, упало или его прервали.
+        if ["Stop", "StopFailure", "Interrupt"].contains(event), let since = session.workingSince {
+            DayStats.shared.addAgentWork(seconds: Int(now.timeIntervalSince(since)), at: now)
+        }
 
         switch event {
         case "SessionStart":

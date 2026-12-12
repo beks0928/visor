@@ -15168,6 +15168,86 @@
           }
         }
       }
+    },
+    "Карточка недели" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Карточка недели"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly card"
+          }
+        }
+      }
+    },
+    "картинка с итогами 7 дней для соцсетей" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "картинка с итогами 7 дней для соцсетей"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "an image with your last 7 days for social media"
+          }
+        }
+      }
+    },
+    "сохранена в «Изображения/Visor»" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "сохранена в «Изображения/Visor»"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "saved to Pictures/Visor"
+          }
+        }
+      }
+    },
+    "Сделать картинку" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сделать картинку"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make image"
+          }
+        }
+      }
+    },
+    "Часы работы агентов, помидоры и песни за 7 дней. Картинка 1080×1350 откроется в Finder." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Часы работы агентов, помидоры и песни за 7 дней. Картинка 1080×1350 откроется в Finder."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent hours, focus sessions and songs for the last 7 days. The 1080×1350 image opens in Finder."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

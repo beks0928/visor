@@ -167,6 +167,7 @@ struct GeneralSettings: View {
                     }
                 }
                 UpdateRow()
+                WeeklyCardRow()
                 caption(version)
             }
         }
