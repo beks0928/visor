@@ -585,6 +585,7 @@ struct AgentSettings: View {
                         }
                     }
                     customAgent
+                    TelegramSettings()
                     let limitsOn = AgentCenter.shared.limitsInstalled
                     SettingRow(title: String(localized: "Лимиты Claude Code"), subtitle: limitsOn ? String(localized: "подключены") : String(localized: "не подключены")) {
                         Text("строка состояния").font(.system(size: 11)).foregroundStyle(Palette.muted)

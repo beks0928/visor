@@ -399,7 +399,10 @@ final class AgentCenter {
             session.workingSince = nil
             session.tool = nil
             dropPermissions(for: key)
-            if before == .working || before == .waiting { SoundEngine.shared.play(.finish) }
+            if before == .working || before == .waiting {
+                SoundEngine.shared.play(.finish)
+                TelegramRelay.shared.agentFinished(agent: agent.name, project: session.project, report: nil)
+            }
         case "StopFailure":
             session.state = .error
             session.workingSince = nil
@@ -457,6 +460,7 @@ final class AgentCenter {
         }
         permissions.append(permission)
         onNeedsAnswer?()
+        TelegramRelay.shared.permissionRequested(permission, project: sessions[key]?.project ?? "")
         SoundEngine.shared.permissionHaptic()
 
         let id = permission.id
