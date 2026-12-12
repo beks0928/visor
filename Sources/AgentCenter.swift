@@ -404,10 +404,12 @@ final class AgentCenter {
             dropPermissions(for: key)
             if before == .working || before == .waiting {
                 SoundEngine.shared.play(.finish)
-                // Отчёт считается в фоне: git и журнал могут занять долю секунды.
+                // Отчёт считается в фоне: git и журнал могут занять долю секунды. Telegram получает его вместе с итогом.
                 let cwd = session.cwd, transcript = object["transcript_path"] as? String
+                let finishedAgent = agent.name, finishedProject = session.project
                 Task { [weak self] in
                     let report = await AgentReports.make(cwd: cwd, transcriptPath: transcript)
+                    TelegramRelay.shared.agentFinished(agent: finishedAgent, project: finishedProject, report: report?.text())
                     guard let self, var current = self.sessions[key], current.state == .done else { return }
                     current.report = report
                     self.sessions[key] = current
@@ -470,6 +472,7 @@ final class AgentCenter {
         }
         permissions.append(permission)
         onNeedsAnswer?()
+        TelegramRelay.shared.permissionRequested(permission, project: sessions[key]?.project ?? "")
         SoundEngine.shared.permissionHaptic()
 
         let id = permission.id

@@ -14832,6 +14832,230 @@
           }
         }
       }
+    },
+    "Отклонить" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отклонить"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deny"
+          }
+        }
+      }
+    },
+    "Разрешено" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешено"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allowed"
+          }
+        }
+      }
+    },
+    "Отклонено" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отклонено"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denied"
+          }
+        }
+      }
+    },
+    "Уже отвечено" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже отвечено"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already answered"
+          }
+        }
+      }
+    },
+    "Telegram не принял токен. Скопируйте его из BotFather целиком." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telegram не принял токен. Скопируйте его из BotFather целиком."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telegram did not accept the token. Copy it from BotFather in full."
+          }
+        }
+      }
+    },
+    "Не получилось сохранить токен в связке ключей." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не получилось сохранить токен в связке ключей."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save the token to the keychain."
+          }
+        }
+      }
+    },
+    "Visor подключён. Сюда будут приходить запросы разрешения и сообщения, когда агент закончил." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visor подключён. Сюда будут приходить запросы разрешения и сообщения, когда агент закончил."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visor is connected. Permission requests and messages when an agent finishes will arrive here."
+          }
+        }
+      }
+    },
+    "запросы разрешения и «агент закончил» в вашем боте" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "запросы разрешения и «агент закончил» в вашем боте"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "permission requests and “agent finished” in your bot"
+          }
+        }
+      }
+    },
+    "проверяю токен…" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "проверяю токен…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "checking the token…"
+          }
+        }
+      }
+    },
+    "Токен бота от BotFather" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Токен бота от BotFather"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot token from BotFather"
+          }
+        }
+      }
+    },
+    "Подключить бота" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключить бота"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect bot"
+          }
+        }
+      }
+    },
+    "Нужен отдельный бот: создайте его в @BotFather и вставьте токен. Токен хранится в связке ключей." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нужен отдельный бот: создайте его в @BotFather и вставьте токен. Токен хранится в связке ключей."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a separate bot: create it in @BotFather and paste its token. The token is kept in the keychain."
+          }
+        }
+      }
+    },
+    "напишите /start боту @%@, чтобы Visor узнал ваш чат" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "send /start to @%@ so Visor learns your chat"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "напишите /start боту @%@, чтобы Visor узнал ваш чат"
+          }
+        }
+      }
+    },
+    "подключён: @%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connected: @%@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "подключён: @%@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

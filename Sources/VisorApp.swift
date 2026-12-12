@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = TimeStore.shared // идущий таймер продолжается после перезапуска
         CalendarService.shared.start() // без запроса доступа: работает, только если он уже выдан
         UpdateChecker.shared.start()
+        TelegramRelay.shared.start()
         // Первый запуск: остров раскрывается с экраном выбора вкладок.
         if Onboarding.shared.pending { IslandController.shared.open() }
     }

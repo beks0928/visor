@@ -2192,6 +2192,18 @@ enum Snapshot {
         }
         while liveReport.wait(timeout: .now() + 0.05) == .timedOut { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
         print("ux: отчёт по папке Visor: \(liveText)")
+        // Telegram: кнопки, разбор ответов бота и тексты на двух языках.
+        let askID = UUID()
+        let updatesJSON = #"{"ok":true,"result":[{"update_id":7,"message":{"message_id":1,"chat":{"id":42},"text":"/start"}},{"update_id":8,"callback_query":{"id":"cb","data":"a:"# + askID.uuidString + #"","message":{"message_id":5,"chat":{"id":42}}}}]}"#
+        let tg = TelegramRelay.parseUpdates(Data(updatesJSON.utf8))
+        expect("telegram", TelegramRelay.parseCallback(TelegramRelay.callbackData(askID, allow: true)).map { $0.id == askID && $0.allow } == true
+               && TelegramRelay.parseCallback(TelegramRelay.callbackData(askID, allow: false))?.allow == false
+               && TelegramRelay.parseCallback("x:" + askID.uuidString) == nil && TelegramRelay.parseCallback("a:не-uuid") == nil
+               && tg.next == 9 && tg.updates == [.message(chat: 42, text: "/start"), .callback(id: "cb", chat: 42, messageID: 5, data: "a:" + askID.uuidString)]
+               && TelegramRelay.parseUpdates(Data(#"{"ok":false}"#.utf8)).updates.isEmpty
+               && TelegramRelay.permissionText(agent: "Claude Code", project: "visor", summary: "Bash · rm -rf build", russian: true) == "Claude Code просит разрешение · visor\nBash · rm -rf build"
+               && TelegramRelay.doneText(agent: "Codex", project: "site", report: nil, russian: false) == "Codex finished · site"
+               && TelegramRelay.doneText(agent: "Codex", project: "site", report: "Done: 1 file, +2 −0", russian: false) == "Codex finished · site\nDone: 1 file, +2 −0")
 
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
