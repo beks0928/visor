@@ -328,6 +328,9 @@ enum Snapshot {
 
     /// Инструменты: калькулятор, проценты, единицы, валюты, курсы и их хранение.
     private static func toolsSelfTest(renderTo directory: String) -> Bool {
+        // Ожидаемые ответы ниже записаны по-русски: проверяем русские ответы и при английском интерфейсе.
+        UnitsEngine.forceRussian = true
+        defer { UnitsEngine.forceRussian = false }
         var failures: [String] = []
         func expect(_ name: String, _ ok: Bool) { if !ok { failures.append(name) } }
         func norm(_ text: String?) -> String? {

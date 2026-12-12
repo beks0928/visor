@@ -38,8 +38,8 @@ final class Dictation {
             state = .failed(String(localized: "Нет доступа к микрофону. Разрешите его в «Конфиденциальность и безопасность»."))
             return
         }
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ru-RU")), recognizer.isAvailable else {
-            state = .failed(String(localized: "Распознавание русской речи сейчас недоступно."))
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: L10n.russian ? "ru-RU" : "en-US")), recognizer.isAvailable else {
+            state = .failed(String(localized: "Распознавание речи сейчас недоступно."))
             return
         }
         self.update = update

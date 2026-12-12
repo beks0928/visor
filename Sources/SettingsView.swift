@@ -103,6 +103,7 @@ struct ChoiceChips<Value: Hashable>: View {
 /// Основные настройки: автозапуск, экран, сворачивание, смена таблетки и горячая клавиша.
 struct GeneralSettings: View {
     var prefs: IslandPrefs = .shared
+    @State private var language = AppLanguage.saved
 
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -119,6 +120,17 @@ struct GeneralSettings: View {
                     caption(String(localized: "Разрешите Visor в «Системные настройки → Основные → Объекты входа»."), color: AgentState.waiting.color)
                 } else if !LaunchAtLogin.isInApplications {
                     caption(String(localized: "Visor сейчас лежит не в «Программах». Автозапуск запомнит это место: после переноса включите его заново."))
+                }
+                SettingRow(title: String(localized: "Язык")) {
+                    ChoiceChips(options: AppLanguage.allCases.map { ($0, $0.title) }, selection: language) {
+                        language = $0
+                        AppLanguage.save($0)
+                    }
+                }
+                if language != AppLanguage.atLaunch {
+                    SettingRow(title: String(localized: "Язык поменяется после перезапуска Visor.")) {
+                        Button("Перезапустить") { AppLanguage.relaunch() }.buttonStyle(VisorButtonStyle())
+                    }
                 }
                 SettingRow(title: String(localized: "Управлять островом с клавиатуры"), subtitle: String(localized: "стрелки, пробел, цифры"), toggle: Binding(get: { prefs.keyboardControl }, set: { prefs.keyboardControl = $0 }))
                 SettingRow(title: String(localized: "Сворачивать кликом вне острова"), subtitle: String(localized: "клик проходит в окно, на которое нажали"), toggle: Binding(get: { prefs.closeOnOutsideClick }, set: { prefs.closeOnOutsideClick = $0 }))

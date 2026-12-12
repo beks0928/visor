@@ -3211,6 +3211,16 @@
         }
       }
     },
+    "Как в системе": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match system"
+          }
+        }
+      }
+    },
     "Какие вкладки видны и какие модули включены: порты, GitHub, Vercel.": {
       "localizations": {
         "en": {
@@ -5231,6 +5241,16 @@
         }
       }
     },
+    "Перезапустить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restart"
+          }
+        }
+      }
+    },
     "Перейти к агенту": {
       "localizations": {
         "en": {
@@ -6231,12 +6251,12 @@
         }
       }
     },
-    "Распознавание русской речи сейчас недоступно.": {
+    "Распознавание речи сейчас недоступно.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Russian speech recognition is unavailable right now."
+            "value": "Speech recognition is unavailable right now."
           }
         }
       }
@@ -7997,6 +8017,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "This shortcut is used by another app. Choose a different one."
+          }
+        }
+      }
+    },
+    "Язык": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language"
+          }
+        }
+      }
+    },
+    "Язык поменяется после перезапуска Visor.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The language changes after Visor restarts."
           }
         }
       }
