@@ -252,8 +252,17 @@ struct SessionRow: View {
     let session: AgentSession
     /// Окно агента не нашлось: подпись на пару секунд вместо молчания.
     @State private var missing = false
+    @State private var editingNext = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            mainRow
+            if editingNext { NextTaskEditor(session: session) { editingNext = false } }
+        }
+        .listRow()
+    }
+
+    private var mainRow: some View {
         HStack(spacing: 10) {
             Circle().fill(session.state.agentState.color).frame(width: 9, height: 9)
             VStack(alignment: .leading, spacing: 1) {
@@ -271,6 +280,19 @@ struct SessionRow: View {
                         .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(Palette.text)
                 }
+            }
+            if session.state == .working || AgentCenter.shared.queuedTasks[session.id] != nil {
+                Button {
+                    if AgentCenter.shared.queuedTasks[session.id] != nil, !editingNext { AgentCenter.shared.cancelTask(for: session.id) } else { editingNext.toggle() }
+                } label: {
+                    Image(systemName: AgentCenter.shared.queuedTasks[session.id] != nil ? "text.badge.xmark" : "text.badge.plus")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(AgentCenter.shared.queuedTasks[session.id] != nil ? Palette.text : Palette.muted)
+                        .frame(width: 26, height: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .hint(AgentCenter.shared.queuedTasks[session.id] != nil ? String(localized: "Убрать задание из очереди") : String(localized: "Следующее задание"),
+                      String(localized: "Задание уйдёт агенту, когда он закончит. Работает в Terminal и iTerm2."))
             }
             Text(missing ? String(localized: "окно не найдено") : session.agent.name).font(.system(size: 11)).foregroundStyle(Palette.muted)
             Button {
@@ -291,7 +313,6 @@ struct SessionRow: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 44)
-        .listRow()
     }
 
     /// «4:07», «1:02:15».
@@ -302,6 +323,7 @@ struct SessionRow: View {
     }
 
     private var detail: String {
+        if let next = AgentCenter.shared.queuedTasks[session.id] { return (L10n.russian ? "Дальше: " : "Next: ") + next }
         if session.state == .working, let tool = session.tool { return tool }
         return session.state.title
     }

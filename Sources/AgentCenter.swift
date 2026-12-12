@@ -136,6 +136,15 @@ final class AgentCenter {
 
     /// Остров раскрывается, когда агент ждёт ответа на запрос прав.
     @ObservationIgnored var onNeedsAnswer: (() -> Void)?
+    /// Следующее задание для занятой сессии: уходит в её терминал, когда агент закончит.
+    private(set) var queuedTasks: [String: String] = [:]
+
+    func queueTask(_ text: String, for key: String) {
+        let clean = NextTask.clean(text)
+        queuedTasks[key] = clean.isEmpty ? nil : clean
+    }
+
+    func cancelTask(for key: String) { queuedTasks[key] = nil }
     @ObservationIgnored private var pruneTimer: Timer?
     @ObservationIgnored private var scanTimer: Timer?
     @ObservationIgnored private var codexTimer: Timer?
@@ -400,6 +409,19 @@ final class AgentCenter {
             session.tool = nil
             dropPermissions(for: key)
             if before == .working || before == .waiting { SoundEngine.shared.play(.finish) }
+            if let task = queuedTasks.removeValue(forKey: key) {
+                let finished = session
+                // Пауза: агент успевает показать строку ввода, и задание не теряется.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    let sent = await NextTask.deliver(task, to: finished)
+                    if !sent { AgentCenter.shared.queuedTasks[key] = task }
+                    AlertCenter.shared.flash(CapsuleAlert(kind: .done, text: sent ? NextTask.sentText(project: finished.project, russian: L10n.russian)
+                                                                                    : NextTask.failedText(russian: L10n.russian),
+                                                          symbol: sent ? "arrow.turn.down.right" : "exclamationmark.triangle",
+                                                          state: sent ? .done : .waiting, blink: false), seconds: 6)
+                }
+            }
         case "StopFailure":
             session.state = .error
             session.workingSince = nil
@@ -411,6 +433,7 @@ final class AgentCenter {
             dropPermissions(for: key)
         case "SessionEnd":
             dropPermissions(for: key)
+            queuedTasks[key] = nil
             sessions.removeValue(forKey: key)
             request.reply.send(nil)
             return

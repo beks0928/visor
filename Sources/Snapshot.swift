@@ -2160,6 +2160,23 @@ enum Snapshot {
                && PlayerController.holdSeconds(for: .native(app: "Spotify", fadePause: true)) > PlayerController.manualFade.total
                && PlayerController.holdSeconds(for: .none) == 0)
 
+        // Следующее задание агенту: одна строка, скрипты только для Terminal и iTerm2, текст передаётся аргументом.
+        expect("следующее задание", NextTask.clean("  поправь тесты\nи README  ") == "поправь тесты и README" && NextTask.clean("   ").isEmpty
+               && NextTask.clean(String(repeating: "а", count: 3000)).count == 2000
+               && NextTask.script(bundleID: "com.apple.Terminal")?.contains("do script message in t") == true
+               && NextTask.script(bundleID: "com.googlecode.iterm2")?.contains("write text message") == true
+               && NextTask.script(bundleID: "com.mitchellh.ghostty") == nil && NextTask.script(bundleID: "dev.warp.Warp-Stable") == nil
+               && NextTask.script(bundleID: "com.apple.Terminal")?.contains("on run argv") == true
+               && NextTask.sentText(project: "visor", russian: true) == "Следующее задание отправлено · visor")
+        let queueSuite = "visor-ux-queue-\(UUID().uuidString)"
+        AgentCenter.shared.queueTask("  запусти тесты \n ", for: queueSuite)
+        let queued = AgentCenter.shared.queuedTasks[queueSuite]
+        AgentCenter.shared.queueTask("   ", for: queueSuite)
+        let cleared = AgentCenter.shared.queuedTasks[queueSuite] == nil
+        AgentCenter.shared.queueTask("x", for: queueSuite)
+        AgentCenter.shared.cancelTask(for: queueSuite)
+        expect("очередь заданий", queued == "запусти тесты" && cleared && AgentCenter.shared.queuedTasks[queueSuite] == nil)
+
         // Живая справка (не проверка): у скольких настоящих сессий Claude Code на этом Mac находится окно.
         let live = ClaudeSessionFiles.scan().map { entry -> String in
             let session = AgentSession(id: "claude:\(entry.sessionID)", agent: .claude, cwd: entry.cwd, state: .done, tool: nil, updated: Date())
