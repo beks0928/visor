@@ -14800,6 +14800,38 @@
           }
         }
       }
+    },
+    "Открыть изменения" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть изменения"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open changes"
+          }
+        }
+      }
+    },
+    "Все изменения в папке сессии одним файлом: что агент добавил и убрал." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все изменения в папке сессии одним файлом: что агент добавил и убрал."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All changes in the session folder as one file: what the agent added and removed."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

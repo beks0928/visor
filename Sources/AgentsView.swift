@@ -272,6 +272,15 @@ struct SessionRow: View {
                         .foregroundStyle(Palette.text)
                 }
             }
+            if session.state == .done, session.report != nil {
+                Button { Task { await AgentReports.openChanges(cwd: session.cwd) } } label: {
+                    Image(systemName: "doc.text.magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+                        .frame(width: 26, height: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .hint(String(localized: "Открыть изменения"), String(localized: "Все изменения в папке сессии одним файлом: что агент добавил и убрал."))
+                .accessibilityLabel(String(localized: "Открыть изменения"))
+            }
             Text(missing ? String(localized: "окно не найдено") : session.agent.name).font(.system(size: 11)).foregroundStyle(Palette.muted)
             Button {
                 Task {
@@ -303,6 +312,7 @@ struct SessionRow: View {
 
     private var detail: String {
         if session.state == .working, let tool = session.tool { return tool }
+        if session.state == .done, let report = session.report { return report.text() }
         return session.state.title
     }
 }
