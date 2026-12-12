@@ -1,0 +1,73 @@
+name: Mac build
+
+# Сборка Mac-версии без Mac: xcodegen, xcodebuild, снимки экранов на русском и английском, PNG артефактом.
+# Запуск: вручную (Actions → Mac build → Run workflow) или сам при изменениях в Sources/ и project.yml.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Sources/**'
+      - 'project.yml'
+      - '.github/workflows/mac-build.yml'
+  pull_request:
+    paths:
+      - 'Sources/**'
+      - 'project.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Сборка
+        run: |
+          set -o pipefail
+          xcodebuild -project Visor.xcodeproj -scheme Visor -configuration Debug \
+            -derivedDataPath build/dd -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY=- SWIFT_EMIT_LOC_STRINGS=YES \
+            build 2>&1 | tee build.log | grep -E 'error:|warning: .*(localiz|xcstrings)|BUILD' || true
+          test -d build/dd/Build/Products/Debug/Visor.app
+
+      - name: Ошибки сборки
+        if: failure()
+        run: grep -E 'error:' build.log | head -200 || true
+
+      - name: Строки для перевода
+        if: always()
+        run: |
+          mkdir -p strings
+          find build/dd -name '*.stringsdata' -exec cp {} strings/ \; || true
+          ls strings | head
+
+      - name: Снимки
+        if: success()
+        run: |
+          APP=build/dd/Build/Products/Debug/Visor.app/Contents/MacOS/Visor
+          for lang in en ru; do
+            mkdir -p "snapshots/$lang"
+            ( "$APP" --snapshot "$PWD/snapshots/$lang" -AppleLanguages "($lang)" -AppleLocale "${lang}_US" & PID=$!; \
+              for i in $(seq 1 120); do kill -0 $PID 2>/dev/null || break; sleep 1; done; kill $PID 2>/dev/null || true ) || true
+            ls "snapshots/$lang" | head -100
+            cat "snapshots/$lang/errors.txt" 2>/dev/null || true
+          done
+
+      - name: Артефакты
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visor-mac-build
+          path: |
+            snapshots
+            strings
+            build.log
+          if-no-files-found: warn
