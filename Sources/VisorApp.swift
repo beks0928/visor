@@ -99,6 +99,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Onboarding.shared.pending { IslandController.shared.open() }
     }
 
+    /// Адреса visor://… от команды visor в терминале.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        urls.forEach(VisorCLI.handle)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         hookServer?.stop()
         LidAwake.shared.willQuit()

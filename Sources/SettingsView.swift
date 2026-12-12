@@ -167,6 +167,7 @@ struct GeneralSettings: View {
                     }
                 }
                 UpdateRow()
+                CLIRow()
                 caption(version)
             }
         }
