@@ -528,6 +528,7 @@ internal sealed class MediaPage : Page
             _showLyrics = !_showLyrics;
             Refresh();
         }, _showLyrics ? "Скрыть текст песни" : "Текст песни: строка, которая звучит сейчас, подсвечивается.", _showLyrics, U.Res("Selected"), Brushes.White));
+        Add(Round("\uE740", 38, FullscreenPlayer.Open, "Песня на весь экран: обложка и текст песни. Выйти: Esc."));
         return row;
     }
 

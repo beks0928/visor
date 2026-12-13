@@ -437,5 +437,7 @@
  "Awake включён": "Awake is on",
  "Как в системе": "Match system",
  "Сейчас {0}{1}. Перетащите плашку мышью в любое место экрана: она останется там. Вплотную к краю прилипает к нему": "Now {0}{1}. Drag the bar anywhere on the screen: it stays there. Pushed against an edge, it snaps to it",
- "там, куда вы её поставили": "where you put it"
+ "там, куда вы её поставили": "where you put it",
+ "Играть или пауза (пробел)": "Play or pause (Space)",
+ "Песня на весь экран: обложка и текст песни. Выйти: Esc.": "Song on full screen: cover art and lyrics. Esc to exit."
 }

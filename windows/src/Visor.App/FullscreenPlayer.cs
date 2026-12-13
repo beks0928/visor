@@ -1,0 +1,410 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Visor.Core;
+
+namespace Visor.App;
+
+/// <summary>Песня на весь экран, как у плееров из Instagram (FullscreenPlayer на Mac): слева сервис, название, исполнитель,
+/// обложка, время и кнопки на полупрозрачном «стекле», справа текст песни — предыдущая, звучащая и следующая строки.
+/// Фон — размытая обложка. Esc выходит, пробел ставит на паузу, стрелки переключают песни.</summary>
+internal sealed class FullscreenPlayer : Window
+{
+    private static FullscreenPlayer? _shown;
+
+    private const double LineGap = 116;
+    private readonly bool _snapshot;
+    private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly Image _backdrop = new() { Stretch = Stretch.UniformToFill };
+    private readonly Grid _left = new();
+    private readonly Grid _lyrics = new() { ClipToBounds = false };
+    private readonly Dictionary<int, TextBlock> _rows = new();
+    private readonly Border _progressFill = new() { Background = U.Hex("#E6FFFFFF"), CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock _elapsed = Small();
+    private readonly TextBlock _remaining = Small();
+    private readonly TextBlock _playGlyph = new() { FontSize = 26 };
+    private string _trackKey = "";
+    private List<LyricLine>? _lines;
+    private bool _loading;
+    private bool _failed;
+    private int? _active = int.MinValue;
+    private double _width = 760;
+    private DateTime _refreshedAt = DateTime.MinValue;
+
+    public static void Open()
+    {
+        if (_shown != null)
+        {
+            _shown.Activate();
+            return;
+        }
+        (Application.Current.MainWindow as IslandWindow)?.Collapse();
+        _shown = new FullscreenPlayer(false);
+        _shown.Closed += (_, _) => _shown = null;
+        _shown.ShowOnCursorScreen();
+    }
+
+    internal FullscreenPlayer(bool snapshot)
+    {
+        _snapshot = snapshot;
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        Topmost = true;
+        ShowInTaskbar = false;
+        Background = Brushes.Black;
+        FontFamily = U.Font("UiFont");
+        Content = BuildRoot();
+        if (snapshot) return;
+        PreviewKeyDown += OnKey;
+        _tick.Tick += (_, _) => Tick();
+        Loaded += (_, _) =>
+        {
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(280)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+            Tick();
+            _tick.Start();
+        };
+        Closed += (_, _) => _tick.Stop();
+    }
+
+    private void ShowOnCursorScreen()
+    {
+        // Окно встаёт на монитор под курсором и раскрывается на весь экран, поверх панели задач.
+        var scale = Monitors.Scale(Application.Current.MainWindow);
+        var cursor = Monitors.Cursor(scale);
+        var screens = Monitors.All(scale);
+        var screen = screens[Placement.ScreenAt(screens.Select(s => s.Work).ToList(), cursor.X, cursor.Y)].Work;
+        Left = screen.X;
+        Top = screen.Y;
+        Width = screen.Width;
+        Height = screen.Height;
+        Opacity = 0;
+        base.Show();
+        WindowState = WindowState.Maximized;
+        Activate();
+    }
+
+    private void FadeOutAndClose()
+    {
+        _tick.Stop();
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+        fade.Completed += (_, _) => Close();
+        BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Escape: FadeOutAndClose(); break;
+            case Key.Space: _ = S.Media.TogglePlay(); break;
+            case Key.Left: _ = S.Media.Previous(); break;
+            case Key.Right: _ = S.Media.Next(); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    // Раскладка
+
+    private static TextBlock Small() => new() { FontSize = 12, Foreground = U.Hex("#99FFFFFF"), FontWeight = FontWeights.Medium };
+
+    /// <summary>«Жидкое стекло»: полупрозрачная заливка и светлая кромка сверху, без теней.</summary>
+    private static Border Glass(UIElement child, double radius, Thickness padding) => new()
+    {
+        Child = child, CornerRadius = new CornerRadius(radius), Padding = padding,
+        Background = new LinearGradientBrush(Color.FromArgb(0x2E, 255, 255, 255), Color.FromArgb(0x14, 255, 255, 255), 90),
+        BorderBrush = new LinearGradientBrush(Color.FromArgb(0x59, 255, 255, 255), Color.FromArgb(0x1A, 255, 255, 255), 90),
+        BorderThickness = new Thickness(1),
+    };
+
+    private UIElement BuildRoot()
+    {
+        var root = new Grid { ClipToBounds = true };
+        _backdrop.Effect = new BlurEffect { Radius = 90, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
+        _backdrop.RenderTransformOrigin = new Point(0.5, 0.5);
+        _backdrop.RenderTransform = new ScaleTransform(1.3, 1.3);
+        _backdrop.Opacity = 0.9;
+        root.Children.Add(_backdrop);
+        root.Children.Add(new Border
+        {
+            Background = new LinearGradientBrush(
+                [new GradientStop(Color.FromArgb(0x8C, 0, 0, 0), 0), new GradientStop(Color.FromArgb(0x40, 0, 0, 0), 0.5), new GradientStop(Color.FromArgb(0x73, 0, 0, 0), 1)],
+                new Point(0, 0.5), new Point(1, 0.5)),
+        });
+
+        var columns = new Grid { Margin = new Thickness(110, 0, 80, 0), VerticalAlignment = VerticalAlignment.Center };
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(90) });
+        columns.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(_lyrics, 2);
+        _lyrics.Height = LineGap * 4;
+        _lyrics.VerticalAlignment = VerticalAlignment.Center;
+        columns.Children.Add(_left);
+        columns.Children.Add(_lyrics);
+        root.Children.Add(columns);
+
+        var close = new Button
+        {
+            Content = U.Icon("", 15, Brushes.White), Style = U.Style("RoundButton"), Tag = "Flat", Width = 42, Height = 42,
+            Background = Brushes.Transparent, Cursor = Cursors.Hand,
+        };
+        close.Click += (_, _) => FadeOutAndClose();
+        U.AutomationName(close, L.T("Выйти (Esc)"));
+        close.ToolTip = L.T("Выйти (Esc)");
+        var closeGlass = Glass(close, 21, new Thickness(0));
+        closeGlass.HorizontalAlignment = HorizontalAlignment.Right;
+        closeGlass.VerticalAlignment = VerticalAlignment.Top;
+        closeGlass.Margin = new Thickness(0, 28, 28, 0);
+        root.Children.Add(closeGlass);
+        root.SizeChanged += (_, e) =>
+        {
+            _width = Math.Min(760, e.NewSize.Width * 0.5);
+            foreach (var row in _rows.Values) row.Width = _width;
+        };
+        return root;
+    }
+
+    /// <summary>Левая колонка: сервис, название, исполнитель, обложка, время и кнопки. Перестраивается при смене песни.</summary>
+    private void BuildLeft(TrackInfo? track, BitmapImage? cover)
+    {
+        _left.Children.Clear();
+        if (track == null)
+        {
+            _left.Children.Add(new TextBlock { Text = L.T("Ничего не играет"), FontSize = 28, FontWeight = FontWeights.SemiBold, Foreground = U.Hex("#B3FFFFFF") });
+            return;
+        }
+        var art = Math.Clamp(Math.Min(ActualHeight > 0 ? ActualHeight * 0.44 : 430, ActualWidth > 0 ? ActualWidth * 0.27 : 430), 220, 460);
+        var stack = new StackPanel { Width = art };
+        var chip = Glass(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, Fill = U.Hex(track.Source.Tint), VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = L.Exact(track.Source.Name), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = U.Hex("#E6FFFFFF"), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center },
+            },
+        }, 16, new Thickness(12, 7, 14, 7));
+        chip.HorizontalAlignment = HorizontalAlignment.Left;
+        stack.Children.Add(chip);
+        stack.Children.Add(new TextBlock
+        {
+            Text = track.Title, FontSize = 34, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 92, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 22, 0, 0),
+        });
+        if (track.Artist.Length > 0)
+            stack.Children.Add(new TextBlock { Text = track.Artist, FontSize = 20, FontWeight = FontWeights.Medium, Foreground = U.Hex("#ADFFFFFF"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 0) });
+        var artBox = new Border
+        {
+            Width = art, Height = art, CornerRadius = new CornerRadius(22), Margin = new Thickness(0, 22, 0, 0),
+            Background = cover != null ? new ImageBrush(cover) { Stretch = Stretch.UniformToFill } : U.Hex("#14FFFFFF"),
+            BorderBrush = U.Hex("#1FFFFFFF"), BorderThickness = new Thickness(1),
+        };
+        if (cover == null)
+            artBox.Child = U.Icon("", art * 0.22, U.Hex("#4DFFFFFF")).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; });
+        stack.Children.Add(artBox);
+        if (track.Duration is > 0)
+        {
+            var bar = new Grid { Height = 4, Margin = new Thickness(0, 22, 0, 0) };
+            bar.Children.Add(new Border { Background = U.Hex("#2EFFFFFF"), CornerRadius = new CornerRadius(2) });
+            bar.Children.Add(_progressFill);
+            stack.Children.Add(bar);
+            stack.Children.Add(U.Row(_elapsed, _remaining).Margin(0, 7, 0, 0));
+        }
+        if (track.Live)
+        {
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => _ = S.Media.Previous(), L.T("Предыдущая песня")));
+            _playGlyph.Text = track.IsPlaying == true ? "" : "";
+            buttons.Children.Add(Control(_playGlyph, () => _ = S.Media.TogglePlay(), L.T("Играть или пауза (пробел)")).Margin(26, 0, 26, 0));
+            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => _ = S.Media.Next(), L.T("Следующая песня")));
+            stack.Children.Add(Glass(buttons, 29, new Thickness(26, 7, 26, 7)).Margin(0, 22, 0, 0));
+        }
+        _left.Children.Add(stack);
+    }
+
+    private static Button Control(TextBlock glyph, Action click, string name)
+    {
+        if (glyph.Parent is ContentControl old) old.Content = null;
+        glyph.FontFamily = U.Font("IconFont");
+        glyph.Foreground = Brushes.White;
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        var b = new Button { Content = glyph, Width = 44, Height = 44, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Style = U.Style("RoundButton"), Tag = "Flat" };
+        U.AutomationName(b, name);
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    // Обновление
+
+    private void Tick()
+    {
+        // Пока экран открыт, плеер опрашивается раз в секунду: строка текста не отстаёт от песни.
+        if (DateTime.UtcNow - _refreshedAt > TimeSpan.FromSeconds(1))
+        {
+            _refreshedAt = DateTime.UtcNow;
+            _ = S.Media.Refresh();
+        }
+        Render(S.Media.Track, S.Media.Cover, DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>Отрисовка состояния: песня, обложка, время. Строки текста едут, только когда сменилась звучащая.
+    /// lines — готовый текст (снимки самопроверки); без него текст загружается с lrclib.net.</summary>
+    internal void Render(TrackInfo? track, BitmapImage? cover, DateTimeOffset now, List<LyricLine>? lines = null)
+    {
+        var key = (track?.Key ?? "") + "|" + (cover != null);
+        if (key != _trackKey)
+        {
+            var songChanged = !_trackKey.StartsWith((track?.Key ?? "") + "|", StringComparison.Ordinal) || _trackKey.Length == 0;
+            _trackKey = key;
+            _backdrop.Source = cover;
+            BuildLeft(track, cover);
+            if (songChanged)
+            {
+                _active = int.MinValue;
+                ClearRows();
+                if (lines != null) _lines = lines;
+                else if (track != null) LoadLyrics(track);
+            }
+        }
+        if (track == null) return;
+        _playGlyph.Text = track.IsPlaying == true ? "" : "";
+        var position = track.PositionAt(now);
+        if (track.Duration is > 0 and var duration)
+        {
+            var width = _left.ActualWidth > 0 ? _left.ActualWidth : 430;
+            _progressFill.Width = Math.Max(0, width * Math.Clamp(position / duration, 0, 1));
+            _elapsed.Text = TrackInfo.Format(position);
+            _remaining.Text = "−" + TrackInfo.Format(Math.Max(0, duration - position));
+        }
+        UpdateLyrics(position);
+    }
+
+    private void LoadLyrics(TrackInfo track)
+    {
+        _lines = null;
+        _failed = false;
+        _loading = true;
+        var key = track.Key;
+        _ = Lyrics.Fetch(S.Http, track.Title, track.Artist, track.Album, track.Duration).ContinueWith(t =>
+        {
+            if (!_trackKey.StartsWith(key + "|", StringComparison.Ordinal)) return;
+            _loading = false;
+            if (t.IsCompletedSuccessfully) _lines = t.Result ?? [];
+            else _failed = true;
+            _active = int.MinValue;
+            ClearRows();
+        }, Visor.Core.Ui.Scheduler());
+    }
+
+    private void ClearRows()
+    {
+        _lyrics.Children.Clear();
+        _rows.Clear();
+    }
+
+    private void UpdateLyrics(double position)
+    {
+        if (_lines is not { Count: > 0 } lines || lines[0].Time < 0)
+        {
+            var note = _loading ? "Ищу текст…" : _failed ? "Не получилось загрузить текст. Проверьте интернет."
+                : _lines is { Count: > 0 } ? "У этой песни в каталоге нет разметки по времени: текст показан целиком, строки не подсвечиваются и не перематывают."
+                : "Текста этой песни нет в каталоге.";
+            if (_lyrics.Children.Count == 1 && _lyrics.Children[0] is TextBlock { Tag: "note" } shown && shown.Text == L.T(note)) return;
+            ClearRows();
+            _lyrics.Children.Add(new TextBlock
+            {
+                Text = L.T(note), Tag = "note", FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = U.Hex("#8CFFFFFF"),
+                TextWrapping = TextWrapping.Wrap, MaxWidth = _width, VerticalAlignment = VerticalAlignment.Center,
+            });
+            return;
+        }
+        var active = Lyrics.ActiveIndex(lines, position);
+        if (active == _active) return;
+        var first = _active == int.MinValue;
+        _active = active;
+        if (_lyrics.Children.Count > 0 && _lyrics.Children[0] is TextBlock { Tag: "note" }) ClearRows();
+        var wanted = Lyrics.Window(lines, active);
+        var keep = wanted.Select(r => r.Index).ToHashSet();
+        foreach (var gone in _rows.Keys.Where(i => !keep.Contains(i)).ToList())
+        {
+            var row = _rows[gone];
+            _rows.Remove(gone);
+            Animate(row, -3, first, () => _lyrics.Children.Remove(row));
+        }
+        foreach (var r in wanted)
+        {
+            if (!_rows.TryGetValue(r.Index, out var row))
+            {
+                row = NewRow(r.Text);
+                _rows[r.Index] = row;
+                _lyrics.Children.Add(row);
+                Place(row, first ? r.Offset : 3);
+            }
+            Animate(row, r.Offset, first);
+        }
+    }
+
+    private TextBlock NewRow(string text)
+    {
+        var row = new TextBlock
+        {
+            Text = text, FontSize = 46, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 120, TextTrimming = TextTrimming.WordEllipsis, Width = _width, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left, RenderTransformOrigin = new Point(0, 0.5), Effect = new BlurEffect { Radius = 0 },
+        };
+        var transforms = new TransformGroup();
+        transforms.Children.Add(new ScaleTransform(1, 1));
+        transforms.Children.Add(new TranslateTransform(0, 0));
+        row.RenderTransform = transforms;
+        return row;
+    }
+
+    /// <summary>Вид строки по её месту: звучащая крупно и ярко, соседние мельче, бледнее и чуть размыты, дальние невидимы.</summary>
+    private static (double Scale, double Opacity, double Blur, double Y) Look(int offset)
+    {
+        var d = Math.Abs(offset);
+        var scale = d == 0 ? 1 : d == 1 ? 0.64 : 0.5;
+        var opacity = d == 0 ? 1 : d == 1 ? (offset < 0 ? 0.32 : 0.5) : 0;
+        var blur = d == 0 ? 0 : d == 1 ? 1.4 : 8;
+        return (scale, opacity, blur, offset * LineGap);
+    }
+
+    private static void Place(TextBlock row, int offset)
+    {
+        var (scale, opacity, blur, y) = Look(offset);
+        var group = (TransformGroup)row.RenderTransform;
+        var s = (ScaleTransform)group.Children[0];
+        s.ScaleX = s.ScaleY = scale;
+        ((TranslateTransform)group.Children[1]).Y = y;
+        row.Opacity = opacity;
+        ((BlurEffect)row.Effect).Radius = blur;
+    }
+
+    private void Animate(TextBlock row, int offset, bool instant, Action? done = null)
+    {
+        if (instant || _snapshot)
+        {
+            Place(row, offset);
+            done?.Invoke();
+            return;
+        }
+        var (scale, opacity, blur, y) = Look(offset);
+        var duration = TimeSpan.FromMilliseconds(560);
+        var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
+        var group = (TransformGroup)row.RenderTransform;
+        var s = (ScaleTransform)group.Children[0];
+        s.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(scale, duration) { EasingFunction = ease });
+        s.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(scale, duration) { EasingFunction = ease });
+        ((TranslateTransform)group.Children[1]).BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(y, duration) { EasingFunction = ease });
+        ((BlurEffect)row.Effect).BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(blur, duration) { EasingFunction = ease });
+        var fade = new DoubleAnimation(opacity, duration) { EasingFunction = ease };
+        if (done != null) fade.Completed += (_, _) => done();
+        row.BeginAnimation(OpacityProperty, fade);
+    }
+}

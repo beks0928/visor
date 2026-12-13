@@ -31,6 +31,24 @@ public static class Lyrics
     public static List<LyricLine> Plain(string text) =>
         text.Split('\n').Select(l => l.TrimEnd('\r')).Select((l, i) => new LyricLine(-1, l)).ToList();
 
+    /// <summary>Строка песни на весь экран: номер (-1 — пауза до первой строки), место относительно звучащей и текст.</summary>
+    public sealed record WindowRow(int Index, int Offset, string Text);
+
+    /// <summary>Три строки вокруг звучащей (предыдущая, текущая, следующая) и по одной невидимой с каждой стороны:
+    /// новая строка въезжает снизу, ушедшая уезжает вверх. До первой строки и в проигрышах вместо текста нота.</summary>
+    public static List<WindowRow> Window(IReadOnlyList<LyricLine> lines, int? active)
+    {
+        var current = active ?? -1;
+        var rows = new List<WindowRow>();
+        for (var index = current - 2; index <= current + 2; index++)
+        {
+            if (index < -1 || index >= lines.Count) continue;
+            var text = index < 0 ? "♪" : lines[index].Text.Trim();
+            rows.Add(new WindowRow(index, index - current, text.Length == 0 ? "♪" : text));
+        }
+        return rows;
+    }
+
     /// <summary>Строка, которая звучит сейчас: последняя с меткой не позже позиции.</summary>
     public static int? ActiveIndex(IReadOnlyList<LyricLine> lines, double position)
     {

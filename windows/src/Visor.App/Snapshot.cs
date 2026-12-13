@@ -52,6 +52,7 @@ internal static class Snapshot
             }
             AgentShots(window, folder);
             Shot(window, folder, "20-hint", () => window.SnapshotOpen(IslandTab.Agents), window.SnapshotHint);
+            FullscreenShot(folder);
             Shot(window, folder, "21-add-page", () => window.SnapshotOpen(IslandTab.Agents, IslandPageKind.Add));
             number = 30;
             foreach (var settings in SettingsTabs.All)
@@ -90,6 +91,30 @@ internal static class Snapshot
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return Errors.Count == 0 ? 0 : 1;
+    }
+
+    /// <summary>Песня на весь экран: образец песни и текста, строка 151 с звучит.</summary>
+    private static void FullscreenShot(string folder)
+    {
+        const string name = "19-media-fullscreen";
+        try
+        {
+            var full = new FullscreenPlayer(snapshot: true);
+            var root = (FrameworkElement)full.Content;
+            root.Width = 1512;
+            root.Height = 982;
+            var track = new TrackInfo(MediaSourceInfo.Spotify, "What Did I Miss?", "Drake", "ICEMAN", 194.3, 151, DateTimeOffset.UtcNow, true);
+            var lines = Lyrics.Parse("[02:20.00]Yeah, I been on my way\n[02:26.00]Tell me what did I miss\n[02:31.50]All of the things that I said\n[02:36.00]I would never forget");
+            Layout(root);
+            full.Render(track, null, DateTimeOffset.UtcNow, lines);
+            Layout(root);
+            Save(root, Path.Combine(folder, name + ".png"));
+            Done.Add(name + ".png");
+        }
+        catch (Exception e)
+        {
+            Errors.Add($"{name}: {e.GetType().Name}: {e.Message}");
+        }
     }
 
     private static void Hook(string agent, string json) => S.Agents.Handle(new HookRequest(agent, json, NoReply.Instance));

@@ -433,6 +433,8 @@ struct PlayerPanel: View {
                     player.showLyrics.toggle()
                 }
                 .hint(player.showLyrics ? String(localized: "Скрыть текст песни") : String(localized: "Текст песни"), String(localized: "Строка, которая звучит сейчас, подсвечивается."))
+                RoundIconButton(symbol: "rectangle.inset.filled", size: 38) { FullscreenPlayer.shared.show() }
+                    .hint(String(localized: "Песня на весь экран"), String(localized: "Обложка и текст песни на весь экран. Выйти: Esc."))
             }
         }
     }

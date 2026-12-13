@@ -15648,6 +15648,54 @@
           }
         }
       }
+    },
+    "Песня на весь экран" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Песня на весь экран"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Song on full screen"
+          }
+        }
+      }
+    },
+    "Обложка и текст песни на весь экран. Выйти: Esc." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обложка и текст песни на весь экран. Выйти: Esc."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cover art and lyrics on the whole screen. Esc to exit."
+          }
+        }
+      }
+    },
+    "Выйти (Esc)" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выйти (Esc)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exit (Esc)"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -802,6 +802,18 @@ enum Snapshot {
         save(frame(MediaPage(model: model, player: yandex, teleprompter: sample, notes: shownNotes)), to: directory + "/media-player-yandex.png")
         save(frame(MediaPage(model: model, player: PlayerController(), teleprompter: sample, notes: shownNotes)), to: directory + "/media-player-idle.png")
         save(frame(MediaPage(model: model, player: player, teleprompter: sample, notes: shownNotes, start: .teleprompter)), to: directory + "/media-teleprompter.png")
+        // Песня на весь экран: обложка слева, справа три строки текста вокруг звучащей.
+        let sung = LRC.parse("[02:20.00]Yeah, I been on my way\n[02:26.00]Tell me what did I miss\n[02:31.50]All of the things that I said\n[02:36.00]I would never forget")
+        let window = LyricWindow.rows(sung, active: LRC.activeIndex(sung, at: 151))
+        expect("песня на весь экран: строки вокруг звучащей",
+               window.map(\.offset) == [-2, -1, 0, 1, 2] && window[2].text == "Tell me what did I miss" && window[1].text == "Yeah, I been on my way"
+               && LyricWindow.rows(sung, active: nil).first == LyricWindow.Row(index: -1, offset: 0, text: "♪")
+               && FullscreenPlayerView.clock(187.9) == "3:07")
+        let fullLyrics = LyricsStore()
+        fullLyrics.lines = sung
+        fullLyrics.state = .found
+        save(FullscreenPlayerView(player: player, lyrics: fullLyrics, onClose: {}, fetchLyrics: false).frame(width: 1512, height: 982),
+             to: directory + "/media-fullscreen.png")
         save(frame(MediaPage(model: model, player: player, teleprompter: sample, notes: shownNotes, start: .notes)), to: directory + "/media-notes.png")
         // Поиск в плеере: разбор ответов Spotify и iTunes, история, поиск по тексту, адреса сайтов.
         let spotifyJSON = #"{"tracks":{"items":[{"name":"Moonlight","uri":"spotify:track:abc","artists":[{"name":"Kali Uchis"},{"name":"X"}],"album":{"name":"Isolation","images":[{"url":"https://i/640"},{"url":"https://i/300"}]}}]}}"#
