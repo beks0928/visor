@@ -502,7 +502,10 @@ final class PlayerController {
     /// Сколько ждать после паузы, прежде чем вернуть громкость: за это время плеер точно доигрывает свой буфер.
     nonisolated static let restoreDelay = 0.6
 
-    nonisolated static func fadePauseScript(_ name: String, steps: Int = 8, pause: Double = 0.1) -> String {
+    /// Затухание, когда музыку прерывает другое (видео, диктовка, звонок): медленнее кнопки, около полутора секунд.
+    nonisolated static let interruptionFade = (steps: 10, pause: 0.1)
+
+    nonisolated static func fadePauseScript(_ name: String, steps: Int = interruptionFade.steps, pause: Double = interruptionFade.pause) -> String {
         """
         with timeout of 4 seconds
             tell application "\(name)"
@@ -726,15 +729,17 @@ final class PlayerController {
         return .none
     }
 
-    func send(_ command: MediaCommand) async {
+    /// `slow`: музыку прерывает другое (микрофон), пауза медленная, как при прерывании, а не как по кнопке.
+    func send(_ command: MediaCommand, slow: Bool = false) async {
         let route = Self.route(command, track: nowPlaying)
+        let extra = slow ? Double(Self.interruptionFade.steps) * (Self.interruptionFade.pause + 0.05) : 0
         let source = nowPlaying?.source
         // Кнопка меняется сразу, не дожидаясь ответа плеера, и держится, пока плеер догоняет.
         if command == .playPause, let playing = nowPlaying?.isPlaying, let source {
             showNow(playing: !playing)
-            commandHold = CommandHold(sourceID: source.id, playing: !playing, until: Date().addingTimeInterval(Self.holdSeconds(for: route)))
+            commandHold = CommandHold(sourceID: source.id, playing: !playing, until: Date().addingTimeInterval(Self.holdSeconds(for: route) + extra))
             // Стихая, приложение ещё числится играющим: новым стартом это не считается, остальное на паузу не ставится.
-            if playing { quietUntil[source.id] = Date().addingTimeInterval(Self.holdSeconds(for: route)) }
+            if playing { quietUntil[source.id] = Date().addingTimeInterval(Self.holdSeconds(for: route) + extra) }
         }
         switch route {
         case .none:
@@ -766,8 +771,9 @@ final class PlayerController {
             // Только если приложение уже запущено: `tell` иначе запустило бы его.
             guard let source, Self.isRunning(source.bundleID) else { return }
             if fadePause {
-                // Как в самих приложениях: музыка стихает за 0,8 секунды, а не обрывается.
-                _ = await InProcessScripts.queue(name).run(Self.fadePauseScript(name, steps: Self.manualFade.steps, pause: Self.manualFade.pause))
+                // По кнопке музыка стихает за полсекунды, при прерывании медленнее: не обрывается в обоих случаях.
+                let script = slow ? Self.fadePauseScript(name) : Self.fadePauseScript(name, steps: Self.manualFade.steps, pause: Self.manualFade.pause)
+                _ = await InProcessScripts.queue(name).run(script)
             } else {
                 _ = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"\(name)\" to \(command.rawValue)"])
             }

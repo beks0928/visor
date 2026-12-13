@@ -122,6 +122,8 @@ enum TabServices {
             case .clipboard: ClipboardStore.shared.start()
             case .media:
                 PlayerController.shared.startBackgroundPolling()
+                // Микрофон включился (диктовка, звонок): музыка стихает плавно, а не обрывается.
+                MicWatch.shared.start()
                 SiteWatcher.shared.start()
             default: break
             }

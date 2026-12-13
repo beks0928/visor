@@ -15696,6 +15696,22 @@
           }
         }
       }
+    },
+    "Плавно гасить музыку, когда включается микрофон" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Плавно гасить музыку, когда включается микрофон"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fade out music when the microphone turns on"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

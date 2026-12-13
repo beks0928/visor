@@ -39,6 +39,7 @@ internal static class S
     public static TelegramRelay Telegram = null!;
     public static readonly FocusWatch Focus = new();
     public static readonly HeadphonesWatch Headphones = new();
+    public static readonly MicWatch Mic = new();
 
     /// <summary>Расход по дням для карточки во вкладке «Агенты». null — ещё не читали.</summary>
     public static UsageSummary? Usage;
@@ -200,6 +201,8 @@ internal static class S
             Agents.ExpireOld();
         });
         Every(TimeSpan.FromSeconds(2), () => _ = Media.Refresh());
+        // Микрофон включился (диктовка, звонок): музыка стихает медленно, а не обрывается.
+        Mic.Start();
         Every(TimeSpan.FromSeconds(10), () => Machine.Sample());
         Every(TimeSpan.FromSeconds(5), () => Agents.Rescan(ClaudeSessionFiles.Scan(null, SystemInfo.IsClaude)));
         Every(TimeSpan.FromMinutes(1), () =>
@@ -299,6 +302,7 @@ internal static class S
         Telegram?.Stop();
         Headphones.Sync(false);
         Focus.Sync(false);
+        Mic.Stop();
         Hooks.Stop();
         Alarm?.Stop();
         Awake.Disable();

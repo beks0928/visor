@@ -258,6 +258,45 @@ internal static class TerminalJump
     [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, nint extra);
 }
 
+/// <summary>Микрофон (MicWatch на Mac): раз в 0,7 с смотрит, пишет ли какая-то программа с микрофона по умолчанию.
+/// Включился — музыка медленно стихает и встаёт на паузу, выключился — играет дальше.</summary>
+internal sealed class MicWatch
+{
+    private DispatcherTimer? _timer;
+    private bool _on;
+    private bool _busy;
+
+    public void Start()
+    {
+        if (S.Snapshot || _timer != null) return;
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        _timer.Tick += (_, _) => _ = Check();
+        _timer.Start();
+        // Микрофон, уже включённый при запуске Visor, поводом для паузы не считается.
+        _ = Task.Run(AudioFade.CaptureActive).ContinueWith(t => _on = t.Result, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    public void Stop()
+    {
+        _timer?.Stop();
+        _timer = null;
+    }
+
+    private async Task Check()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var on = await Task.Run(AudioFade.CaptureActive);
+            if (on == _on) return;
+            _on = on;
+            await S.Media.MicChanged(on);
+        }
+        finally { _busy = false; }
+    }
+}
+
 /// <summary>Громкость звука отдельной программы (микшер Windows, WASAPI): так музыка стихает плавно, а не обрывается.
 /// Меняется только громкость программы в микшере, общая громкость Windows не трогается.</summary>
 internal static class AudioFade
@@ -294,6 +333,37 @@ internal static class AudioFade
             volume.SetMasterVolume((float)Math.Clamp(level, 0, 1), ref context);
         }
         catch (Exception) { }
+    }
+
+    /// <summary>Пишет ли сейчас какая-то программа (кроме Visor) с микрофона по умолчанию: для звонков или для остального.</summary>
+    public static bool CaptureActive()
+    {
+        var own = (uint)Environment.ProcessId;
+        var seen = new HashSet<string>();
+        try
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            foreach (var role in new[] { 0, 2 }) // eConsole, eCommunications
+            {
+                if (enumerator.GetDefaultAudioEndpoint(1, role, out var device) != 0) continue; // eCapture
+                if (device.GetId(out var id) == 0 && !seen.Add(id)) continue;
+                var iid = typeof(IAudioSessionManager2).GUID;
+                if (device.Activate(ref iid, 23, 0, out var managerObject) != 0) continue;
+                var manager = (IAudioSessionManager2)managerObject;
+                if (manager.GetSessionEnumerator(out var sessions) != 0) continue;
+                sessions.GetCount(out var count);
+                for (var i = 0; i < count; i++)
+                {
+                    if (sessions.GetSession(i, out var control) != 0 || control is not IAudioSessionControl2 control2) continue;
+                    // AudioSessionStateActive: программа сейчас пишет звук, а не просто держит микрофон открытым.
+                    if (control2.GetState(out var state) != 0 || state != 1) continue;
+                    if (control2.GetProcessId(out var pid) == 0 && pid == own) continue;
+                    return true;
+                }
+            }
+        }
+        catch (Exception) { }
+        return false;
     }
 
     /// <summary>Громкости сессий звука на устройстве по умолчанию, чей процесс называется одним из имён.</summary>

@@ -427,6 +427,13 @@ public sealed class ParityStoresTests
         Assert.Equal(["spotify"], PlaybackRules.ToPause(new HashSet<string> { "spotify" }, new Dictionary<string, bool> { ["spotify"] = true, ["web-chrome"] = true }));
         Assert.Empty(PlaybackRules.ToPause(new HashSet<string> { "web-chrome" }, new Dictionary<string, bool> { ["spotify"] = true, ["web-chrome"] = true }));
         Assert.Empty(PlaybackRules.ToPause(null, new Dictionary<string, bool> { ["spotify"] = true, ["web-chrome"] = true }));
+        // Микрофон: гасим играющую музыку, после включаем только ту, что поставили на паузу сами.
+        Assert.Equal(PlaybackRules.MicAction.FadeOut, PlaybackRules.OnMic(true, true, false, true));
+        Assert.Equal(PlaybackRules.MicAction.None, PlaybackRules.OnMic(true, false, false, true));
+        Assert.Equal(PlaybackRules.MicAction.Resume, PlaybackRules.OnMic(false, false, true, true));
+        Assert.Equal(PlaybackRules.MicAction.None, PlaybackRules.OnMic(false, false, false, true));
+        Assert.Equal(PlaybackRules.MicAction.None, PlaybackRules.OnMic(true, true, false, false));
+        Assert.True(PlaybackRules.AutoFadeSteps * PlaybackRules.AutoFadeStepMs > PlaybackRules.ManualFadeSteps * PlaybackRules.ManualFadeStepMs);
         Assert.Equal(["chrome"], PlaybackRules.ProcessNames("web-chrome"));
 
         Assert.Equal(["AirPods"], HeadphoneRules.Appeared(new HashSet<string> { "Mouse" }, new HashSet<string> { "Mouse", "AirPods" }));

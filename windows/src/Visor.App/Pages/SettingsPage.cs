@@ -288,6 +288,8 @@ internal sealed class SettingsPage(IslandWindow window) : Page
             rows.Add(U.SettingRow(e.Title(), e.KindName(), U.Btn("Проверить", () => Sounds.Play(e, S.Sound, preview: true), tip: "Проиграть этот звук сейчас, даже в тихие часы.")));
         rows.Add(U.SettingRow("Не играть, если терминал в фокусе", "Звуки агентов молчат, пока на переднем плане окно терминала: вы и так на него смотрите",
             U.Switch(s.SkipWhenTerminalFocused, s.SetSkipWhenTerminalFocused, "Не играть, если терминал в фокусе")));
+        rows.Add(U.SettingRow("Плавно гасить музыку, когда включается микрофон", "Диктовка, звонок, голосовое: музыка медленно стихает и потом играет дальше",
+            U.Switch(S.Defaults.Bool(PlaybackRules.FadeOnMicKey) ?? true, v => S.Defaults.Set(PlaybackRules.FadeOnMicKey, v), "Плавно гасить музыку, когда включается микрофон")));
         rows.Add(U.SettingRow("Свои звуки", "Файл finish.wav, approval.wav, error.wav или timer.wav в папке Sounds заменяет встроенный",
             U.Btn("Открыть папку", Sounds.RevealFolder, tip: "Папка Sounds в данных Visor.")));
         return Section(rows.ToArray());

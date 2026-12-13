@@ -402,6 +402,9 @@ struct SoundSettings: View {
                         get: { engine.skipWhenTerminalFocused }, set: { engine.setSkipWhenTerminalFocused($0) }))
                 SettingRow(title: String(localized: "Отклик трекпада, когда агент просит разрешение"), toggle: Binding(
                         get: { engine.hapticOnPermission }, set: { engine.setHapticOnPermission($0) }))
+                // Диктовка, звонок, голосовое: музыка на этом Mac стихает плавно и потом включается обратно.
+                SettingRow(title: String(localized: "Плавно гасить музыку, когда включается микрофон"), toggle: Binding(
+                        get: { MicWatch.shared.enabled }, set: { MicWatch.shared.enabled = $0 }))
                 SettingRow(title: String(localized: "Тихие часы"), toggle: Binding(get: { engine.quietHoursEnabled }, set: { engine.setQuietHours($0) })) {
                     if engine.quietHoursEnabled {
                         DatePicker("С", selection: Binding(get: { date(from: engine.quietStart) },

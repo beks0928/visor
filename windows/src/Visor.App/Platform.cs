@@ -370,6 +370,40 @@ internal sealed class MediaSession
         finally { _fading.Remove(sourceId); }
     }
 
+    /// <summary>Источник, который поставили на паузу из-за микрофона: его и включаем обратно.</summary>
+    private string? _micPaused;
+
+    /// <summary>Микрофон включился (диктовка, звонок, голосовое): музыка медленно стихает и встаёт на паузу.
+    /// Выключился: включается обратно, если играет то же и оно всё ещё на паузе (вы не включили другое сами).</summary>
+    public async Task MicChanged(bool on)
+    {
+        var enabled = S.Defaults.Bool(PlaybackRules.FadeOnMicKey) ?? true;
+        var track = Track;
+        var session = Live;
+        var playingHere = track is { IsPlaying: true } && session != null;
+        switch (PlaybackRules.OnMic(on, playingHere, _micPaused != null, enabled))
+        {
+            case PlaybackRules.MicAction.FadeOut when track != null && session != null:
+                _micPaused = track.Source.Id;
+                var hold = PlaybackRules.HoldFor + TimeSpan.FromMilliseconds(PlaybackRules.AutoFadeSteps * PlaybackRules.AutoFadeStepMs);
+                _hold = new PlaybackRules.CommandHold(track.Source.Id, false, DateTimeOffset.UtcNow + hold);
+                await FadePause(track.Source.Id, session, PlaybackRules.AutoFadeSteps, PlaybackRules.AutoFadeStepMs);
+                break;
+            case PlaybackRules.MicAction.Resume:
+                var paused = _micPaused;
+                _micPaused = null;
+                if (track is { IsPlaying: false } && track.Source.Id == paused && session != null)
+                {
+                    try { await session.TryPlayAsync(); } catch (Exception) { }
+                }
+                break;
+            default:
+                if (!on) _micPaused = null;
+                break;
+        }
+        await Refresh();
+    }
+
     /// <summary>Удержание кнопки после команды и пауза музыки, когда заиграло другое (видео в браузере, вкладка, программа).</summary>
     private void Arbitrate(List<TrackInfo> found)
     {

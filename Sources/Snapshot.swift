@@ -809,6 +809,11 @@ enum Snapshot {
                window.map(\.offset) == [-2, -1, 0, 1, 2] && window[2].text == "Tell me what did I miss" && window[1].text == "Yeah, I been on my way"
                && LyricWindow.rows(sung, active: nil).first == LyricWindow.Row(index: -1, offset: 0, text: "♪")
                && FullscreenPlayerView.clock(187.9) == "3:07")
+        expect("микрофон: музыка стихает и возвращается",
+               MicWatch.action(micOn: true, playingHere: true, pausedByUs: false, enabled: true) == .fadeOut
+               && MicWatch.action(micOn: true, playingHere: false, pausedByUs: false, enabled: true) == MicWatch.Action.none
+               && MicWatch.action(micOn: false, playingHere: false, pausedByUs: true, enabled: true) == .resume
+               && MicWatch.action(micOn: true, playingHere: true, pausedByUs: false, enabled: false) == MicWatch.Action.none)
         let fullLyrics = LyricsStore()
         fullLyrics.lines = sung
         fullLyrics.state = .found
@@ -2167,7 +2172,7 @@ enum Snapshot {
                && unknown.playing == nil && PlayerController.held(true, sourceID: "spotify", hold: nil, now: t0).playing == true)
         let quickFade = PlayerController.fadePauseScript("Spotify", steps: PlayerController.manualFade.steps, pause: PlayerController.manualFade.pause)
         expect("затухание по кнопке короче", quickFade.contains("repeat with i from 1 to 5") && quickFade.contains("div 25") && quickFade.contains("delay 0.04")
-               && PlayerController.fadePauseScript("Spotify").contains("repeat with i from 1 to 8")
+               && PlayerController.fadePauseScript("Spotify").contains("repeat with i from 1 to 10")
                // Громкость возвращается только после тишины: иначе остаток звука после паузы звучал на полной громкости.
                && quickFade.contains("if player state is not playing then exit repeat")
                && quickFade.components(separatedBy: "exit repeat").last.map { tail in

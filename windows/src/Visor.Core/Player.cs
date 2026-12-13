@@ -110,8 +110,9 @@ public static class PlaybackRules
     /// <summary>Затухание по кнопке: 5 шагов за ~0,2 с, всё вместе с возвратом громкости ~0,7 с.</summary>
     public const int ManualFadeSteps = 5;
     public const int ManualFadeStepMs = 40;
-    /// <summary>Затухание, когда музыку останавливает другое (видео в браузере): 8 шагов по 0,1 с, как в 0.1.10.</summary>
-    public const int AutoFadeSteps = 8;
+    /// <summary>Затухание, когда музыку прерывает другое (видео в браузере, диктовка, звонок): 10 шагов по 0,1 с,
+    /// медленнее кнопки, как на Mac.</summary>
+    public const int AutoFadeSteps = 10;
     public const int AutoFadeStepMs = 100;
     /// <summary>Сколько держать кнопку после команды.</summary>
     public static readonly TimeSpan HoldFor = TimeSpan.FromSeconds(1.9);
@@ -137,6 +138,20 @@ public static class PlaybackRules
         "web-arc" => ["Arc"],
         _ => sourceId.StartsWith("app-", StringComparison.Ordinal) ? [sourceId[4..]] : [],
     };
+
+    /// <summary>Настройка «Плавно гасить музыку, когда включается микрофон». По умолчанию включена.</summary>
+    public const string FadeOnMicKey = "media.fadeOnMic";
+
+    public enum MicAction { None, FadeOut, Resume }
+
+    /// <summary>Микрофон включился или выключился (MicWatch на Mac). Гасим только музыку, которая играет на этом компьютере;
+    /// включаем обратно только ту, что сами поставили на паузу.</summary>
+    public static MicAction OnMic(bool micOn, bool playingHere, bool pausedByUs, bool enabled)
+    {
+        if (!enabled) return MicAction.None;
+        if (micOn) return playingHere ? MicAction.FadeOut : MicAction.None;
+        return pausedByUs ? MicAction.Resume : MicAction.None;
+    }
 
     /// <summary>Кого поставить на паузу: кто-то только что заиграл, а музыкальная программа ещё играет.
     /// previous — кто играл при прошлом опросе (null: первый опрос после запуска, ничего не трогаем).</summary>
