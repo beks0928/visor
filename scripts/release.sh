@@ -9,8 +9,11 @@
 # Запуск:
 #   VISOR_SIGN_IDENTITY="Developer ID Application: Имя (TEAMID)" scripts/release.sh
 #
-# Без платного аккаунта: VISOR_SIGN_IDENTITY=- scripts/release.sh
-# (подпись ad-hoc, нотаризация пропускается, но Visor.zip, Visor.dmg и SHA256SUMS собираются).
+# Без платного аккаунта: scripts/release.sh
+# Подпись своим постоянным сертификатом «Visor Release» (один раз создаётся scripts/signing-setup.sh): «личность»
+# приложения одна и та же во всех версиях, и после обновления macOS не спрашивает заново пароль к связке ключей.
+# Нотаризация пропускается, Visor.zip, Visor.dmg и SHA256SUMS собираются.
+# VISOR_SIGN_IDENTITY=- scripts/release.sh подписывает ad-hoc (каждая сборка для macOS новое приложение).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,8 +23,15 @@ PROFILE="${VISOR_NOTARY_PROFILE:-visor}"
 if [ "${VISOR_LOCAL:-0}" = "1" ]; then OUT="build/local"; else OUT="build/release"; fi
 APP="build/Build/Products/Release/Visor.app"
 
+# Своя постоянная подпись: сертификат и ключ лежат в отдельной связке вне репозитория (scripts/signing-setup.sh).
+SELF_NAME="Visor Release"
+SELF_KEYCHAIN="$HOME/Library/Keychains/visor-signing.keychain-db"
+SELF_PASS_FILE="$HOME/.config/visor-signing/keychain-password"
+if [ -z "$IDENTITY" ] && [ -f "$SELF_KEYCHAIN" ] && [ -f "$SELF_PASS_FILE" ]; then IDENTITY="self"; fi
+
 if [ -z "$IDENTITY" ]; then
-    echo "Задайте VISOR_SIGN_IDENTITY, например:"
+    echo "Сертификата для подписи нет. Создайте свой постоянный: scripts/signing-setup.sh"
+    echo "Или с аккаунтом Apple Developer:"
     echo "  VISOR_SIGN_IDENTITY=\"Developer ID Application: Имя (TEAMID)\" scripts/release.sh"
     echo "Доступные сертификаты:"
     security find-identity -v -p codesigning || true
@@ -29,10 +39,23 @@ if [ -z "$IDENTITY" ]; then
 fi
 
 ADHOC=0
+SELF=0
 SIGN_FLAGS="--timestamp"
+BUILD_IDENTITY="$IDENTITY"
 if [ "$IDENTITY" = "-" ]; then
     ADHOC=1
     SIGN_FLAGS=""
+elif [ "$IDENTITY" = "self" ]; then
+    if [ ! -f "$SELF_KEYCHAIN" ] || [ ! -f "$SELF_PASS_FILE" ]; then
+        echo "Своего сертификата ещё нет: сначала scripts/signing-setup.sh"
+        exit 1
+    fi
+    # Xcode собирает с подписью ad-hoc, своим сертификатом приложение подписывается сразу после сборки.
+    ADHOC=1
+    SELF=1
+    SIGN_FLAGS=""
+    BUILD_IDENTITY="-"
+    IDENTITY="$SELF_NAME"
 elif [ "${VISOR_LOCAL:-0}" = "1" ]; then
     # Своя подпись (например Apple Development) для установки на этот Mac: личность приложения не меняется между сборками,
     # а нотаризация пропускается.
@@ -45,8 +68,45 @@ xcodegen generate >/dev/null
 rm -rf "$OUT" "$APP"
 mkdir -p "$OUT"
 xcodebuild -project Visor.xcodeproj -scheme Visor -configuration Release -derivedDataPath build \
-    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$IDENTITY" OTHER_CODE_SIGN_FLAGS="$SIGN_FLAGS" build \
+    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$BUILD_IDENTITY" OTHER_CODE_SIGN_FLAGS="$SIGN_FLAGS" build \
     | grep -E "error|warning: |BUILD" || true
+
+if [ "$SELF" = 1 ]; then
+    echo "==> Подпись своим сертификатом «$SELF_NAME»"
+    HASH=$(security find-certificate -c "$SELF_NAME" -Z "$SELF_KEYCHAIN" | sed -n 's/^SHA-1 hash: //p' | head -1)
+    if [ -z "$HASH" ]; then
+        echo "В связке $SELF_KEYCHAIN нет сертификата «$SELF_NAME»"
+        exit 1
+    fi
+    ENTITLEMENTS=$(mktemp)
+    codesign -d --entitlements :- "$APP" > "$ENTITLEMENTS" 2>/dev/null
+    security unlock-keychain -p "$(cat "$SELF_PASS_FILE")" "$SELF_KEYCHAIN"
+    # codesign ищет сертификат только в списке связок пользователя. На время подписи своя связка добавляется в список,
+    # сразу после подписи список возвращается прежним.
+    OLD_KEYCHAINS=()
+    while IFS= read -r line; do OLD_KEYCHAINS+=("$line"); done < <(security list-keychains -d user | sed 's/^ *"//; s/"$//')
+    if [ "${#OLD_KEYCHAINS[@]}" = 0 ]; then OLD_KEYCHAINS=("$HOME/Library/Keychains/login.keychain-db"); fi
+    restore_keychains() {
+        security list-keychains -d user -s "${OLD_KEYCHAINS[@]}"
+        rm -f "$ENTITLEMENTS"
+    }
+    trap restore_keychains EXIT
+    security list-keychains -d user -s "${OLD_KEYCHAINS[@]}" "$SELF_KEYCHAIN"
+    # Сначала вложенный код, потом само приложение.
+    find "$APP/Contents" -name "*.dylib" -print0 | while IFS= read -r -d '' lib; do
+        codesign --force --sign "$HASH" --keychain "$SELF_KEYCHAIN" "$lib"
+    done
+    codesign --force --options runtime --entitlements "$ENTITLEMENTS" --sign "$HASH" --keychain "$SELF_KEYCHAIN" "$APP"
+    restore_keychains
+    trap - EXIT
+    # «Личность» приложения должна держаться на сертификате, а не на хеше сборки: иначе связка ключей спросит пароль снова.
+    REQUIREMENT=$(codesign -d -r- "$APP" 2>&1 | grep "designated" || true)
+    echo "Требование подписи: $REQUIREMENT"
+    case "$REQUIREMENT" in
+        *"certificate leaf"*) ;;
+        *) echo "Приложение подписано не своим сертификатом"; exit 1 ;;
+    esac
+fi
 
 echo "==> Проверка подписи"
 codesign --verify --deep --strict --verbose=2 "$APP"

@@ -126,7 +126,13 @@ Found a bug or want something added? [Open an issue](../../issues/new/choose): t
 ## Building a release
 
 ```bash
-VISOR_SIGN_IDENTITY=- scripts/release.sh
+scripts/signing-setup.sh
+```
+
+Run once: it creates a permanent self-signed certificate, "Visor Release", in its own keychain outside the repository. Releases signed with it keep the same app identity from version to version, so after an update macOS does not ask again for the keychain password and keeps the granted permissions. Without the certificate, `VISOR_SIGN_IDENTITY=- scripts/release.sh` signs ad hoc, and every build is a new app for macOS.
+
+```bash
+scripts/release.sh
 ```
 
 Builds `Visor.zip`, `Visor.dmg` and `SHA256SUMS` in `build/release` without notarization. Attach these three files to the GitHub release: `install.sh` reads exactly them. The Windows build goes on the same release: `windows/scripts/release.sh` (needs the .NET 10 SDK, works on a Mac too) builds `Visor-Windows-x64.zip`, `Visor-Windows-arm64.zip` and `SHA256SUMS-windows` in `build/release-windows` with the same version from `project.yml`. With an Apple Developer account, `VISOR_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" scripts/release.sh` signs and notarizes the image, so a dmg downloaded in a browser opens without warnings too.
