@@ -28,6 +28,14 @@ enum Snapshot {
         live.rotation = 1
         save(ClosedIsland(model: live, notchWidth: notch, rowHeight: row).frame(width: closedSize.width, height: closedSize.height),
              to: directory + "/closed-agent-capsule.png")
+        // Остров, снятый с выреза: капсула без промежутка под вырез и раскрытый, скруглённый со всех сторон.
+        let floating = IslandModel(defaults: defaults)
+        floating.floating = true
+        save(ClosedIsland(model: floating, notchWidth: notch, rowHeight: row)
+                .frame(width: IslandLayout.leftWing + FreePlacement.gap + IslandLayout.rightWing, height: row),
+             to: directory + "/closed-floating.png")
+        save(OpenIsland(model: floating, rowHeight: row, onClose: {}).frame(width: openSize.width, height: openSize.height),
+             to: directory + "/open-floating.png")
 
         let agents = IslandModel(defaults: defaults)
         save(OpenIsland(model: agents, rowHeight: row, onClose: {}).frame(width: openSize.width, height: openSize.height),
@@ -2327,6 +2335,23 @@ enum Snapshot {
             return "\(found.host.bundleID)\(found.tty == nil ? "" : " +tty")"
         }
         print("ux: окна живых сессий Claude Code: \(live.isEmpty ? "сессий нет" : live.joined(separator: ", "))")
+
+        // Остров, снятый с выреза: рамка на экране, раскрытие от него вниз или вверх, возврат на вырез рядом с ним.
+        let screenRect = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        let visibleRect = NSRect(x: 0, y: 70, width: 1512, height: 875)
+        let pillSize = CGSize(width: 210, height: 37), openSize = CGSize(width: 860, height: 380)
+        let placed = FreePlacement.closedFrame(IslandPosition(screen: "s", x: 300, top: 500), size: pillSize, screen: screenRect)
+        let edge = FreePlacement.closedFrame(IslandPosition(screen: "s", x: 5000, top: -50), size: pillSize, screen: screenRect)
+        let openDown = FreePlacement.openFrame(closed: NSRect(x: 100, y: 800, width: 210, height: 37), size: openSize, visible: visibleRect, screen: screenRect)
+        let openUp = FreePlacement.openFrame(closed: NSRect(x: 1200, y: 100, width: 210, height: 37), size: openSize, visible: visibleRect, screen: screenRect)
+        expect("остров вне выреза: место и раскрытие",
+               placed == NSRect(x: 195, y: 445, width: 210, height: 37) && edge.maxX == 1512 && edge.maxY == 982
+               && openDown.maxY == 837 && openDown.minX == 8 && openUp.minY == 100 && openUp.maxX == 1504)
+        let home = NSPoint(x: 756, y: 982)
+        expect("остров рядом с вырезом возвращается на вырез",
+               FreePlacement.dropped(NSRect(x: 660, y: 940, width: 210, height: 37), screen: screenRect, screenName: "s", home: home) == nil
+               && FreePlacement.dropped(NSRect(x: 100, y: 500, width: 210, height: 37), screen: screenRect, screenName: "s", home: home)
+                  == IslandPosition(screen: "s", x: 205, top: 445))
 
         // Язык: прежние установки остаются на русском, новые следуют системе, выбор в настройках не трогается.
         expect("язык прежних установок", AppLanguage.migrationChoice(domain: ["island.tab": "media"], supportExists: false, migrated: false) == .russian

@@ -151,6 +151,8 @@ enum IslandModule: String, CaseIterable, Identifiable {
 final class IslandModel {
     var isOpen = false
     var isHovering = false
+    /// Остров сняли с выреза и поставили в другое место (или тащат сейчас): он рисуется отдельной капсулой.
+    var floating = false
     /// Куда смотрит точка в кольце агента, в pt относительно центра.
     var eye: CGSize = .zero
     var page: IslandPage?
@@ -322,6 +324,8 @@ struct IslandView: View {
     let rowHeight: CGFloat
     let onToggle: () -> Void
     let onClose: () -> Void
+    /// Свёрнутый остров тащат мышью: false — ведут, true — отпустили.
+    var onDrag: (Bool) -> Void = { _ in }
 
     var body: some View {
         Group {
@@ -331,6 +335,10 @@ struct IslandView: View {
                 ClosedIsland(model: model, notchWidth: notchWidth, rowHeight: rowHeight)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onToggle)
+                    // Зажали и повели: остров едет за курсором и остаётся там, где его отпустили.
+                    .gesture(DragGesture(minimumDistance: 4)
+                        .onChanged { _ in onDrag(false) }
+                        .onEnded { _ in onDrag(true) })
             }
         }
         .preferredColorScheme(.dark)
@@ -368,7 +376,8 @@ struct ClosedIsland: View {
                     .padding(.leading, IslandLayout.edgePadding)
                     .frame(width: wings.left, alignment: .leading)
             }
-            Color.clear.frame(width: notchWidth)
+            // Под вырезом промежуток его ширины; снятый с выреза остров сжимается до узкого зазора.
+            Color.clear.frame(width: model.floating ? FreePlacement.gap : notchWidth)
             if wings.right > 0 {
                 wing(swapped ? .eye : .capsule)
                     .padding(.leading, IslandLayout.edgePadding)
@@ -377,7 +386,13 @@ struct ClosedIsland: View {
         }
         .frame(height: rowHeight)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12).fill(.black))
+        .background {
+            if model.floating {
+                Capsule().fill(.black)
+            } else {
+                UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12).fill(.black)
+            }
+        }
         // Правый клик или касание двумя пальцами по острову: что показывать и как прятать.
         .contextMenu { IslandContextMenu(model: model) }
     }
@@ -428,6 +443,9 @@ struct IslandContextMenu: View {
         }
         Toggle("Без звука", isOn: Binding(get: { model.isMuted }, set: { _ in model.toggleMute() }))
         Divider()
+        if prefs.position != nil {
+            Button("Вернуть к вырезу") { IslandController.shared.returnToNotch() }
+        }
         Button("Настройки Visor…") {
             model.openSettings(.general)
             IslandController.shared.open(userInitiated: true)
@@ -708,11 +726,12 @@ struct OpenIsland: View {
         }
         // Единственное движение при смене вкладки: страница проявляется за 0,15 с.
         .animation(.easeOut(duration: 0.15), value: contentKey)
-        .padding(.top, rowHeight + 4)
+        // На вырезе верхняя полоса занята им; снятый с выреза остров начинается сразу с вкладок.
+        .padding(.top, model.floating ? 14 : rowHeight + 4)
         .padding(.horizontal, 14)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(GlassBackground(rowHeight: rowHeight))
+        .background(GlassBackground(rowHeight: rowHeight, floating: model.floating))
         .overlay { HintLayer() }
         .coordinateSpace(name: HintSpace.name)
     }
@@ -1146,10 +1165,13 @@ struct ListRowStyle: ViewModifier {
 /// поэтому остров продолжает вырез, а не лежит на нём отдельной плиткой.
 struct GlassBackground: View {
     let rowHeight: CGFloat
+    /// Остров не на вырезе: скруглён со всех сторон, чёрной полосы выреза сверху нет.
+    var floating = false
     @Environment(\.snapshotMode) private var snapshotMode
 
     var body: some View {
-        let shape = UnevenRoundedRectangle(bottomLeadingRadius: 26, bottomTrailingRadius: 26)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: floating ? 26 : 0, bottomLeadingRadius: 26,
+                                           bottomTrailingRadius: 26, topTrailingRadius: floating ? 26 : 0)
         ZStack(alignment: .top) {
             if snapshotMode {
                 // ImageRenderer не умеет размытие окна: в снимках стекло заменено ровным тёмным тоном.
@@ -1158,9 +1180,11 @@ struct GlassBackground: View {
                 VisualEffectView(material: .hudWindow).clipShape(shape)
                 shape.fill(Color.black.opacity(0.30))
             }
-            LinearGradient(colors: [.black, .black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: rowHeight + 26)
-                .clipShape(shape)
+            if !floating {
+                LinearGradient(colors: [.black, .black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: rowHeight + 26)
+                    .clipShape(shape)
+            }
             shape.strokeBorder(
                 LinearGradient(colors: [Color.white.opacity(0.0), Color.white.opacity(0.22), Color.white.opacity(0.08)],
                                startPoint: .top, endPoint: .bottom), lineWidth: 1)

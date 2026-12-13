@@ -284,7 +284,6 @@
  "Свой цвет акцента": "Custom accent color",
  "Сворачивать сам": "Collapse automatically",
  "Сейчас {0}. Край у экрана остаётся темнее": "Now {0}. The edge at the screen stays darker",
- "Сейчас {0}{1}. Перетащите плашку мышью к любому краю экрана: она прилипнет и запомнит место": "Now {0}{1}. Drag the bar to any screen edge: it snaps there and remembers the spot",
  "Сигнал таймера начинает с 60 % от неё и за 40 с дорастает до максимума": "The timer alarm starts at 60% of it and rises to full within 40 s",
  "Синий": "Blue",
  "Скачать Claude Code": "Download Claude Code",
@@ -436,5 +435,7 @@
  "Показано на острове": "Shown on the island",
  "Pomodoro запущен": "Pomodoro started",
  "Awake включён": "Awake is on",
- "Как в системе": "Match system"
+ "Как в системе": "Match system",
+ "Сейчас {0}{1}. Перетащите плашку мышью в любое место экрана: она останется там. Вплотную к краю прилипает к нему": "Now {0}{1}. Drag the bar anywhere on the screen: it stays there. Pushed against an edge, it snaps to it",
+ "там, куда вы её поставили": "where you put it"
 }

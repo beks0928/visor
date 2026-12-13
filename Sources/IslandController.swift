@@ -47,8 +47,18 @@ final class IslandController {
 
     // MARK: Геометрия выреза
 
-    /// Экран по настройке. «Авто»: с вырезом, иначе основной (тот, где строка меню).
+    /// Экран, куда остров перетащили. nil: остров на вырезе или того экрана сейчас нет (тогда остров на вырезе).
+    private var floatingScreen: NSScreen? {
+        guard let position = prefs.position else { return nil }
+        return NSScreen.screens.first { $0.localizedName == position.screen }
+    }
+
+    /// Остров снят с выреза: стоит на своём месте или его сейчас тащат.
+    private var isFloating: Bool { dragGrab != nil || floatingScreen != nil }
+
+    /// Экран по настройке. «Авто»: с вырезом, иначе основной (тот, где строка меню). Перетащенный остров живёт на своём экране.
     private var screen: NSScreen {
+        if let floatingScreen { return floatingScreen }
         let primary = NSScreen.screens.first ?? NSScreen.main
         let notched = NSScreen.screens.first { $0.safeAreaInsets.top > 0 }
         switch prefs.screen {
@@ -59,11 +69,18 @@ final class IslandController {
     }
 
     /// Вырез экрана. Если его нет (старые Mac, внешний монитор), остров рисует свой такой же по центру строки меню.
-    private var metrics: NotchMetrics.Result {
-        let target = screen
-        return NotchMetrics.resolve(screenWidth: target.frame.width, left: target.auxiliaryTopLeftArea?.width,
-                                    right: target.auxiliaryTopRightArea?.width, safeTop: target.safeAreaInsets.top,
-                                    menuBar: NSStatusBar.system.thickness)
+    private var metrics: NotchMetrics.Result { metrics(for: screen) }
+
+    private func metrics(for target: NSScreen) -> NotchMetrics.Result {
+        NotchMetrics.resolve(screenWidth: target.frame.width, left: target.auxiliaryTopLeftArea?.width,
+                             right: target.auxiliaryTopRightArea?.width, safeTop: target.safeAreaInsets.top,
+                             menuBar: NSStatusBar.system.thickness)
+    }
+
+    /// Свёрнутый остров не на вырезе: глазок и таблетка рядом, без промежутка под вырез.
+    private var floatingClosedSize: CGSize {
+        let wings = IslandLayout.wings(for: model)
+        return CGSize(width: max(60, wings.left + FreePlacement.gap + wings.right), height: notchHeight)
     }
 
     private var notchWidth: CGFloat { metrics.width }
@@ -79,6 +96,12 @@ final class IslandController {
     }
 
     private func frame(open: Bool) -> NSRect {
+        // Перетащенный остров стоит на своём месте и раскрывается от него.
+        if let floatingScreen, let position = prefs.position {
+            let closed = FreePlacement.closedFrame(position, size: floatingClosedSize, screen: floatingScreen.frame)
+            guard open else { return closed }
+            return FreePlacement.openFrame(closed: closed, size: expandedSize, visible: floatingScreen.visibleFrame, screen: floatingScreen.frame)
+        }
         let y = screen.frame.maxY
         if open {
             return NSRect(
@@ -130,6 +153,8 @@ final class IslandController {
                 // Срок временного скрытия вышел: остров возвращается. Ширина следует за тем, что сейчас показано.
                 if let self, let until = self.prefs.hiddenUntil, until <= Date() { self.prefs.hiddenUntil = nil }
                 AlertCenter.shared.evaluate()
+                // Жест перетаскивания потерялся (кнопку отпустили вне окна): остров встаёт туда, где он сейчас.
+                if let self, self.dragGrab != nil, NSEvent.pressedMouseButtons & 1 == 0 { self.dragEnded() }
                 self?.syncWings()
                 self?.keepOnNotch()
                 guard let self, !self.model.isOpen, !self.model.isHovering, self.model.capsuleItems.count > 1 else { return }
@@ -156,6 +181,9 @@ final class IslandController {
         }
         NotificationCenter.default.addObserver(forName: .visorWingsChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.syncWings() }
+        }
+        NotificationCenter.default.addObserver(forName: .visorPositionChanged, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.relayout() }
         }
         NotificationCenter.default.addObserver(forName: .visorScreenChoiceChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
@@ -193,12 +221,14 @@ final class IslandController {
 
     private func rebuildContent() {
         guard let panel else { return }
+        model.floating = isFloating
         let view = IslandView(
             model: model,
             notchWidth: notchWidth,
             rowHeight: notchHeight,
             onToggle: { [weak self] in self?.toggle() },
-            onClose: { [weak self] in self?.close() }
+            onClose: { [weak self] in self?.close() },
+            onDrag: { [weak self] ended in if ended { self?.dragEnded() } else { self?.dragChanged() } }
         )
         let host = IslandHostingView(rootView: view)
         host.autoresizingMask = [.width, .height]
@@ -212,9 +242,49 @@ final class IslandController {
         let wings = IslandLayout.wings(for: model)
         guard wings.left != lastWings.left || wings.right != lastWings.right else { return }
         lastWings = wings
-        guard !model.isOpen else { return }
+        guard !model.isOpen, dragGrab == nil else { return }
         panel?.setFrame(frame(open: false), display: true)
     }
+
+    // MARK: Перетаскивание
+
+    /// Где в острове взялись мышью (от его левого нижнего угла). nil: остров не тащат.
+    private var dragGrab: CGPoint?
+
+    /// Свёрнутый остров взяли и ведут: он едет за курсором. Снятый с выреза, он сразу становится капсулой.
+    func dragChanged() {
+        guard let panel, !model.isOpen else { return }
+        let mouse = NSEvent.mouseLocation
+        if dragGrab == nil {
+            let old = panel.frame
+            let fraction = old.width > 0 ? (mouse.x - old.minX) / old.width : 0.5
+            dragGrab = .zero
+            // Форма меняется через модель, без пересборки окна: иначе жест перетаскивания оборвался бы.
+            model.floating = true
+            let size = floatingClosedSize
+            let origin = CGPoint(x: mouse.x - fraction * size.width, y: old.maxY - size.height)
+            panel.setFrame(NSRect(origin: origin, size: size), display: true)
+            dragGrab = CGPoint(x: mouse.x - origin.x, y: mouse.y - origin.y)
+        }
+        guard let grab = dragGrab else { return }
+        panel.setFrameOrigin(CGPoint(x: mouse.x - grab.x, y: mouse.y - grab.y))
+    }
+
+    /// Остров отпустили: он остаётся там, где его оставили. Рядом с вырезом возвращается на вырез.
+    func dragEnded() {
+        guard let panel, dragGrab != nil else { return }
+        dragGrab = nil
+        let frame = panel.frame
+        let center = NSPoint(x: frame.midX, y: frame.midY)
+        let target = NSScreen.screens.first { NSMouseInRect(center, $0.frame, false) } ?? screenUnderCursor() ?? screen
+        let m = metrics(for: target)
+        let home = NSPoint(x: target.frame.minX + m.minX + m.width / 2, y: target.frame.maxY)
+        let position = FreePlacement.dropped(frame, screen: target.frame, screenName: target.localizedName, home: home)
+        if position == prefs.position { relayout() } else { prefs.position = position }
+    }
+
+    /// Пункт меню «Вернуть к вырезу».
+    func returnToNotch() { prefs.position = nil }
 
     private func relayoutSettled() {
         relayout()
@@ -226,7 +296,7 @@ final class IslandController {
     /// Свёрнутый остров должен стоять ровно на вырезе. Если он съехал (сменился экран, Mac проснулся,
     /// macOS переставила окно), он возвращается на место. Раскрытый и наведённый остров не трогаем.
     private func keepOnNotch() {
-        guard let panel, !model.isOpen, !model.isHovering else { return }
+        guard let panel, !model.isOpen, !model.isHovering, dragGrab == nil else { return }
         let want = frame(open: false)
         let have = panel.frame
         if abs(have.minX - want.minX) > 1 || abs(have.maxY - want.maxY) > 1 || abs(have.width - want.width) > 1 {
@@ -450,7 +520,7 @@ final class IslandController {
         model.isHovering = panel.frame.contains(mouse)
 
         // «Где курсор»: свёрнутый остров переезжает на экран, куда ушёл курсор. Раскрытый остров остаётся на месте.
-        if prefs.screen == .cursor, !model.isOpen, let target = screenUnderCursor(), target != cursorScreen {
+        if prefs.screen == .cursor, !model.isOpen, floatingScreen == nil, dragGrab == nil, let target = screenUnderCursor(), target != cursorScreen {
             cursorScreen = target
             relayout()
             return

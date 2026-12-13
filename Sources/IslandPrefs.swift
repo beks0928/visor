@@ -61,6 +61,51 @@ extension Notification.Name {
     static let visorScreenChoiceChanged = Notification.Name("visorScreenChoiceChanged")
     /// Глазок или таблетка справа показаны или спрятаны: свёрнутый остров меняет ширину.
     static let visorWingsChanged = Notification.Name("visorWingsChanged")
+    /// Остров перетащили на новое место или вернули к вырезу.
+    static let visorPositionChanged = Notification.Name("visorPositionChanged")
+}
+
+/// Где стоит остров, который перетащили с выреза: экран и место. `x` — середина острова от левого края экрана,
+/// `top` — верх острова от верхнего края экрана (вниз положительно). Хранится в настройках, переживает перезапуск.
+struct IslandPosition: Codable, Equatable, Sendable {
+    var screen: String
+    var x: Double
+    var top: Double
+}
+
+/// Остров, который берут мышью и ставят куда угодно на экране. Только геометрия: проверяется в самопроверке.
+/// Координаты как в AppKit: начало внизу слева, Y растёт вверх.
+enum FreePlacement {
+    /// Промежуток между глазком и таблеткой у снятого с выреза острова (выреза под ним нет).
+    static let gap: CGFloat = 6
+    /// Отпустили ближе этого к вырезу: остров возвращается на вырез.
+    static let homeRadius: CGFloat = 56
+
+    /// Рамка свёрнутого острова на своём месте: целиком на экране.
+    nonisolated static func closedFrame(_ position: IslandPosition, size: CGSize, screen: NSRect) -> NSRect {
+        let x = min(max(screen.minX, screen.minX + position.x - size.width / 2), screen.maxX - size.width)
+        let top = min(max(screen.minY + size.height, screen.maxY - position.top), screen.maxY)
+        return NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
+    }
+
+    /// Раскрытый остров открывается от свёрнутого: в верхней половине экрана вниз, в нижней вверх.
+    /// По горизонтали посередине над свёрнутым, но не выходя за видимую область.
+    nonisolated static func openFrame(closed: NSRect, size: CGSize, visible: NSRect, screen: NSRect) -> NSRect {
+        var x = closed.midX - size.width / 2
+        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
+        let downward = closed.midY >= visible.midY
+        var y = downward ? closed.maxY - size.height : closed.minY
+        // Не ниже дока и не выше верха экрана.
+        y = min(max(y, visible.minY + 8), screen.maxY - size.height)
+        return NSRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    /// Место, где отпустили остров. nil: рядом с вырезом, остров возвращается на вырез.
+    nonisolated static func dropped(_ frame: NSRect, screen: NSRect, screenName: String, home: NSPoint) -> IslandPosition? {
+        let top = NSPoint(x: frame.midX, y: frame.maxY)
+        if hypot(top.x - home.x, top.y - home.y) <= homeRadius { return nil }
+        return IslandPosition(screen: screenName, x: Double(frame.midX - screen.minX), top: Double(max(0, screen.maxY - frame.maxY)))
+    }
 }
 
 /// Положение и размер выреза. На Mac без выреза остров рисует свой такой же по центру строки меню.
@@ -152,6 +197,18 @@ final class IslandPrefs {
     }
     /// Всё спрятано до этого времени. Не сохраняется: после перезапуска Visor остров возвращается.
     var hiddenUntil: Date? { didSet { wingsChanged() } }
+    /// Остров сняли с выреза и поставили сюда. nil: на вырезе (как раньше).
+    var position: IslandPosition? {
+        didSet {
+            guard position != oldValue else { return }
+            if let position, let data = try? JSONEncoder().encode(position) {
+                defaults.set(data, forKey: "prefs.position")
+            } else {
+                defaults.removeObject(forKey: "prefs.position")
+            }
+            NotificationCenter.default.post(name: .visorPositionChanged, object: nil)
+        }
+    }
     private(set) var hotKeyBusy = false
     private(set) var launchAtLogin = false
     private(set) var launchNeedsApproval = false
@@ -176,6 +233,7 @@ final class IslandPrefs {
         hiddenCapsules = Set(defaults.stringArray(forKey: "prefs.hiddenCapsules") ?? [])
         screen = ScreenChoice(rawValue: defaults.string(forKey: "prefs.screen") ?? "") ?? .auto
         hotKey = HotKeyChoice(rawValue: defaults.string(forKey: "prefs.hotKey") ?? "") ?? .option
+        position = defaults.data(forKey: "prefs.position").flatMap { try? JSONDecoder().decode(IslandPosition.self, from: $0) }
     }
 
     /// Спрятано «на время», и срок ещё не вышел.

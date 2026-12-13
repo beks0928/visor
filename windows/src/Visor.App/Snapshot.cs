@@ -74,6 +74,9 @@ internal static class Snapshot
             S.Look.SetDock(new IslandDock(DockEdge.Bottom, DockAlign.Center), null);
             Shot(window, folder, "60-look-custom-settings", () => window.SnapshotOpen(IslandTab.Agents, IslandPageKind.Settings, SettingsTab.Look));
             Shot(window, folder, "61-look-custom-pill", window.SnapshotClosed);
+            // Плашку поставили в любое место экрана: скруглены все углы.
+            S.Look.SetDock(IslandDock.Floating(0.3, 0.5), null);
+            Shot(window, folder, "62-free-pill", window.SnapshotClosed);
         }
         catch (Exception e)
         {

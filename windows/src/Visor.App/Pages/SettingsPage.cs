@@ -219,7 +219,7 @@ internal sealed class SettingsPage(IslandWindow window) : Page
             _colorError != null ? U.T(_colorError, 12, U.Res("Waiting"), wrap: true) : null,
             U.SettingRow("Прозрачность", "Фон плашки и раскрытого острова, 40–100 %. Текст остаётся чётким", opacity, percent),
             U.SettingRow("Размер", null, U.Segments(Enum.GetValues<IslandSize>(), look.Size, SizeTitle, look.SetSize, center: false)),
-            U.SettingRow("Место плашки", L.T($"Сейчас {look.Dock.Title}{(look.DockScreen != null ? ", не основной монитор" : "")}. Перетащите плашку мышью к любому краю экрана: она прилипнет и запомнит место"),
+            U.SettingRow("Место плашки", L.T($"Сейчас {look.Dock.Title}{(look.DockScreen != null ? ", не основной монитор" : "")}. Перетащите плашку мышью в любое место экрана: она останется там. Вплотную к краю прилипает к нему"),
                 U.Btn("Вернуть наверх по центру", look.ResetDock, tip: "Плашка вернётся к верхнему краю основного монитора.").Also(b => b.IsEnabled = !look.DockIsDefault)));
     }
 

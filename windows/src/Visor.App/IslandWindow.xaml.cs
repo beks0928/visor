@@ -44,6 +44,7 @@ public partial class IslandWindow : Window
     // Перетаскивание плашки
     private bool _barPressed;
     private bool _barDragging;
+    private double _barHeight = 36;
     private Point _barPress;
     private Vector _barGrip;
 
@@ -140,7 +141,9 @@ public partial class IslandWindow : Window
         if (_barDragging || _snapshot) return;
         var screens = Monitors.All(Monitors.Scale(this));
         var index = Placement.ScreenByName(screens.Select(s => s.Name).ToList(), S.Look.DockScreen);
-        var (x, y) = Placement.Position(S.Look.Dock, screens[index].Work, ActualWidth, ActualHeight);
+        // Высота свёрнутой плашки нужна, чтобы раскрытый остров открывался от неё, когда она стоит не у края.
+        if (!_isOpen && ActualHeight > 0) _barHeight = ActualHeight;
+        var (x, y) = Placement.Position(S.Look.Dock, screens[index].Work, ActualWidth, ActualHeight, _isOpen, _barHeight);
         Left = x;
         Top = y;
     }
@@ -172,7 +175,8 @@ public partial class IslandWindow : Window
             DockEdge.Top => new Thickness(1, 0, 1, 1),
             DockEdge.Bottom => new Thickness(1, 1, 1, 0),
             DockEdge.Left => new Thickness(0, 1, 1, 1),
-            _ => new Thickness(1, 1, 0, 1),
+            DockEdge.Right => new Thickness(1, 1, 0, 1),
+            _ => new Thickness(1),
         };
         // Градиент идёт от края экрана вглубь: у края темнее.
         var (from, to) = edge switch
@@ -180,7 +184,8 @@ public partial class IslandWindow : Window
             DockEdge.Top => (new Point(0, 0), new Point(0, 1)),
             DockEdge.Bottom => (new Point(0, 1), new Point(0, 0)),
             DockEdge.Left => (new Point(0, 0), new Point(1, 0)),
-            _ => (new Point(1, 0), new Point(0, 0)),
+            DockEdge.Right => (new Point(1, 0), new Point(0, 0)),
+            _ => (new Point(0, 0), new Point(0, 1)),
         };
         var colors = look.PanelColors;
         var glass = look.Background == IslandBackground.Glass ? 0.98 : 1;
@@ -248,14 +253,16 @@ public partial class IslandWindow : Window
         };
     }
 
-    /// <summary>Плашку отпустили: она прилипает к ближайшему краю монитора под курсором, место запоминается.</summary>
+    /// <summary>Плашку отпустили: она остаётся там, где её оставили (вплотную к краю — прилипает к нему, у верха по центру —
+    /// возвращается на место по умолчанию). Монитор — тот, что под курсором, место запоминается.</summary>
     private void DropBar()
     {
         var scale = Monitors.Scale(this);
         var cursor = Monitors.Cursor(scale);
         var screens = Monitors.All(scale);
         var screen = screens[Placement.ScreenAt(screens.Select(s => s.Work).ToList(), cursor.X, cursor.Y)];
-        S.Look.SetDock(Placement.Snap(screen.Work, cursor.X, cursor.Y), screen.Primary ? null : screen.Name);
+        var dock = Placement.Drop(screen.Work, Left + ActualWidth / 2, Top + ActualHeight / 2, ActualWidth, ActualHeight);
+        S.Look.SetDock(dock, screen.Primary ? null : screen.Name);
         ApplyLook();
         Reposition();
     }

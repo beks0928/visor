@@ -1,26 +1,41 @@
 namespace Visor.Core;
 
-public enum DockEdge { Top, Bottom, Left, Right }
+/// <summary>Край экрана, к которому прилипла плашка. Free: плашку поставили в любое место экрана, не у края.</summary>
+public enum DockEdge { Top, Bottom, Left, Right, Free }
 
 public enum DockAlign { Start, Center, End }
 
-/// <summary>Куда прилипла плашка: край экрана и место вдоль него (слева, по центру, справа; у боковых краёв сверху, по центру, снизу).</summary>
-public readonly record struct IslandDock(DockEdge Edge, DockAlign Align)
+/// <summary>Куда прилипла плашка: край экрана и место вдоль него (слева, по центру, справа; у боковых краёв сверху, по центру, снизу).
+/// У свободного места (Free) X и Y — середина плашки в долях рабочей области монитора (0…1).</summary>
+public readonly record struct IslandDock(DockEdge Edge, DockAlign Align, double X = 0.5, double Y = 0.5)
 {
     public static readonly IslandDock Default = new(DockEdge.Top, DockAlign.Center);
 
-    public string Key => $"{Edge}:{Align}";
+    /// <summary>Плашка стоит там, куда её отпустили.</summary>
+    public static IslandDock Floating(double x, double y) => new(DockEdge.Free, DockAlign.Center, Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1));
+
+    public bool IsFree => Edge == DockEdge.Free;
+
+    public string Key => IsFree
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Free:{X:0.####}:{Y:0.####}")
+        : $"{Edge}:{Align}";
 
     public static IslandDock Parse(string? raw)
     {
         var parts = (raw ?? "").Split(':');
+        if (parts.Length == 3 && parts[0].Equals("Free", StringComparison.OrdinalIgnoreCase)
+            && double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fx)
+            && double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fy)
+            && double.IsFinite(fx) && double.IsFinite(fy))
+            return Floating(fx, fy);
         return parts.Length == 2 && Enum.TryParse<DockEdge>(parts[0], true, out var edge) && Enum.TryParse<DockAlign>(parts[1], true, out var align)
-            && Enum.IsDefined(edge) && Enum.IsDefined(align)
+            && Enum.IsDefined(edge) && Enum.IsDefined(align) && edge != DockEdge.Free
             ? new IslandDock(edge, align) : Default;
     }
 
     public string Title => Edge switch
     {
+        DockEdge.Free => "там, куда вы её поставили",
         DockEdge.Top => Align switch { DockAlign.Start => "сверху слева", DockAlign.End => "сверху справа", _ => "сверху по центру" },
         DockEdge.Bottom => Align switch { DockAlign.Start => "снизу слева", DockAlign.End => "снизу справа", _ => "снизу по центру" },
         DockEdge.Left => Align switch { DockAlign.Start => "слева сверху", DockAlign.End => "слева снизу", _ => "слева по центру" },
@@ -92,10 +107,36 @@ public static class Placement
     private static double Clamp(double value, double start, double length, double size) =>
         Math.Max(start, Math.Min(value, start + length - size));
 
-    /// <summary>Левый верхний угол окна размером width×height, прижатого к месту dock. Окно не выходит за экран.</summary>
-    public static (double X, double Y) Position(IslandDock dock, ScreenRect screen, double width, double height)
+    /// <summary>Ближе этого к краю плашку отпустили — она прилипает к краю, как раньше.</summary>
+    public const double EdgeSnap = 14;
+    /// <summary>Отпустили у верха по центру — плашка возвращается на место по умолчанию.</summary>
+    public const double HomeRadius = 48;
+
+    /// <summary>Куда встаёт плашка, которую отпустили: (cx, cy) — её середина, width×height — её размер.
+    /// У верха по центру — домой, вплотную к краю — прилипает к краю, иначе остаётся ровно там, где её отпустили.</summary>
+    public static IslandDock Drop(ScreenRect screen, double cx, double cy, double width, double height)
+    {
+        var top = cy - height / 2 - screen.Y;
+        if (Math.Abs(cx - (screen.X + screen.Width / 2)) <= HomeRadius && top <= HomeRadius / 2) return IslandDock.Default;
+        var nearest = Math.Min(Math.Min(top, screen.Bottom - (cy + height / 2)), Math.Min(cx - width / 2 - screen.X, screen.Right - (cx + width / 2)));
+        if (nearest <= EdgeSnap) return Snap(screen, cx, cy);
+        return IslandDock.Floating((cx - screen.X) / Math.Max(screen.Width, 1), (cy - screen.Y) / Math.Max(screen.Height, 1));
+    }
+
+    /// <summary>Левый верхний угол окна размером width×height, прижатого к месту dock. Окно не выходит за экран.
+    /// Свободная плашка стоит серединой на своём месте; раскрытый остров (open) открывается от неё: в верхней половине экрана
+    /// вниз, в нижней вверх. barHeight — высота свёрнутой плашки.</summary>
+    public static (double X, double Y) Position(IslandDock dock, ScreenRect screen, double width, double height, bool open = false, double barHeight = 0)
     {
         double x, y;
+        if (dock.IsFree)
+        {
+            var cx = screen.X + dock.X * screen.Width;
+            var cy = screen.Y + dock.Y * screen.Height;
+            x = cx - width / 2;
+            y = !open ? cy - height / 2 : cy <= screen.Y + screen.Height / 2 ? cy - barHeight / 2 : cy + barHeight / 2 - height;
+            return (Clamp(x, screen.X, screen.Width, width), Clamp(y, screen.Y, screen.Height, height));
+        }
         switch (dock.Edge)
         {
             case DockEdge.Top:
@@ -117,7 +158,9 @@ public static class Placement
         DockEdge.Top => (0, 0, radius, radius),
         DockEdge.Bottom => (radius, radius, 0, 0),
         DockEdge.Left => (0, radius, radius, 0),
-        _ => (radius, 0, 0, radius),
+        DockEdge.Right => (radius, 0, 0, radius),
+        // Не у края: скруглены все углы.
+        _ => (radius, radius, radius, radius),
     };
 
     /// <summary>Индекс сохранённого монитора по имени; если его отключили, основной (первый).</summary>

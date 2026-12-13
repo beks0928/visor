@@ -253,6 +253,31 @@ public sealed class AgentParityTests
 public sealed class ParityStoresTests
 {
     [Fact]
+    public void BarStaysWhereDropped()
+    {
+        var screen = new ScreenRect(0, 0, 1920, 1040);
+        // Отпустили посередине экрана: плашка остаётся там, место переживает перезапуск.
+        var free = Placement.Drop(screen, 600, 500, 200, 36);
+        Assert.True(free.IsFree);
+        Assert.Equal(600 / 1920.0, free.X, 6);
+        Assert.Equal(500 / 1040.0, free.Y, 6);
+        Assert.Equal(free.Key, IslandDock.Parse(free.Key).Key);
+        // Свёрнутая стоит серединой на своём месте, раскрытая открывается вниз (верхняя половина) или вверх (нижняя).
+        Assert.Equal((500.0, 482.0), Placement.Position(free, screen, 200, 36));
+        Assert.Equal((170.0, 482.0), Placement.Position(free, screen, 860, 380, open: true, barHeight: 36));
+        var (_, low) = Placement.Position(IslandDock.Floating(0.5, 0.9), screen, 860, 380, open: true, barHeight: 36);
+        Assert.Equal(1040 * 0.9 + 18 - 380, low, 6);
+        // Вплотную к краю прилипает к нему, у верха по центру возвращается на место по умолчанию.
+        Assert.Equal(new IslandDock(DockEdge.Left, DockAlign.Center), Placement.Drop(screen, 105, 520, 200, 36));
+        Assert.Equal(IslandDock.Default, Placement.Drop(screen, 970, 30, 200, 36));
+        // За край экрана свободная плашка не выходит.
+        Assert.Equal((1720.0, 1004.0), Placement.Position(IslandDock.Floating(1, 1), screen, 200, 36));
+        Assert.Equal((12.0, 12.0, 12.0, 12.0), Placement.Corners(DockEdge.Free, 12));
+        Assert.Equal(IslandDock.Default, IslandDock.Parse("Free:abc:1"));
+        Assert.Equal(new IslandDock(DockEdge.Bottom, DockAlign.End), IslandDock.Parse("Bottom:End"));
+    }
+
+    [Fact]
     public void DayStatsKeepsSixtyDays()
     {
         var d = Defaults.InMemory();

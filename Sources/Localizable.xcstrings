@@ -15632,6 +15632,22 @@
           }
         }
       }
+    },
+    "Вернуть к вырезу" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вернуть к вырезу"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to the notch"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
