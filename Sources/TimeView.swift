@@ -43,6 +43,10 @@ struct TimePage: View {
 
 // MARK: Обратный отсчёт
 
+/// Pomodoro и таймер. Пока не запущен: круг слева, справа выбор времени (заготовки и своё до секунды).
+/// Запущен: круг переезжает в центр, над ним какой таймер и на сколько, под ним кнопки.
+/// Идёт — «Стоп» и «Круг», на паузе — «Выключить» и «Продолжить». Время вышло — круг мигает красным,
+/// остров раскрывается сам, главная кнопка крупная «Выключить», рядом «Повторить».
 struct CountdownPanel: View {
     enum Kind {
         case pomodoro, timer
@@ -53,45 +57,69 @@ struct CountdownPanel: View {
             case .timer: [(String(localized: "1 мин"), 1), (String(localized: "5 мин"), 5), (String(localized: "10 мин"), 10), (String(localized: "30 мин"), 30)]
             }
         }
+
+        var sub: TimeSub { self == .pomodoro ? .pomodoro : .timer }
     }
 
     let store: TimeStore
     let kind: Kind
-    @State private var minutes: Int
+    /// Выбранное время в секундах.
+    @State private var seconds: Int
     @State private var label: String
+    /// Поле «Свой»: 25, 1:30, 1:05:00 или 90с.
+    @State private var custom: String
+    @Namespace private var ring
 
     init(store: TimeStore, kind: Kind) {
         self.store = store
         self.kind = kind
-        _minutes = State(initialValue: kind.presets[0].minutes)
+        _seconds = State(initialValue: kind.presets[0].minutes * 60)
         _label = State(initialValue: kind == .pomodoro ? String(localized: "Фокус") : String(localized: "Таймер"))
+        _custom = State(initialValue: TimeFormat.short(TimeInterval(kind.presets[0].minutes * 60)))
+    }
+
+    /// Шаг кнопок «−» и «+»: минута, а меньше минуты по 5 секунд.
+    nonisolated static func stepped(_ value: Int, up: Bool) -> Int {
+        if up { return min(35999, value < 60 ? min(60, value + 5) : value + 60) }
+        return value > 60 ? max(60, value - 60) : max(5, value - 5)
     }
 
     var body: some View {
         let active = store.countdown != nil
-        HStack(alignment: .center, spacing: 40) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                RingGauge(
-                    remaining: active ? store.remaining(at: context.date) : TimeInterval(minutes * 60),
-                    total: store.countdown?.total ?? TimeInterval(minutes * 60),
-                    warn: active && !store.isFinished && store.remaining(at: context.date) < TimeStore.warnBefore
-                )
+        Group {
+            if let countdown = store.countdown {
+                running(countdown)
+            } else {
+                setup
             }
+        }
+        .animation(.spring(duration: 0.45, bounce: 0.12), value: active)
+    }
+
+    // MARK: Выбор времени
+
+    private var setup: some View {
+        HStack(alignment: .center, spacing: 40) {
+            RingGauge(remaining: TimeInterval(seconds), total: TimeInterval(seconds))
+                .matchedGeometryEffect(id: "ring", in: ring)
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(store.countdown?.label ?? label).font(.system(size: 24, weight: .semibold))
-                    Text(statusText).font(.system(size: 13)).foregroundStyle(Palette.muted)
+                    Text(label).font(.system(size: 24, weight: .semibold))
+                    Text(TimeFormat.short(TimeInterval(seconds))).font(.system(size: 13, design: .rounded).monospacedDigit()).foregroundStyle(Palette.muted)
                 }
-                HStack(spacing: 8) { buttons }
+                Button("Старт") { store.start(seconds: TimeInterval(seconds), label: label, kind: kind.sub) }
+                    .buttonStyle(VisorButtonStyle(kind: .primary))
+                    .hint(String(localized: "Старт"), String(localized: "Пробел без выбора запускает 25 минут фокуса или 5 минут таймера."), keys: [String(localized: "Пробел")])
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                     ForEach(kind.presets, id: \.title) { preset in
-                        Button { choose(preset.title, preset.minutes) } label: {
+                        let chosen = seconds == preset.minutes * 60
+                        Button { choose(preset.title, preset.minutes * 60) } label: {
                             Text(preset.title)
                                 .font(.system(size: 12))
-                                .foregroundStyle(minutes == preset.minutes && !active ? Palette.text : Palette.muted)
+                                .foregroundStyle(chosen ? Palette.text : Palette.muted)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 30)
-                                .background(Capsule().fill(minutes == preset.minutes && !active ? Color.white.opacity(0.16) : Palette.card))
+                                .background(Capsule().fill(chosen ? Color.white.opacity(0.16) : Palette.card))
                                 .overlay(Capsule().stroke(Palette.cardBorder))
                                 .contentShape(Capsule())
                         }
@@ -100,45 +128,101 @@ struct CountdownPanel: View {
                 }
                 HStack(spacing: 8) {
                     Text("Свой").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    stepButton("minus") { choose(String(localized: "Свой"), max(1, minutes - 1)) }
-                    Text("\(minutes) мин").font(.system(size: 13, design: .rounded).monospacedDigit()).frame(minWidth: 58)
-                    stepButton("plus") { choose(String(localized: "Свой"), min(180, minutes + 1)) }
+                    stepButton("minus") { setCustom(Self.stepped(seconds, up: false)) }
+                    TextField("мм:сс", text: $custom)
+                        .textFieldStyle(.plain)
+                        .multilineTextAlignment(.center)
+                        .font(.system(size: 13, design: .rounded).monospacedDigit())
+                        .frame(width: 72, height: 30)
+                        .background(Capsule().fill(Palette.card))
+                        .overlay(Capsule().stroke(Palette.cardBorder))
+                        .onChange(of: custom) { _, text in
+                            guard let value = TimeFormat.parseDuration(text), value != seconds else { return }
+                            seconds = value
+                            label = customLabel
+                        }
+                        .onSubmit { store.start(seconds: TimeInterval(seconds), label: label, kind: kind.sub) }
+                        .hint(String(localized: "Своё время"), String(localized: "25 — минуты, 1:30 — минуты и секунды, 1:05:00 — часы. Enter запускает."))
+                    stepButton("plus") { setCustom(Self.stepped(seconds, up: true)) }
                 }
             }
             .frame(width: 252, alignment: .leading)
         }
     }
 
-    private var statusText: String {
-        guard store.countdown != nil else { return String(localized: "\(minutes) мин") }
-        if store.isFinished { return String(localized: "Время вышло") }
-        if store.isPaused { return String(localized: "пауза") }
-        return String(localized: "идёт")
+    private var customLabel: String { kind == .pomodoro ? String(localized: "Свой") : String(localized: "Таймер") }
+
+    private func setCustom(_ value: Int) {
+        seconds = value
+        label = customLabel
+        custom = TimeFormat.short(TimeInterval(value))
     }
 
-    @ViewBuilder
-    private var buttons: some View {
-        if store.countdown == nil {
-            Button("Старт") { store.start(seconds: TimeInterval(minutes * 60), label: label) }
-                .buttonStyle(VisorButtonStyle(kind: .primary))
-                .hint(String(localized: "Старт"), String(localized: "Пробел без выбора запускает 25 минут фокуса или 5 минут таймера."), keys: [String(localized: "Пробел")])
-        } else if store.isFinished {
-            Button(SoundEngine.shared.alarmRinging ? String(localized: "Выключить") : String(localized: "Заново")) { store.reset() }
-                .buttonStyle(VisorButtonStyle(kind: .primary)).hint(SoundEngine.shared.alarmRinging ? String(localized: "Выключить сигнал") : String(localized: "Заново"), nil, keys: [String(localized: "Пробел")])
-        } else {
-            if store.isPaused {
-                Button("Продолжить") { store.resume() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint(String(localized: "Продолжить"), nil, keys: [String(localized: "Пробел")])
-            } else {
-                Button("Пауза") { store.pause() }.buttonStyle(VisorButtonStyle(kind: .primary)).hint(String(localized: "Пауза"), nil, keys: [String(localized: "Пробел")])
+    private func choose(_ title: String, _ value: Int) {
+        seconds = value
+        // У таймера название одно, у помидора — первое слово заготовки («Фокус», «Перерыв»).
+        label = kind == .pomodoro ? (title.split(separator: " ").first.map(String.init) ?? title) : String(localized: "Таймер")
+        custom = TimeFormat.short(TimeInterval(value))
+    }
+
+    // MARK: Таймер запущен
+
+    private func running(_ countdown: Countdown) -> some View {
+        let finished = countdown.finishedAt != nil
+        return TimelineView(.periodic(from: .now, by: finished ? 0.5 : 1)) { context in
+            let left = store.remaining(at: context.date)
+            // Время вышло: круг мигает раз в полсекунды.
+            let blink = finished && Int(context.date.timeIntervalSinceReferenceDate / 0.5) % 2 == 1
+            VStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Text(countdown.label).font(.system(size: 15, weight: .semibold))
+                    Text("·").foregroundStyle(Palette.muted)
+                    Text(TimeFormat.short(countdown.total)).font(.system(size: 15, design: .rounded).monospacedDigit()).foregroundStyle(Palette.muted)
+                    if finished {
+                        Text("время вышло").font(.system(size: 13, weight: .medium)).foregroundStyle(AgentState.error.color).padding(.leading, 4)
+                    } else if store.isPaused {
+                        Text("пауза").font(.system(size: 13)).foregroundStyle(Palette.muted).padding(.leading, 4)
+                    }
+                }
+                RingGauge(remaining: left, total: countdown.total, warn: !finished && left < TimeStore.warnBefore,
+                          alarm: finished, dimmed: blink, size: 156, lap: lapText(countdown))
+                    .matchedGeometryEffect(id: "ring", in: ring)
+                HStack(spacing: 10) { controls(finished: finished) }
             }
-            Button("Сброс") { store.reset() }.buttonStyle(VisorButtonStyle()).hint(String(localized: "Сброс"), String(localized: "Остановить и обнулить."), keys: ["R"])
+            .frame(maxWidth: .infinity)
         }
     }
 
-    private func choose(_ title: String, _ minutes: Int) {
-        if store.countdown != nil { store.reset() }
-        self.minutes = minutes
-        label = title.split(separator: " ").first.map(String.init) ?? title
+    /// Последний круг под временем в круге: «круг 2 · 0:42».
+    private func lapText(_ countdown: Countdown) -> String? {
+        guard let laps = countdown.laps, let last = laps.last else { return nil }
+        return String(localized: "круг \(laps.count) · \(TimeFormat.short(last))")
+    }
+
+    @ViewBuilder
+    private func controls(finished: Bool) -> some View {
+        if finished {
+            Button(String(localized: "Выключить")) { store.reset() }
+                .buttonStyle(VisorButtonStyle(kind: .primary, large: true))
+                .hint(String(localized: "Выключить"), String(localized: "Остановить сигнал и убрать таймер."), keys: [String(localized: "Пробел")])
+            Button("Повторить") { store.again() }
+                .buttonStyle(VisorButtonStyle(large: true))
+                .hint(String(localized: "Повторить"), String(localized: "Запустить этот таймер заново."))
+        } else if store.isPaused {
+            Button(String(localized: "Выключить")) { store.reset() }
+                .buttonStyle(VisorButtonStyle())
+                .hint(String(localized: "Выключить"), String(localized: "Остановить и убрать таймер."), keys: ["R"])
+            Button("Продолжить") { store.resume() }
+                .buttonStyle(VisorButtonStyle(kind: .primary))
+                .hint(String(localized: "Продолжить"), nil, keys: [String(localized: "Пробел")])
+        } else {
+            Button("Стоп") { store.pause() }
+                .buttonStyle(VisorButtonStyle(kind: .primary))
+                .hint(String(localized: "Стоп"), String(localized: "Остановить: потом можно продолжить или выключить."), keys: [String(localized: "Пробел")])
+            Button("Круг") { store.lap() }
+                .buttonStyle(VisorButtonStyle())
+                .hint(String(localized: "Круг"), String(localized: "Запомнить, сколько прошло с прошлого круга. Таймер идёт дальше."), keys: ["L"])
+        }
     }
 
     /// Круг целиком внутри кнопки: нажимается вся площадь, а не только значок.
@@ -157,25 +241,41 @@ struct CountdownPanel: View {
     }
 }
 
-/// Круг таймера: дуга остатка и время в центре. В последние 5 минут дуга становится янтарной.
+/// Круг таймера: дуга остатка и время в центре. В последние 5 минут дуга оранжевая, когда время вышло — красный
+/// круг мигает. Под временем последний круг, если его отметили.
 struct RingGauge: View {
     let remaining: TimeInterval
     let total: TimeInterval
-    let warn: Bool
+    var warn = false
+    var alarm = false
+    /// Время вышло, и сейчас «выключенная» половина мигания.
+    var dimmed = false
+    var size: CGFloat = 176
+    var lap: String?
 
     var body: some View {
         let fraction = total > 0 ? min(1, max(0, remaining / total)) : 0
+        let red = AgentState.error.color
         ZStack {
             // Обводка ложится половиной толщины наружу, поэтому круг сдвинут внутрь на половину толщины.
-            Circle().stroke(Color.white.opacity(0.16), lineWidth: 9).padding(4.5)
+            Circle().stroke(alarm ? red : Color.white.opacity(0.16), lineWidth: 9).padding(4.5)
             Circle()
                 .trim(from: 0, to: fraction)
                 .stroke(warn ? AgentState.waiting.color : Palette.accent, style: StrokeStyle(lineWidth: 9, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(4.5)
-            Text(TimeFormat.clock(remaining)).font(.system(size: 32, weight: .medium, design: .rounded).monospacedDigit())
+            VStack(spacing: 2) {
+                Text(TimeFormat.clock(remaining))
+                    .font(.system(size: size * 0.18, weight: .medium, design: .rounded).monospacedDigit())
+                    .foregroundStyle(alarm ? red : Palette.text)
+                if let lap {
+                    Text(lap).font(.system(size: 11, design: .rounded).monospacedDigit()).foregroundStyle(Palette.muted)
+                }
+            }
         }
-        .frame(width: 176, height: 176)
+        .opacity(dimmed ? 0.3 : 1)
+        .animation(.easeInOut(duration: 0.2), value: dimmed)
+        .frame(width: size, height: size)
     }
 }
 
@@ -453,9 +553,11 @@ struct TimerCapsule: View {
 
     var body: some View {
         if let countdown = store.countdown {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            // Время вышло: таблетка мигает красным раз в полсекунды, пока таймер не выключат.
+            TimelineView(.periodic(from: .now, by: store.isFinished ? 0.5 : 1)) { context in
                 TimerPill(left: store.remaining(at: context.date), total: countdown.total,
-                          paused: store.isPaused, finished: store.isFinished)
+                          paused: store.isPaused, finished: store.isFinished,
+                          dimmed: store.isFinished && Int(context.date.timeIntervalSinceReferenceDate / 0.5) % 2 == 1)
             }
         }
     }
@@ -469,6 +571,8 @@ struct TimerPill: View {
     let total: TimeInterval
     var paused = false
     var finished = false
+    /// Время вышло, и сейчас «выключенная» половина мигания.
+    var dimmed = false
 
     /// Доля оставшегося времени, 0…1.
     nonisolated static func fraction(left: TimeInterval, total: TimeInterval) -> Double {
@@ -482,8 +586,9 @@ struct TimerPill: View {
 
     var body: some View {
         let warn = Self.warns(left: left, finished: finished)
-        let tint = warn ? AgentState.waiting.color : Color.white
-        let fraction = Self.fraction(left: left, total: total)
+        let red = AgentState.error.color
+        let tint = finished ? red : (warn ? AgentState.waiting.color : Color.white)
+        let fraction = finished ? 1 : Self.fraction(left: left, total: total)
         let text = finished ? String(localized: "готово") : TimeFormat.short(left)
         HStack(spacing: 5) {
             Image(systemName: paused ? "pause.fill" : "timer")
@@ -493,7 +598,7 @@ struct TimerPill: View {
                 .font(.system(size: 12, design: .rounded).monospacedDigit())
                 .fixedSize()
         }
-        .foregroundStyle(paused ? Palette.muted : (warn ? tint : Palette.text))
+        .foregroundStyle(paused ? Palette.muted : (warn || finished ? tint : Palette.text))
         .padding(.horizontal, 10)
         .frame(height: 24)
         .background {
@@ -501,14 +606,15 @@ struct TimerPill: View {
                 ZStack(alignment: .leading) {
                     Color.white.opacity(0.06)
                     // Шаг шкалы за секунду меньше пикселя: она не анимируется, чтобы не перерисовывать таблетку весь день.
-                    tint.opacity(paused ? 0.08 : (warn ? 0.24 : 0.13))
+                    tint.opacity(paused ? 0.08 : (finished ? (dimmed ? 0.08 : 0.32) : (warn ? 0.24 : 0.13)))
                         .frame(width: proxy.size.width * fraction)
                 }
             }
             .clipShape(Capsule())
         }
-        .overlay(Capsule().strokeBorder(warn ? tint.opacity(0.5) : Palette.cardBorder, lineWidth: 1))
+        .overlay(Capsule().strokeBorder(warn || finished ? tint.opacity(dimmed ? 0.3 : 0.6) : Palette.cardBorder, lineWidth: 1))
         .animation(.easeOut(duration: 0.3), value: warn)
+        .animation(.easeInOut(duration: 0.2), value: dimmed)
         .animation(.easeOut(duration: 0.2), value: paused)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "Таймер"))

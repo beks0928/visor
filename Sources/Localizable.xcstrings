@@ -8838,7 +8838,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retry"
+            "value" : "Repeat"
           }
         },
         "ru" : {
@@ -15837,6 +15837,166 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@, paused"
+          }
+        }
+      }
+    },
+    "25 — минуты, 1:30 — минуты и секунды, 1:05:00 — часы. Enter запускает." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "25 — минуты, 1:30 — минуты и секунды, 1:05:00 — часы. Enter запускает."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "25 is minutes, 1:30 is minutes and seconds, 1:05:00 is hours. Enter starts."
+          }
+        }
+      }
+    },
+    "Запомнить, сколько прошло с прошлого круга. Таймер идёт дальше." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запомнить, сколько прошло с прошлого круга. Таймер идёт дальше."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note the time since the last lap. The timer keeps running."
+          }
+        }
+      }
+    },
+    "Запустить этот таймер заново." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запустить этот таймер заново."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start this timer again."
+          }
+        }
+      }
+    },
+    "Остановить и убрать таймер." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остановить и убрать таймер."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop and remove the timer."
+          }
+        }
+      }
+    },
+    "Остановить сигнал и убрать таймер." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остановить сигнал и убрать таймер."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the alarm and remove the timer."
+          }
+        }
+      }
+    },
+    "Остановить: потом можно продолжить или выключить." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остановить: потом можно продолжить или выключить."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop: then resume or turn it off."
+          }
+        }
+      }
+    },
+    "Своё время" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Своё время"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom time"
+          }
+        }
+      }
+    },
+    "мм:сс" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "мм:сс"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mm:ss"
+          }
+        }
+      }
+    },
+    "время вышло" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "время вышло"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "time is up"
+          }
+        }
+      }
+    },
+    "круг %lld · %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "круг %lld · %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lap %lld · %@"
           }
         }
       }

@@ -678,14 +678,16 @@ struct StandingCapsule: View {
                 StandingChip(text: Self.clock.string(from: context.date)) { Image(systemName: "clock").font(.system(size: 11)) }
             }
         case .timer:
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            TimelineView(.periodic(from: .now, by: TimeStore.shared.isFinished ? 0.5 : 1)) { context in
                 let store = TimeStore.shared
                 let left = store.remaining(at: context.date)
                 let warn = TimerPill.warns(left: left, finished: store.isFinished)
+                let blinkOff = store.isFinished && Int(context.date.timeIntervalSinceReferenceDate / 0.5) % 2 == 1
                 // Как у лежачей таблетки: время крупно, плитка — шкала, оставшееся тает сверху вниз.
+                // Время вышло: плитка красная и мигает.
                 StandingChip(text: store.isFinished ? String(localized: "готово") : TimeFormat.short(left),
-                             tint: warn ? AgentState.waiting.color : nil,
-                             progress: TimerPill.fraction(left: left, total: store.countdown?.total ?? 0),
+                             tint: store.isFinished ? AgentState.error.color : (warn ? AgentState.waiting.color : nil),
+                             progress: store.isFinished ? (blinkOff ? 0 : 1) : TimerPill.fraction(left: left, total: store.countdown?.total ?? 0),
                              muted: store.isPaused) {
                     Image(systemName: store.isPaused ? "pause.fill" : "timer")
                         .font(.system(size: store.isPaused ? 9.5 : 11, weight: .semibold))

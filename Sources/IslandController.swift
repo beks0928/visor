@@ -162,6 +162,7 @@ final class IslandController {
         self.panel = panel
 
         model.onPillResize = { [weak self] in self?.pillResized() }
+        TimeStore.shared.onFinish = { [weak self] in self?.timerFinished() }
         rebuildContent()
         panel.orderFrontRegardless()
         installMonitors()
@@ -667,7 +668,7 @@ final class IslandController {
         case .clock, .site: break
         case .timer:
             tab = .time
-            TimeStore.shared.sub = TimeStore.shared.countdown?.label == String(localized: "Таймер") ? .timer : .pomodoro
+            TimeStore.shared.sub = TimeStore.shared.countdown.map(TimeStore.sub(for:)) ?? .pomodoro
         case .stopwatch:
             tab = .time
             TimeStore.shared.sub = .stopwatch
@@ -686,6 +687,15 @@ final class IslandController {
         }
         model.select(model.enabledTabs.contains(tab) ? tab : .agents)
         open(userInitiated: true)
+    }
+
+    /// Время вышло: остров раскрывается на своём таймере с кнопкой «Выключить». Клавиатуру у вашего окна не забирает.
+    /// Пока таймер не выключили, остров не сворачивается сам (см. `holdsOpen`).
+    func timerFinished() {
+        let store = TimeStore.shared
+        if let countdown = store.countdown { store.sub = TimeStore.sub(for: countdown) }
+        model.select(.time)
+        if !model.isOpen { open() }
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
@@ -765,7 +775,7 @@ final class IslandController {
 
     /// Клик вне острова сворачивает его. Слежение глобальное и только читает событие: клик доходит до окна, на которое нажали.
     private func outsideClick() {
-        guard model.isOpen, prefs.closeOnOutsideClick, let panel, !ClipboardStore.shared.isPicking, !lyricsShown else { return }
+        guard model.isOpen, prefs.closeOnOutsideClick, let panel, !ClipboardStore.shared.isPicking, !lyricsShown, !timerHolds else { return }
         guard !panel.frame.contains(NSEvent.mouseLocation) else { return }
         close(restoreFocus: false)
     }
@@ -778,6 +788,11 @@ final class IslandController {
     }
 
     /// Текст песни открыт на всю вкладку «Плеер» или открыт список поиска: остров не сворачивается ни по таймеру, ни по клику рядом. Esc и крестик работают.
+    /// Таймер закончился и показан на вкладке «Время»: остров ждёт, пока его выключат.
+    private var timerHolds: Bool {
+        model.tab == .time && model.page == nil && TimeStore.shared.isFinished
+    }
+
     private var lyricsShown: Bool {
         model.tab == .media && model.mediaSub == .player && (PlayerController.shared.showLyrics || MusicSearchModel.shared.isOpen)
     }
@@ -786,7 +801,7 @@ final class IslandController {
     private func checkIdle() {
         guard model.isOpen, let panel else { return }
         // Пипетка и набор сниппета не должны прерываться сворачиванием.
-        if model.keepOpen || ClipboardStore.shared.isPicking || lyricsShown {
+        if model.keepOpen || ClipboardStore.shared.isPicking || lyricsShown || timerHolds {
             outsideSince = nil
             return
         }

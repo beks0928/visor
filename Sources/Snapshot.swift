@@ -1767,17 +1767,45 @@ enum Snapshot {
 
         // Настоящий таймер на секунду заканчивается сам.
         let real = TimeStore(defaults: UserDefaults(suiteName: suite + ".real") ?? defaults)
+        var called = false
+        real.onFinish = { called = true }
         real.start(seconds: 1, label: "Тест")
         let end = Date().addingTimeInterval(3)
         while !real.isFinished, Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
         // Сигнал звенит, пока его не выключат, и громкость растёт от 60 % до полной за 40 секунд.
         let ringing = SoundEngine.shared.isMuted || SoundEngine.shared.alarmRinging
-        let finished = real.isFinished && real.remaining(at: Date()) == 0 && ringing
+        let finished = real.isFinished && real.remaining(at: Date()) == 0 && ringing && called
         real.reset()
         let ramp = abs(SoundEngine.alarmLevel(elapsed: 0, volume: 0.5) - 0.3) < 0.001 && abs(SoundEngine.alarmLevel(elapsed: 20, volume: 0.5) - 0.65) < 0.001
             && SoundEngine.alarmLevel(elapsed: 300, volume: 0.5) == 1
         let alarmOK = !SoundEngine.shared.alarmRinging && ramp
         UserDefaults(suiteName: suite + ".real")?.removePersistentDomain(forName: suite + ".real")
+
+        // Своё время до секунды, шаги «−» и «+», круги таймера, «Повторить» и где таймер живёт.
+        let parsed = TimeFormat.parseDuration("25") == 1500 && TimeFormat.parseDuration("1:30") == 90 && TimeFormat.parseDuration("0:45") == 45
+            && TimeFormat.parseDuration("1:05:00") == 3900 && TimeFormat.parseDuration("90с") == 90 && TimeFormat.parseDuration("90 s") == 90
+            && TimeFormat.parseDuration(" 2.15 ") == 135 && TimeFormat.parseDuration("1:75") == nil && TimeFormat.parseDuration("0") == nil
+            && TimeFormat.parseDuration("abc") == nil && TimeFormat.parseDuration("") == nil && TimeFormat.parseDuration("10:00:00") == nil
+        let steps = CountdownPanel.stepped(90, up: false) == 60 && CountdownPanel.stepped(60, up: false) == 55 && CountdownPanel.stepped(5, up: false) == 5
+            && CountdownPanel.stepped(55, up: true) == 60 && CountdownPanel.stepped(60, up: true) == 120 && CountdownPanel.stepped(1500, up: true) == 1560
+        let lapper = TimeStore(defaults: defaults)
+        lapper.clock = { clock.now }
+        lapper.start(seconds: 90, label: String(localized: "Таймер"), kind: .timer)
+        clock.now = clock.now.addingTimeInterval(20)
+        lapper.lap()
+        clock.now = clock.now.addingTimeInterval(15)
+        lapper.lap()
+        lapper.lap()
+        let lapsOK = lapper.countdown?.laps == [20, 15] && TimeStore.sub(for: lapper.countdown!) == .timer
+        clock.now = clock.now.addingTimeInterval(10)
+        lapper.again()
+        let againOK = lapper.countdown?.laps == nil && lapper.countdown?.total == 90 && lapper.countdown?.kind == "timer"
+            && abs(lapper.remaining(at: clock.now) - 90) < 0.01
+        lapper.reset()
+        let subs = TimeStore.sub(for: Countdown(total: 60, label: String(localized: "Таймер"))) == .timer
+            && TimeStore.sub(for: Countdown(total: 60, label: "Фокус")) == .pomodoro
+            && TimeStore.sub(for: Countdown(total: 60, label: "Свой", kind: "pomodoro")) == .pomodoro
+        let countdownExtras = parsed && steps && lapsOK && againOK && subs
 
         // Секундомер.
         let watch = TimeStore(defaults: defaults)
@@ -1825,6 +1853,36 @@ enum Snapshot {
         save(TimePage(model: model, store: show).padding(14).frame(width: 860, height: 300, alignment: .top).background(Color.black),
              to: directory + "/time-clocks.png")
         save(TimerCapsule(store: show).padding(14).background(Color.black), to: directory + "/time-capsule.png")
+        // Запущенный таймер: круг в центре; с кругом, на паузе и когда время вышло.
+        let states = TimeStore(defaults: UserDefaults(suiteName: showSuite + ".states") ?? defaults)
+        states.clock = { clock.now }
+        states.sub = .timer
+        states.start(seconds: 300, label: String(localized: "Таймер"), kind: .timer)
+        clock.now = clock.now.addingTimeInterval(42)
+        states.lap()
+        clock.now = clock.now.addingTimeInterval(30)
+        save(TimePage(model: model, store: states).padding(14).frame(width: 860, height: 300, alignment: .top).background(Color.black),
+             to: directory + "/time-timer-lap.png")
+        states.pause()
+        save(TimePage(model: model, store: states).padding(14).frame(width: 860, height: 300, alignment: .top).background(Color.black),
+             to: directory + "/time-timer-paused.png")
+        save(TimePage(model: model, store: TimeStore(defaults: UserDefaults(suiteName: showSuite + ".idle") ?? defaults)).padding(14)
+                .frame(width: 860, height: 300, alignment: .top).background(Color.black), to: directory + "/time-pomodoro-setup.png")
+        states.reset()
+        // Время вышло: настоящий таймер на долю секунды (звук в самопроверке выключен).
+        states.clock = { Date() }
+        states.start(seconds: 0.2, label: String(localized: "Таймер"), kind: .timer)
+        let ends = Date().addingTimeInterval(2)
+        while !states.isFinished, Date() < ends { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        save(TimePage(model: model, store: states).padding(14).frame(width: 860, height: 300, alignment: .top).background(Color.black),
+             to: directory + "/time-timer-finished.png")
+        save(HStack(spacing: 12) {
+            TimerPill(left: 0, total: 300, finished: true)
+            TimerPill(left: 0, total: 300, finished: true, dimmed: true)
+        }.padding(14).background(Color.black), to: directory + "/time-capsule-finished.png")
+        states.reset()
+        UserDefaults(suiteName: showSuite + ".states")?.removePersistentDomain(forName: showSuite + ".states")
+        UserDefaults(suiteName: showSuite + ".idle")?.removePersistentDomain(forName: showSuite + ".idle")
         // Таблетка таймера во всех состояниях: идёт, последние 5 минут, пауза, готово; лежачая и стоячая.
         // Таблетка таймера: время без ведущего нуля, шкала и оранжевые последние 5 минут.
         let pill = TimeFormat.short(190) == "3:10" && TimeFormat.short(1122) == "18:42" && TimeFormat.short(4210) == "1:10:10" && TimeFormat.short(0) == "0:00"
@@ -1849,8 +1907,9 @@ enum Snapshot {
         show.reset()
         UserDefaults(suiteName: showSuite)?.removePersistentDomain(forName: showSuite)
 
-        print("time: run=\(running) pause=\(paused) resume=\(resumed) restore=\(keeps) expired=\(expired) finish=\(finished) alarm=\(alarmOK) watch=\(stopped && frozen && again && cleared) zones=\(zonesSaved && names) formats=\(formats) pill=\(pill)")
+        print("time: run=\(running) pause=\(paused) resume=\(resumed) restore=\(keeps) expired=\(expired) finish=\(finished) alarm=\(alarmOK) watch=\(stopped && frozen && again && cleared) zones=\(zonesSaved && names) formats=\(formats) pill=\(pill) seconds=\(parsed) steps=\(steps) laps=\(lapsOK) again=\(againOK) subs=\(subs)")
         return running && paused && resumed && keeps && expired && finished && alarmOK && stopped && frozen && again && cleared && zonesSaved && names && formats && pill
+            && countdownExtras
     }
 
     /// Разбор лимитов Claude и Codex на образцах.

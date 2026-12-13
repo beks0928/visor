@@ -23,6 +23,10 @@ struct Countdown: Codable, Equatable, Sendable {
     var endAt: Date?
     var pausedRemaining: TimeInterval?
     var finishedAt: Date?
+    /// Откуда запущен: «pomodoro» или «timer». nil у таймеров из прежних версий и из команды `visor`.
+    var kind: String?
+    /// Круги: сколько прошло за каждый, по порядку.
+    var laps: [TimeInterval]?
 }
 
 struct ZoneInfo: Identifiable, Hashable, Sendable {
@@ -36,6 +40,28 @@ enum TimeFormat {
         let total = max(0, Int(seconds.rounded(.up)))
         let hours = total / 3600, minutes = total % 3600 / 60, secs = total % 60
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, secs) : String(format: "%02d:%02d", minutes, secs)
+    }
+
+    /// Своё время из поля: «25» — минуты, «1:30» — минуты и секунды, «1:05:00» — часы, «90с» или «90s» — секунды.
+    /// От 1 секунды до 10 часов. nil: не понятно.
+    nonisolated static func parseDuration(_ text: String) -> Int? {
+        var value = text.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: ".", with: ":")
+        var unit = 60
+        for suffix in ["сек", "с", "s"] where value.hasSuffix(suffix) {
+            value = String(value.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
+            unit = 1
+            break
+        }
+        let parts = value.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
+        guard !parts.isEmpty, parts.count <= 3, parts.allSatisfy({ $0 != nil && $0! >= 0 }) else { return nil }
+        let numbers = parts.compactMap { $0 }
+        let seconds: Int
+        switch numbers.count {
+        case 1: seconds = numbers[0] * unit
+        case 2: guard unit == 60, numbers[1] < 60 else { return nil }; seconds = numbers[0] * 60 + numbers[1]
+        default: guard unit == 60, numbers[1] < 60, numbers[2] < 60 else { return nil }; seconds = numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
+        }
+        return (1..<36000).contains(seconds) ? seconds : nil
     }
 
     /// Для таблетки: без ведущего нуля у минут (3:10, а не 03:10), чтобы цифры не спорили с местом.
@@ -68,6 +94,8 @@ final class TimeStore {
     @ObservationIgnored var clock: () -> Date = { Date() }
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var endTask: Task<Void, Never>?
+    /// Время вышло: остров раскрывается с кнопкой «Выключить». Задаёт IslandController.
+    @ObservationIgnored var onFinish: (() -> Void)?
     @ObservationIgnored private var clearTask: Task<Void, Never>?
 
     /// Закончившийся таймер остаётся на виду две минуты, как «готово» у агента.
@@ -109,13 +137,36 @@ final class TimeStore {
         return countdown.pausedRemaining ?? countdown.total
     }
 
-    func start(seconds: TimeInterval, label: String) {
+    func start(seconds: TimeInterval, label: String, kind: TimeSub? = nil) {
         guard seconds > 0 else { return }
         SoundEngine.shared.stopAlarm()
         clearTask?.cancel()
-        countdown = Countdown(total: seconds, label: label, endAt: clock().addingTimeInterval(seconds))
+        countdown = Countdown(total: seconds, label: label, endAt: clock().addingTimeInterval(seconds), kind: kind?.rawValue)
         schedule()
         saveCountdown()
+    }
+
+    /// «Повторить»: тот же таймер с начала.
+    func again() {
+        guard let current = countdown else { return }
+        start(seconds: current.total, label: current.label, kind: current.kind.flatMap(TimeSub.init(rawValue:)))
+    }
+
+    /// Круг: сколько прошло с прошлого круга (или со старта). Таймер идёт дальше.
+    func lap() {
+        guard var current = countdown, current.finishedAt == nil else { return }
+        let passed = current.total - remaining(at: clock())
+        let done = (current.laps ?? []).reduce(0, +)
+        guard passed - done >= 0.5 else { return }
+        current.laps = (current.laps ?? []) + [passed - done]
+        countdown = current
+        saveCountdown()
+    }
+
+    /// Подвкладка, где живёт этот таймер: по тому, откуда запущен, а у прежних по названию.
+    nonisolated static func sub(for countdown: Countdown) -> TimeSub {
+        if let kind = countdown.kind.flatMap(TimeSub.init(rawValue:)), kind == .timer || kind == .pomodoro { return kind }
+        return countdown.label == String(localized: "Таймер") ? .timer : .pomodoro
     }
 
     func pause() {
@@ -167,6 +218,7 @@ final class TimeStore {
         // Сигнал звенит по кругу и громче, пока его не выключат: «Время вышло» не исчезает само.
         SoundEngine.shared.startAlarm(.timer)
         clearTask?.cancel()
+        onFinish?()
     }
 
     // MARK: Секундомер

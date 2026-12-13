@@ -4,14 +4,16 @@ import SwiftUI
 struct VisorButtonStyle: ButtonStyle {
     enum Kind { case normal, primary, danger }
     var kind: Kind = .normal
+    /// Крупная кнопка главного действия (например «Выключить», когда время вышло).
+    var large = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12.5, weight: kind == .primary ? .semibold : .medium))
+            .font(.system(size: large ? 15 : 12.5, weight: kind == .primary ? .semibold : .medium))
             .foregroundStyle(foreground)
-            .padding(.horizontal, 13)
-            .frame(height: 28)
+            .padding(.horizontal, large ? 26 : 13)
+            .frame(height: large ? 40 : 28)
             .background(background(pressed: configuration.isPressed), in: Capsule())
             .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
