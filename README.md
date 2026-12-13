@@ -34,7 +34,7 @@ Both versions live in this repo: Mac at the root (`Sources`, SwiftUI), Windows i
 
 ## Install
 
-You need a Mac with macOS 15 or later. A notch is nice, but the island works without one. You can also grab the collapsed island with the mouse and drop it anywhere on the screen; right-click → “Back to the notch” returns it.
+You need a Mac with macOS 15 or later. A notch is nice, but the island works without one. You can also grab the collapsed island with the mouse and drag it off the notch: it snaps to the nearest screen edge (the edge lights up and pulls it in), stands vertically on the left and right edges, and right-click → “Back to the notch” returns it.
 
 ### One command (recommended)
 

@@ -151,8 +151,16 @@ enum IslandModule: String, CaseIterable, Identifiable {
 final class IslandModel {
     var isOpen = false
     var isHovering = false
-    /// Остров сняли с выреза и поставили в другое место (или тащат сейчас): он рисуется отдельной капсулой.
+    /// Остров сняли с выреза и поставили к краю экрана (или тащат сейчас): он рисуется отдельной капсулой.
     var floating = false
+    /// Край, у которого стоит снятый с выреза остров. nil: на вырезе или его тащат (в руке капсула лежачая).
+    var dockEdge: DockEdge?
+    /// Место капсулы вдоль края, 0…1: на той же доле она стоит и внутри своего окна. В руке капсула посередине окна.
+    var dockAlong: Double = 0.5
+    /// Размер нарисованной капсулы у края и стоит ли она вертикально: по ним окно подгоняется под капсулу.
+    @ObservationIgnored var pillSize: CGSize = .zero
+    @ObservationIgnored var pillVertical = false
+    @ObservationIgnored var onPillResize: (() -> Void)?
     /// Куда смотрит точка в кольце агента, в pt относительно центра.
     var eye: CGSize = .zero
     var page: IslandPage?
@@ -324,8 +332,6 @@ struct IslandView: View {
     let rowHeight: CGFloat
     let onToggle: () -> Void
     let onClose: () -> Void
-    /// Свёрнутый остров тащат мышью: false — ведут, true — отпустили.
-    var onDrag: (Bool) -> Void = { _ in }
 
     var body: some View {
         Group {
@@ -334,11 +340,8 @@ struct IslandView: View {
             } else {
                 ClosedIsland(model: model, notchWidth: notchWidth, rowHeight: rowHeight)
                     .contentShape(Rectangle())
+                    // Перетаскивание ведёт сам контроллер, следя за мышью на уровне окна (IslandController.trackDrag).
                     .onTapGesture(perform: onToggle)
-                    // Зажали и повели: остров едет за курсором и остаётся там, где его отпустили.
-                    .gesture(DragGesture(minimumDistance: 4)
-                        .onChanged { _ in onDrag(false) }
-                        .onEnded { _ in onDrag(true) })
             }
         }
         .preferredColorScheme(.dark)
@@ -369,15 +372,28 @@ struct ClosedIsland: View {
     }
 
     var body: some View {
+        Group {
+            if model.floating {
+                DockedIsland(model: model)
+            } else {
+                notched
+            }
+        }
+        // Правый клик или касание двумя пальцами по острову: что показывать и как прятать.
+        .contextMenu { IslandContextMenu(model: model) }
+    }
+
+    /// На вырезе: глазок и таблетка по бокам от него.
+    private var notched: some View {
         let wings = IslandLayout.wings(for: model)
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             if wings.left > 0 {
                 wing(swapped ? .capsule : .eye)
                     .padding(.leading, IslandLayout.edgePadding)
                     .frame(width: wings.left, alignment: .leading)
             }
-            // Под вырезом промежуток его ширины; снятый с выреза остров сжимается до узкого зазора.
-            Color.clear.frame(width: model.floating ? FreePlacement.gap : notchWidth)
+            // Под вырезом промежуток его ширины.
+            Color.clear.frame(width: notchWidth)
             if wings.right > 0 {
                 wing(swapped ? .eye : .capsule)
                     .padding(.leading, IslandLayout.edgePadding)
@@ -386,15 +402,81 @@ struct ClosedIsland: View {
         }
         .frame(height: rowHeight)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background {
-            if model.floating {
-                Capsule().fill(.black)
-            } else {
-                UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12).fill(.black)
+        .background(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12).fill(.black))
+    }
+}
+
+/// Свёрнутый остров у края экрана (и в руке, пока его тащат): чёрная капсула ровно по размеру содержимого.
+/// У верхнего и нижнего края лежит, у левого и правого стоит вертикально.
+struct DockedIsland: View {
+    let model: IslandModel
+
+    private struct Measure: Equatable {
+        let size: CGSize
+        let vertical: Bool
+    }
+
+    /// Где капсула стоит внутри окна, если окно больше неё: прижата к своему краю, вдоль него на доле `dockAlong`.
+    private var anchor: CGPoint {
+        guard let edge = model.dockEdge else { return CGPoint(x: 0.5, y: 0.5) }
+        let along = CGFloat(min(1, max(0, model.dockAlong)))
+        switch edge {
+        case .top: return CGPoint(x: along, y: 0)
+        case .bottom: return CGPoint(x: along, y: 1)
+        case .left: return CGPoint(x: 0, y: along)
+        case .right: return CGPoint(x: 1, y: along)
+        }
+    }
+
+    var body: some View {
+        let vertical = model.dockEdge?.vertical == true
+        let anchor = anchor
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                pill(vertical: vertical)
+                    .fixedSize()
+                    .onGeometryChange(for: Measure.self) { Measure(size: $0.size, vertical: vertical) } action: { measure in
+                        model.pillSize = measure.size
+                        model.pillVertical = measure.vertical
+                        model.onPillResize?()
+                    }
+                    .alignmentGuide(.leading) { -anchor.x * (proxy.size.width - $0.width) }
+                    .alignmentGuide(.top) { -anchor.y * (proxy.size.height - $0.height) }
             }
         }
-        // Правый клик или касание двумя пальцами по острову: что показывать и как прятать.
-        .contextMenu { IslandContextMenu(model: model) }
+    }
+
+    @ViewBuilder private func pill(vertical: Bool) -> some View {
+        let prefs = IslandPrefs.shared
+        let showEye = prefs.eyeVisible
+        let showCapsule = prefs.capsuleVisible && !model.capsuleItems.isEmpty
+        if vertical {
+            VStack(spacing: 6) {
+                if showEye { EyeRing(model: model) }
+                if showCapsule { StandingCapsule(model: model) }
+            }
+            .padding(.vertical, 9)
+            .frame(width: EdgeDock.verticalWidth)
+            .frame(minHeight: EdgeDock.verticalWidth)
+            .background(.black, in: RoundedRectangle(cornerRadius: EdgeDock.verticalWidth / 2, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: EdgeDock.verticalWidth / 2, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        } else {
+            HStack(spacing: 8) {
+                if prefs.swapSides {
+                    if showCapsule { RotatingCapsule(model: model, dotsFirst: true) }
+                    if showEye { EyeRing(model: model) }
+                } else {
+                    if showEye { EyeRing(model: model) }
+                    if showCapsule { RotatingCapsule(model: model) }
+                }
+            }
+            .padding(.horizontal, 7)
+            .frame(height: EdgeDock.thickness)
+            .frame(minWidth: 56)
+            .background(.black, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        }
     }
 }
 
@@ -495,11 +577,14 @@ struct EyeRing: View {
 /// Таймер, лимит плана и встреча добавятся на шагах 6, 7 и 3e.
 struct RotatingCapsule: View {
     let model: IslandModel
+    /// Точки с номером таблетки слева от неё: так у капсулы, где таблетка стоит слева от глазка.
+    var dotsFirst = false
 
     var body: some View {
         let items = model.capsuleItems
         let alert = AlertCenter.shared.current
         HStack(spacing: 6) {
+            if dotsFirst, items.count > 1, alert == nil { dots(items.count) }
             Group {
                 if let alert {
                     AlertCapsule(alert: alert)
@@ -525,18 +610,179 @@ struct RotatingCapsule: View {
             .onTapGesture {
                 if let alert { IslandController.shared.openFromAlert(alert) } else { IslandController.shared.openFromPill(model.currentCapsule) }
             }
+            if !dotsFirst, items.count > 1, alert == nil { dots(items.count) }
+        }
+        .animation(.easeOut(duration: 0.3), value: model.currentCapsule)
+        .animation(.easeOut(duration: 0.3), value: alert?.kind)
+    }
+
+    private func dots(_ count: Int) -> some View {
+        VStack(spacing: 3) {
+            ForEach(0..<count, id: \.self) { index in
+                Circle()
+                    .fill(index == model.rotation % count ? Color.white : Color(white: 0.25))
+                    .frame(width: 4, height: 4)
+            }
+        }
+    }
+}
+
+/// Таблетка стоячего острова (у левого и правого края): значок и короткое значение друг под другом.
+/// Длинный текст сюда не входит: у песни и сайта остаётся значок, у агента время работы или состояние.
+struct StandingCapsule: View {
+    let model: IslandModel
+
+    private static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
+    var body: some View {
+        let items = model.capsuleItems
+        let alert = AlertCenter.shared.current
+        VStack(spacing: 6) {
+            Group {
+                if let alert {
+                    StandingChip(text: nil, tint: alert.state.color) {
+                        Image(systemName: alert.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(alert.state.color)
+                    }
+                } else {
+                    content(model.currentCapsule)
+                }
+            }
+            .id(alert?.kind.hashValue ?? model.currentCapsule.hashValue)
+            .transition(.opacity)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if let alert { IslandController.shared.openFromAlert(alert) } else { IslandController.shared.openFromPill(model.currentCapsule) }
+            }
             if items.count > 1, alert == nil {
-                VStack(spacing: 3) {
+                HStack(spacing: 2) {
                     ForEach(0..<items.count, id: \.self) { index in
                         Circle()
                             .fill(index == model.rotation % items.count ? Color.white : Color(white: 0.25))
-                            .frame(width: 4, height: 4)
+                            .frame(width: 3, height: 3)
                     }
                 }
             }
         }
         .animation(.easeOut(duration: 0.3), value: model.currentCapsule)
         .animation(.easeOut(duration: 0.3), value: alert?.kind)
+    }
+
+    @ViewBuilder private func content(_ item: CapsuleItem) -> some View {
+        switch item {
+        case .clock:
+            TimelineView(.everyMinute) { context in
+                StandingChip(text: Self.clock.string(from: context.date)) { Image(systemName: "clock").font(.system(size: 11)) }
+            }
+        case .timer:
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let store = TimeStore.shared
+                let left = store.remaining(at: context.date)
+                let warn = left < TimeStore.warnBefore && !store.isFinished
+                StandingChip(text: store.isFinished ? String(localized: "готово") : TimeFormat.clock(left),
+                             tint: warn ? AgentState.waiting.color : nil) {
+                    ZStack {
+                        Circle().stroke(Color.white.opacity(0.16), lineWidth: 2)
+                        Circle()
+                            .trim(from: 0, to: min(1, max(0, left / max(1, store.countdown?.total ?? 1))))
+                            .stroke(warn ? AgentState.waiting.color : Palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 14, height: 14)
+                }
+            }
+        case .stopwatch:
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                StandingChip(text: TimeFormat.stopwatch(TimeStore.shared.swElapsed(at: context.date)).split(separator: ".").first.map(String.init)) {
+                    Image(systemName: "stopwatch").font(.system(size: 11, weight: .semibold))
+                }
+            }
+        case .music:
+            if let track = PlayerController.shared.nowPlaying {
+                let playing = track.isPlaying == true
+                StandingChip(text: nil) {
+                    Image(systemName: playing ? "waveform" : "pause.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(track.source.color)
+                        .symbolEffect(.variableColor.iterative, isActive: playing)
+                }
+            }
+        case .site:
+            if let tab = SiteWatcher.shared.current {
+                StandingChip(text: nil) {
+                    Image(systemName: tab.symbol).font(.system(size: 12, weight: .bold)).foregroundStyle(tab.color)
+                }
+            }
+        case .tasks:
+            let left = PlansStore.shared.tasks(in: .day).filter { !$0.done }.count
+            StandingChip(text: "\(left)") { Image(systemName: "checklist").font(.system(size: 11, weight: .semibold)) }
+        case .battery:
+            let percent = model.lowBattery ?? 0
+            StandingChip(text: "\(percent)%") {
+                Image(systemName: percent < 10 ? "battery.0percent" : "battery.25percent")
+                    .font(.system(size: 12))
+                    .foregroundStyle(AgentState.error.color)
+            }
+        case .meeting:
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                if let event = CalendarService.shared.imminentEvent(at: context.date) {
+                    let started = event.start <= context.date
+                    StandingChip(text: started ? nil : Self.clock.string(from: event.start), tint: started ? AgentState.done.color : nil) {
+                        Image(systemName: "calendar").font(.system(size: 11, weight: .semibold))
+                    }
+                }
+            }
+        case .agent:
+            if let session = AgentCenter.shared.focusSession {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    StandingChip(text: Self.agentText(session, at: context.date)) {
+                        Circle().fill(session.state.agentState.color).frame(width: 8, height: 8)
+                    }
+                }
+            }
+        case .limits(let agent):
+            if let usage = AgentCenter.shared.usage[agent], let window = usage.fiveHour ?? usage.sevenDay {
+                StandingChip(text: "\(Int(window.effectivePct().rounded()))%") {
+                    Circle().fill(agent.color).frame(width: 7, height: 7)
+                }
+            }
+        }
+    }
+
+    /// Работает: сколько уже (текст в плитке сам ужимается под ширину). Иначе состояние словом.
+    static func agentText(_ session: AgentSession, at date: Date) -> String {
+        guard session.state == .working, let since = session.workingSince else { return session.state.title }
+        let seconds = max(0, Int(date.timeIntervalSince(since)))
+        return seconds >= 3600 ? String(format: "%d:%02d:%02d", seconds / 3600, seconds % 3600 / 60, seconds % 60)
+                               : String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// Плитка стоячей таблетки: значок сверху, короткое значение под ним. Того же вида, что лежачие таблетки.
+struct StandingChip<Icon: View>: View {
+    let text: String?
+    var tint: Color?
+    @ViewBuilder let icon: Icon
+
+    var body: some View {
+        VStack(spacing: 3) {
+            icon.frame(height: 14)
+            if let text, !text.isEmpty {
+                Text(text)
+                    .font(.system(size: 10.5, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(Palette.text)
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 2)
+        .frame(width: 34)
+        .background((tint ?? Color.white).opacity(tint == nil ? 0.10 : 0.22), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(tint?.opacity(0.7) ?? Palette.cardBorder))
     }
 }
 

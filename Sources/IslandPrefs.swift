@@ -65,46 +65,173 @@ extension Notification.Name {
     static let visorPositionChanged = Notification.Name("visorPositionChanged")
 }
 
-/// Где стоит остров, который перетащили с выреза: экран и место. `x` — середина острова от левого края экрана,
-/// `top` — верх острова от верхнего края экрана (вниз положительно). Хранится в настройках, переживает перезапуск.
+/// К какому краю экрана пристыкован остров, снятый с выреза.
+enum DockEdge: String, Codable, Sendable, CaseIterable {
+    case top, bottom, left, right
+
+    /// У левого и правого края остров стоит вертикально.
+    var vertical: Bool { self == .left || self == .right }
+}
+
+/// Где стоит остров, который сняли с выреза: экран, край и место вдоль края. `along` от 0 до 1: у верхнего и нижнего
+/// края слева направо, у левого и правого сверху вниз. Хранится в настройках, переживает перезапуск.
 struct IslandPosition: Codable, Equatable, Sendable {
+    var screen: String
+    var edge: DockEdge
+    var along: Double
+}
+
+/// Место из версии 0.1.18, где остров стоял где угодно на экране: при запуске переезжает к ближайшему краю.
+struct LegacyIslandPosition: Codable {
     var screen: String
     var x: Double
     var top: Double
+
+    /// `screen` — рамка того экрана, начало в его левом нижнем углу.
+    func docked(size: CGSize, screen: CGSize) -> IslandPosition {
+        let area = CGRect(origin: .zero, size: screen)
+        let center = CGPoint(x: x, y: screen.height - top - size.height / 2)
+        let edge = EdgeDock.nearest(to: center, in: area)
+        return IslandPosition(screen: self.screen, edge: edge, along: EdgeDock.along(center: center, edge: edge, size: size, in: area))
+    }
 }
 
-/// Остров, который берут мышью и ставят куда угодно на экране. Только геометрия: проверяется в самопроверке.
-/// Координаты как в AppKit: начало внизу слева, Y растёт вверх.
-enum FreePlacement {
-    /// Промежуток между глазком и таблеткой у снятого с выреза острова (выреза под ним нет).
-    static let gap: CGFloat = 6
-    /// Отпустили ближе этого к вырезу: остров возвращается на вырез.
-    static let homeRadius: CGFloat = 56
+/// Остров у края экрана: он стоит только у краёв, а пока его тащат, ближайший край светится и притягивает.
+/// Только геометрия: проверяется в самопроверке. Координаты как в AppKit: начало внизу слева, Y растёт вверх.
+/// `area` — видимая область экрана (без строки меню и Dock).
+enum EdgeDock {
+    /// Зазор между островом и краем.
+    static let margin: CGFloat = 8
+    /// Высота лежачего острова (у верхнего и нижнего края).
+    static let thickness: CGFloat = 36
+    /// Ширина стоячего острова (у левого и правого края).
+    static let verticalWidth: CGFloat = 44
+    /// Запас длины под стоячий остров, пока его настоящая высота не измерена.
+    static let verticalLength: CGFloat = 112
+    /// Ближе этого край притягивает остров. Не больше двух высот капсулы: иначе она уезжала бы из-под курсора.
+    static let magnet: CGFloat = 72
+    /// С этого расстояния подсветка края набирает яркость.
+    static let glowReach: CGFloat = 220
+    /// Насколько зона возврата шире самого острова на вырезе.
+    static let homeReach: CGFloat = 36
+    /// Сколько длится долёт до края после того, как остров отпустили.
+    static let settle: TimeInterval = 0.25
 
-    /// Рамка свёрнутого острова на своём месте: целиком на экране.
-    nonisolated static func closedFrame(_ position: IslandPosition, size: CGSize, screen: NSRect) -> NSRect {
-        let x = min(max(screen.minX, screen.minX + position.x - size.width / 2), screen.maxX - size.width)
-        let top = min(max(screen.minY + size.height, screen.maxY - position.top), screen.maxY)
-        return NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
+    nonisolated static func nearest(to point: CGPoint, in area: CGRect) -> DockEdge {
+        let distances: [(DockEdge, CGFloat)] = [(.left, point.x - area.minX), (.right, area.maxX - point.x),
+                                                (.top, area.maxY - point.y), (.bottom, point.y - area.minY)]
+        return distances.min { $0.1 < $1.1 }?.0 ?? .bottom
     }
 
-    /// Раскрытый остров открывается от свёрнутого: в верхней половине экрана вниз, в нижней вверх.
-    /// По горизонтали посередине над свёрнутым, но не выходя за видимую область.
-    nonisolated static func openFrame(closed: NSRect, size: CGSize, visible: NSRect, screen: NSRect) -> NSRect {
-        var x = closed.midX - size.width / 2
-        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        let downward = closed.midY >= visible.midY
-        var y = downward ? closed.maxY - size.height : closed.minY
-        // Не ниже дока и не выше верха экрана.
-        y = min(max(y, visible.minY + 8), screen.maxY - size.height)
-        return NSRect(x: x, y: y, width: size.width, height: size.height)
+    /// Расстояние от точки до края. За краем ноль.
+    nonisolated static func distance(from point: CGPoint, to edge: DockEdge, in area: CGRect) -> CGFloat {
+        switch edge {
+        case .left: max(0, point.x - area.minX)
+        case .right: max(0, area.maxX - point.x)
+        case .top: max(0, area.maxY - point.y)
+        case .bottom: max(0, point.y - area.minY)
+        }
     }
 
-    /// Место, где отпустили остров. nil: рядом с вырезом, остров возвращается на вырез.
-    nonisolated static func dropped(_ frame: NSRect, screen: NSRect, screenName: String, home: NSPoint) -> IslandPosition? {
-        let top = NSPoint(x: frame.midX, y: frame.maxY)
-        if hypot(top.x - home.x, top.y - home.y) <= homeRadius { return nil }
-        return IslandPosition(screen: screenName, x: Double(frame.midX - screen.minX), top: Double(max(0, screen.maxY - frame.maxY)))
+    /// Свободный ход острова вдоль края.
+    private nonisolated static func room(_ edge: DockEdge, size: CGSize, in area: CGRect) -> CGFloat {
+        max(0, (edge.vertical ? area.height - size.height : area.width - size.width) - 2 * margin)
+    }
+
+    /// Место вдоль края для острова с серединой в точке.
+    nonisolated static func along(center: CGPoint, edge: DockEdge, size: CGSize, in area: CGRect) -> Double {
+        let room = room(edge, size: size, in: area)
+        guard room > 0 else { return 0.5 }
+        let value = edge.vertical ? (area.maxY - margin - size.height / 2 - center.y) / room
+                                  : (center.x - area.minX - margin - size.width / 2) / room
+        return Double(min(1, max(0, value)))
+    }
+
+    /// Рамка свёрнутого острова у края. Окно может быть шире самой капсулы: капсула стоит в нём на той же доле `along`,
+    /// поэтому её место на экране от ширины окна не зависит.
+    nonisolated static func closedFrame(edge: DockEdge, along: Double, size: CGSize, in area: CGRect) -> CGRect {
+        let shift = CGFloat(min(1, max(0, along))) * room(edge, size: size, in: area)
+        let origin: CGPoint = switch edge {
+        case .top: CGPoint(x: area.minX + margin + shift, y: area.maxY - margin - size.height)
+        case .bottom: CGPoint(x: area.minX + margin + shift, y: area.minY + margin)
+        case .left: CGPoint(x: area.minX + margin, y: area.maxY - margin - shift - size.height)
+        case .right: CGPoint(x: area.maxX - margin - size.width, y: area.maxY - margin - shift - size.height)
+        }
+        return CGRect(origin: origin, size: size)
+    }
+
+    /// Раскрытый остров открывается от свёрнутого внутрь экрана: сверху вниз, снизу вверх, от бокового края вбок.
+    nonisolated static func openFrame(edge: DockEdge, closed: CGRect, size: CGSize, in area: CGRect) -> CGRect {
+        func fit(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat { min(max(value, low), max(low, high)) }
+        let x = fit(closed.midX - size.width / 2, area.minX + margin, area.maxX - margin - size.width)
+        let y = fit(closed.midY - size.height / 2, area.minY + margin, area.maxY - margin - size.height)
+        let origin: CGPoint = switch edge {
+        case .top: CGPoint(x: x, y: closed.maxY - size.height)
+        case .bottom: CGPoint(x: x, y: closed.minY)
+        case .left: CGPoint(x: closed.minX, y: y)
+        case .right: CGPoint(x: closed.maxX - size.width, y: y)
+        }
+        return CGRect(origin: origin, size: size)
+    }
+
+    /// Магнит: ближе `magnet` к месту у края остров подтягивается к нему, и чем ближе, тем сильнее.
+    /// `distance` — сколько осталось до места у края. Возвращает, сколько показывать.
+    nonisolated static func pulled(_ distance: CGFloat) -> CGFloat {
+        guard distance > 0, distance < magnet else { return distance }
+        return distance * distance / magnet
+    }
+
+    /// Середина острова, который тащат, с учётом магнита ближайшего края. `pill` — размер капсулы в руке.
+    nonisolated static func magnetized(center: CGPoint, edge: DockEdge, pill: CGSize, in area: CGRect) -> CGPoint {
+        switch edge {
+        case .left:
+            let rest = area.minX + margin + pill.width / 2
+            return CGPoint(x: rest + pulled(center.x - rest), y: center.y)
+        case .right:
+            let rest = area.maxX - margin - pill.width / 2
+            return CGPoint(x: rest - pulled(rest - center.x), y: center.y)
+        case .top:
+            let rest = area.maxY - margin - pill.height / 2
+            return CGPoint(x: center.x, y: rest - pulled(rest - center.y))
+        case .bottom:
+            let rest = area.minY + margin + pill.height / 2
+            return CGPoint(x: center.x, y: rest + pulled(center.y - rest))
+        }
+    }
+
+    /// Яркость подсветки края: слабая издалека, полная у самого края.
+    nonisolated static func glow(distance: CGFloat) -> Double {
+        Double(min(1, max(0.3, 1 - distance / glowReach)))
+    }
+
+    /// Куда встанет остров, если отпустить его сейчас.
+    struct Target: Equatable {
+        /// Вернётся на вырез.
+        var home: Bool
+        var edge: DockEdge
+        var along: Double
+        /// Место капсулы у края (или острова на вырезе).
+        var slot: CGRect
+        var strength: Double
+    }
+
+    /// `center` — середина капсулы в руке, `home` — рамка острова на вырезе этого экрана,
+    /// `lying` и `standing` — размеры лежачей и стоячей капсулы.
+    nonisolated static func target(center: CGPoint, area: CGRect, home: CGRect, lying: CGSize, standing: CGSize) -> Target {
+        if home.insetBy(dx: -homeReach, dy: -homeReach).contains(center) {
+            return Target(home: true, edge: .top, along: 0.5, slot: home, strength: 1)
+        }
+        let edge = nearest(to: center, in: area)
+        let size = edge.vertical ? standing : lying
+        let along = along(center: center, edge: edge, size: size, in: area)
+        return Target(home: false, edge: edge, along: along, slot: closedFrame(edge: edge, along: along, size: size, in: area),
+                      strength: glow(distance: distance(from: center, to: edge, in: area)))
+    }
+
+    /// Ход долёта: быстро в начале, мягко в конце.
+    nonisolated static func ease(_ progress: Double) -> Double {
+        let t = min(1, max(0, progress))
+        return 1 - pow(1 - t, 3)
     }
 }
 
@@ -197,14 +324,14 @@ final class IslandPrefs {
     }
     /// Всё спрятано до этого времени. Не сохраняется: после перезапуска Visor остров возвращается.
     var hiddenUntil: Date? { didSet { wingsChanged() } }
-    /// Остров сняли с выреза и поставили сюда. nil: на вырезе (как раньше).
+    /// Остров сняли с выреза и поставили к этому краю. nil: на вырезе (как раньше).
     var position: IslandPosition? {
         didSet {
             guard position != oldValue else { return }
             if let position, let data = try? JSONEncoder().encode(position) {
-                defaults.set(data, forKey: "prefs.position")
+                defaults.set(data, forKey: Self.dockKey)
             } else {
-                defaults.removeObject(forKey: "prefs.position")
+                defaults.removeObject(forKey: Self.dockKey)
             }
             NotificationCenter.default.post(name: .visorPositionChanged, object: nil)
         }
@@ -233,7 +360,23 @@ final class IslandPrefs {
         hiddenCapsules = Set(defaults.stringArray(forKey: "prefs.hiddenCapsules") ?? [])
         screen = ScreenChoice(rawValue: defaults.string(forKey: "prefs.screen") ?? "") ?? .auto
         hotKey = HotKeyChoice(rawValue: defaults.string(forKey: "prefs.hotKey") ?? "") ?? .option
-        position = defaults.data(forKey: "prefs.position").flatMap { try? JSONDecoder().decode(IslandPosition.self, from: $0) }
+        position = Self.loadPosition(defaults: defaults)
+    }
+
+    static let dockKey = "prefs.dock"
+    static let legacyPositionKey = "prefs.position"
+
+    /// Место у края. Место из 0.1.18 (где угодно на экране) один раз переводится к ближайшему краю.
+    static func loadPosition(defaults: UserDefaults, screenSize: (String) -> CGSize? = { name in
+        NSScreen.screens.first { $0.localizedName == name }?.frame.size
+    }) -> IslandPosition? {
+        if let data = defaults.data(forKey: dockKey) { return try? JSONDecoder().decode(IslandPosition.self, from: data) }
+        guard let data = defaults.data(forKey: legacyPositionKey) else { return nil }
+        defaults.removeObject(forKey: legacyPositionKey)
+        guard let legacy = try? JSONDecoder().decode(LegacyIslandPosition.self, from: data), let size = screenSize(legacy.screen) else { return nil }
+        let docked = legacy.docked(size: CGSize(width: 150, height: EdgeDock.thickness), screen: size)
+        if let encoded = try? JSONEncoder().encode(docked) { defaults.set(encoded, forKey: dockKey) }
+        return docked
     }
 
     /// Спрятано «на время», и срок ещё не вышел.

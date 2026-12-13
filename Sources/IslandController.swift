@@ -53,12 +53,14 @@ final class IslandController {
         return NSScreen.screens.first { $0.localizedName == position.screen }
     }
 
-    /// Остров снят с выреза: стоит на своём месте или его сейчас тащат.
-    private var isFloating: Bool { dragGrab != nil || floatingScreen != nil }
+    /// Остров снят с выреза: стоит у края, его сейчас тащат или он долетает до края.
+    private var isFloating: Bool { drag != nil || settling || floatingScreen != nil }
 
-    /// Экран по настройке. «Авто»: с вырезом, иначе основной (тот, где строка меню). Перетащенный остров живёт на своём экране.
-    private var screen: NSScreen {
-        if let floatingScreen { return floatingScreen }
+    /// Перетащенный остров живёт на своём экране, остальное время на экране по настройке.
+    private var screen: NSScreen { floatingScreen ?? homeScreen }
+
+    /// Экран по настройке, где остров стоит на вырезе. «Авто»: с вырезом, иначе основной (тот, где строка меню).
+    private var homeScreen: NSScreen {
         let primary = NSScreen.screens.first ?? NSScreen.main
         let notched = NSScreen.screens.first { $0.safeAreaInsets.top > 0 }
         switch prefs.screen {
@@ -77,10 +79,31 @@ final class IslandController {
                              menuBar: NSStatusBar.system.thickness)
     }
 
-    /// Свёрнутый остров не на вырезе: глазок и таблетка рядом, без промежутка под вырез.
-    private var floatingClosedSize: CGSize {
+    /// Окно лежачего острова, пока его настоящая ширина не измерена: глазок и самая длинная таблетка рядом.
+    private var lyingFallback: CGSize {
         let wings = IslandLayout.wings(for: model)
-        return CGSize(width: max(60, wings.left + FreePlacement.gap + wings.right), height: notchHeight)
+        return CGSize(width: max(56, wings.left + wings.right + 6), height: EdgeDock.thickness)
+    }
+
+    private let standingFallback = CGSize(width: EdgeDock.verticalWidth, height: EdgeDock.verticalLength)
+
+    /// Измеренная капсула этого вида (лежачая или стоячая). nil: сейчас нарисована другая или ещё никакая.
+    private func measuredPill(vertical: Bool) -> CGSize? {
+        guard model.pillVertical == vertical, model.pillSize.width > 1, model.pillSize.height > 1 else { return nil }
+        return CGSize(width: ceil(model.pillSize.width), height: ceil(model.pillSize.height))
+    }
+
+    /// Окно свёрнутого острова у края: по размеру самой капсулы.
+    private func dockedSize(_ edge: DockEdge) -> CGSize {
+        measuredPill(vertical: edge.vertical) ?? (edge.vertical ? standingFallback : lyingFallback)
+    }
+
+    /// Свёрнутый остров на вырезе этого экрана.
+    private func homeFrame(on target: NSScreen) -> NSRect {
+        let m = metrics(for: target)
+        let wings = IslandLayout.wings(for: model)
+        return NSRect(x: target.frame.minX + m.minX - wings.left, y: target.frame.maxY - m.height,
+                      width: wings.left + m.width + wings.right, height: m.height)
     }
 
     private var notchWidth: CGFloat { metrics.width }
@@ -96,11 +119,12 @@ final class IslandController {
     }
 
     private func frame(open: Bool) -> NSRect {
-        // Перетащенный остров стоит на своём месте и раскрывается от него.
+        // Перетащенный остров стоит у своего края и раскрывается от него внутрь экрана.
         if let floatingScreen, let position = prefs.position {
-            let closed = FreePlacement.closedFrame(position, size: floatingClosedSize, screen: floatingScreen.frame)
+            let area = floatingScreen.visibleFrame
+            let closed = EdgeDock.closedFrame(edge: position.edge, along: position.along, size: dockedSize(position.edge), in: area)
             guard open else { return closed }
-            return FreePlacement.openFrame(closed: closed, size: expandedSize, visible: floatingScreen.visibleFrame, screen: floatingScreen.frame)
+            return EdgeDock.openFrame(edge: position.edge, closed: closed, size: expandedSize, in: area)
         }
         let y = screen.frame.maxY
         if open {
@@ -137,6 +161,7 @@ final class IslandController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         self.panel = panel
 
+        model.onPillResize = { [weak self] in self?.pillResized() }
         rebuildContent()
         panel.orderFrontRegardless()
         installMonitors()
@@ -154,7 +179,7 @@ final class IslandController {
                 if let self, let until = self.prefs.hiddenUntil, until <= Date() { self.prefs.hiddenUntil = nil }
                 AlertCenter.shared.evaluate()
                 // Жест перетаскивания потерялся (кнопку отпустили вне окна): остров встаёт туда, где он сейчас.
-                if let self, self.dragGrab != nil, NSEvent.pressedMouseButtons & 1 == 0 { self.dragEnded() }
+                if let self, self.drag != nil, NSEvent.pressedMouseButtons & 1 == 0 { self.dragEnded() }
                 self?.syncWings()
                 self?.keepOnNotch()
                 guard let self, !self.model.isOpen, !self.model.isHovering, self.model.capsuleItems.count > 1 else { return }
@@ -216,23 +241,35 @@ final class IslandController {
     func stop() {
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors.removeAll()
+        removeDragMonitor()
         idleTimer?.invalidate()
     }
 
     private func rebuildContent() {
         guard let panel else { return }
         model.floating = isFloating
+        // Пока остров тащат или он долетает до края, его вид ведёт само перетаскивание.
+        if drag == nil, !settling {
+            model.dockEdge = floatingScreen != nil ? prefs.position?.edge : nil
+            model.dockAlong = prefs.position?.along ?? 0.5
+        }
         let view = IslandView(
             model: model,
             notchWidth: notchWidth,
             rowHeight: notchHeight,
             onToggle: { [weak self] in self?.toggle() },
-            onClose: { [weak self] in self?.close() },
-            onDrag: { [weak self] ended in if ended { self?.dragEnded() } else { self?.dragChanged() } }
+            onClose: { [weak self] in self?.close() }
         )
+        panel.contentView = Self.host(view)
+    }
+
+    /// Вид острова для окна. Размер окна задаёт только контроллер: без этого SwiftUI растягивал окно обратно под прежнее
+    /// содержимое, и остров, который взяли с выреза, оставался во всю свою длину, пока его тащили.
+    static func host<Content: View>(_ view: Content) -> IslandHostingView<Content> {
         let host = IslandHostingView(rootView: view)
+        host.sizingOptions = []
         host.autoresizingMask = [.width, .height]
-        panel.contentView = host
+        return host
     }
 
     /// Ширина свёрнутого острова под то, что сейчас показано (глазок, таблетка). Окно меняется, только если ширина другая.
@@ -242,45 +279,320 @@ final class IslandController {
         let wings = IslandLayout.wings(for: model)
         guard wings.left != lastWings.left || wings.right != lastWings.right else { return }
         lastWings = wings
-        guard !model.isOpen, dragGrab == nil else { return }
+        guard !model.isOpen, drag == nil, !settling else { return }
         panel?.setFrame(frame(open: false), display: true)
     }
 
     // MARK: Перетаскивание
 
-    /// Где в острове взялись мышью (от его левого нижнего угла). nil: остров не тащат.
-    private var dragGrab: CGPoint?
+    /// Остров тащат: насколько середина капсулы смещена от курсора. nil: остров не тащат.
+    private var drag: CGSize?
+    /// Остров отпустили, и он долетает до своего края.
+    private var settling = false
+    private var settleTimer: Timer?
+    private var settleFrom = NSRect.zero
+    private var settleTo = NSRect.zero
+    private var settleBegan = Date()
+    private var settleDone: (() -> Void)?
+    private let overlay = DockOverlay()
+    /// Последние измеренные размеры лежачей и стоячей капсулы: по ним считается место у края.
+    private var lastLying: CGSize?
+    private var lastStanding: CGSize?
+    private var fitGeneration = 0
+    /// До этого времени окно не подгоняется под капсулу: она ещё доезжает до нового размера.
+    private var fitQuietUntil = Date.distantPast
 
-    /// Свёрнутый остров взяли и ведут: он едет за курсором. Снятый с выреза, он сразу становится капсулой.
-    func dragChanged() {
-        guard let panel, !model.isOpen else { return }
-        let mouse = NSEvent.mouseLocation
-        if dragGrab == nil {
-            let old = panel.frame
-            let fraction = old.width > 0 ? (mouse.x - old.minX) / old.width : 0.5
-            dragGrab = .zero
-            // Форма меняется через модель, без пересборки окна: иначе жест перетаскивания оборвался бы.
-            model.floating = true
-            let size = floatingClosedSize
-            let origin = CGPoint(x: mouse.x - fraction * size.width, y: old.maxY - size.height)
-            panel.setFrame(NSRect(origin: origin, size: size), display: true)
-            dragGrab = CGPoint(x: mouse.x - origin.x, y: mouse.y - origin.y)
-        }
-        guard let grab = dragGrab else { return }
-        panel.setFrameOrigin(CGPoint(x: mouse.x - grab.x, y: mouse.y - grab.y))
+    private var lyingPill: CGSize { measuredPill(vertical: false) ?? lastLying ?? CGSize(width: 150, height: EdgeDock.thickness) }
+    private var standingPill: CGSize { measuredPill(vertical: true) ?? lastStanding ?? CGSize(width: EdgeDock.verticalWidth, height: 92) }
+
+    /// Экран, над которым эта точка.
+    private func screen(at point: CGPoint) -> NSScreen {
+        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? screenUnderCursor() ?? screen
     }
 
-    /// Остров отпустили: он остаётся там, где его оставили. Рядом с вырезом возвращается на вырез.
+    /// Куда встанет остров, если отпустить его с серединой капсулы в этой точке: к ближайшему краю или обратно на вырез.
+    private func dockTarget(center: CGPoint) -> (target: EdgeDock.Target, screen: NSScreen) {
+        let target = screen(at: center)
+        // На вырез остров возвращается только на своём экране по настройке.
+        let home = target.frame == homeScreen.frame ? homeFrame(on: target) : NSRect.null
+        return (EdgeDock.target(center: center, area: target.visibleFrame, home: home, lying: lyingPill, standing: standingPill), target)
+    }
+
+    /// Свёрнутый остров взяли и ведут. Он сразу становится капсулой по размеру содержимого и едет за курсором;
+    /// ближайший край светится и притягивает его.
+    func dragChanged() {
+        dragSteps += 1
+        guard let panel, !model.isOpen, !settling else { return }
+        let mouse = NSEvent.mouseLocation
+        if drag == nil {
+            // Лежачую капсулу у края ведут за то место, за которое взялись. С выреза и стоячая встаёт серединой под курсор.
+            var offset = CGSize.zero
+            if floatingScreen != nil, prefs.position?.edge.vertical == false {
+                offset = CGSize(width: panel.frame.midX - mouse.x, height: panel.frame.midY - mouse.y)
+            }
+            drag = offset
+            // Вид меняется через модель, без пересборки окна: иначе жест перетаскивания оборвался бы.
+            model.floating = true
+            model.dockEdge = nil
+            model.dockAlong = 0.5
+        }
+        guard let offset = drag else { return }
+        let raw = CGPoint(x: mouse.x + offset.width, y: mouse.y + offset.height)
+        let (target, screen) = dockTarget(center: raw)
+        // У края остров подтягивается к своему месту. Над вырезом идёт за курсором как есть.
+        let center = target.home ? raw : EdgeDock.magnetized(center: raw, edge: target.edge, pill: lyingPill, in: screen.visibleFrame)
+        // Окно с запасом под самую длинную таблетку, капсула посередине него. Размер задаётся каждый раз заново.
+        let size = lyingFallback
+        panel.setFrame(NSRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height), display: true)
+        // В самопроверке свет на экран не выводится.
+        if !CommandLine.arguments.contains("--snapshot") { overlay.show(target, area: screen.visibleFrame, screen: screen) }
+    }
+
+    /// Сколько раз остров подвинули за курсором (для самопроверки).
+    private var dragSteps = 0
+
+    /// Где нажали на свёрнутый остров (на экране): отсюда может начаться перетаскивание.
+    private var pressPoint: CGPoint?
+    /// Сдвиг, с которого нажатие считается перетаскиванием, а не кликом.
+    private static let dragThreshold: CGFloat = 5
+
+    /// Слежение за мышью на уровне окна, а не жестом SwiftUI. Жест обрывался, как только остров менял вид (с выреза
+    /// в капсулу), а размер окна, изменённый внутри его обработчика, SwiftUI возвращал прежним: остров, взятый с выреза,
+    /// оставался во всю свою длину. `location` — точка события в окне. true: событие забрано и до SwiftUI не доходит,
+    /// поэтому после перетаскивания остров не раскрывается как от клика.
+    private func trackDrag(_ type: NSEvent.EventType, windowNumber: Int, location: CGPoint) -> Bool {
+        switch type {
+        case .leftMouseDown:
+            pressPoint = nil
+            guard let panel, windowNumber == panel.windowNumber, !model.isOpen, !settling else { return false }
+            pressPoint = panel.convertPoint(toScreen: location)
+            return false
+        case .leftMouseDragged:
+            if drag != nil {
+                dragChanged()
+                return true
+            }
+            guard let pressPoint, let panel, windowNumber == panel.windowNumber, !model.isOpen else { return false }
+            let now = panel.convertPoint(toScreen: location)
+            guard hypot(now.x - pressPoint.x, now.y - pressPoint.y) >= Self.dragThreshold else { return false }
+            dragChanged()
+            return drag != nil
+        case .leftMouseUp:
+            pressPoint = nil
+            guard drag != nil else { return false }
+            dragEnded()
+            return true
+        default:
+            return false
+        }
+    }
+
+    private var dragMonitor: Any?
+
+    private func installDragMonitor() {
+        guard dragMonitor == nil else { return }
+        dragMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            let type = event.type, number = event.windowNumber, location = event.locationInWindow
+            let taken = MainActor.assumeIsolated { self?.trackDrag(type, windowNumber: number, location: location) ?? false }
+            return taken ? nil : event
+        }
+    }
+
+    private func removeDragMonitor() {
+        if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }
+        dragMonitor = nil
+    }
+
+    struct DragProbe {
+        /// Ширина окна на вырезе.
+        var home: CGFloat = 0
+        /// Размер окна на каждом шаге, пока остров ведут.
+        var sizes: [CGSize] = []
+        /// Сколько раз остров подвинули за курсором.
+        var steps = 0
+        /// Капсула в руке по размеру содержимого.
+        var pill = CGSize.zero
+        /// Остров отпустили, и он встал на место.
+        var placed = false
+        var position: IslandPosition?
+        /// Окно после долёта и рамка, где оно должно стоять.
+        var landed = NSRect.zero
+        var expected = NSRect.zero
+        /// Клик без сдвига перетаскиванием не считается.
+        var clickStartsDrag = false
+    }
+
+    /// Самопроверка на настоящем окне острова (прозрачном): его берут с выреза, ведут и отпускают.
+    /// События мыши подаются приложению, как настоящие; курсор не двигается, место в настройки не пишется.
+    func dragProbe() -> DragProbe {
+        var probe = DragProbe()
+        let panel = IslandPanel(contentRect: frame(open: false), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        self.panel = panel
+        placeProbe = { position in
+            probe.placed = true
+            probe.position = position
+        }
+        rebuildContent()
+        installDragMonitor()
+        panel.orderFrontRegardless()
+        func spin(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        func send(_ type: NSEvent.EventType, _ point: CGPoint) {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                                                 pressure: type == .leftMouseUp ? 0 : 1) else { return }
+            NSApp.sendEvent(event)
+        }
+        spin(0.3)
+        probe.home = panel.frame.width
+        let start = CGPoint(x: 24, y: panel.frame.height / 2)
+        // Нажали и чуть дрогнули: перетаскивание не начинается. Кнопку здесь не отпускают: клик раскрыл бы остров
+        // и забрал бы клавиатуру у вашего окна.
+        send(.leftMouseDown, start)
+        send(.leftMouseDragged, CGPoint(x: start.x + 2, y: start.y))
+        probe.clickStartsDrag = drag != nil
+        spin(0.05)
+        // Взяли и повели.
+        dragSteps = 0
+        send(.leftMouseDown, start)
+        spin(0.05)
+        for step in 1...8 {
+            send(.leftMouseDragged, CGPoint(x: start.x + CGFloat(step) * 3, y: start.y))
+            spin(0.03)
+            probe.sizes.append(panel.frame.size)
+        }
+        probe.steps = dragSteps
+        probe.pill = model.pillVertical ? .zero : model.pillSize
+        send(.leftMouseUp, CGPoint(x: start.x + 24, y: start.y))
+        spin(EdgeDock.settle + 0.35)
+        probe.landed = panel.frame
+        if let position = probe.position, let target = NSScreen.screens.first(where: { $0.localizedName == position.screen }) {
+            probe.expected = EdgeDock.closedFrame(edge: position.edge, along: position.along,
+                                                  size: position.edge.vertical ? standingFallback : lyingFallback, in: target.visibleFrame)
+        } else if probe.placed {
+            // Курсор оказался над вырезом: остров вернулся бы на него, окно остаётся там, где его отпустили.
+            probe.expected = probe.landed
+        }
+        removeDragMonitor()
+        placeProbe = nil
+        drag = nil
+        pressPoint = nil
+        settling = false
+        settleTimer?.invalidate()
+        settleTimer = nil
+        model.floating = false
+        model.dockEdge = nil
+        model.isOpen = false
+        panel.orderOut(nil)
+        self.panel = nil
+        return probe
+    }
+
+    /// Остров отпустили: он долетает до ближайшего края и остаётся там. Над вырезом возвращается на вырез.
     func dragEnded() {
-        guard let panel, dragGrab != nil else { return }
-        dragGrab = nil
-        let frame = panel.frame
-        let center = NSPoint(x: frame.midX, y: frame.midY)
-        let target = NSScreen.screens.first { NSMouseInRect(center, $0.frame, false) } ?? screenUnderCursor() ?? screen
-        let m = metrics(for: target)
-        let home = NSPoint(x: target.frame.minX + m.minX + m.width / 2, y: target.frame.maxY)
-        let position = FreePlacement.dropped(frame, screen: target.frame, screenName: target.localizedName, home: home)
-        if position == prefs.position { relayout() } else { prefs.position = position }
+        guard let panel, let offset = drag else { return }
+        drag = nil
+        overlay.hide()
+        let mouse = NSEvent.mouseLocation
+        let (target, screen) = dockTarget(center: CGPoint(x: mouse.x + offset.width, y: mouse.y + offset.height))
+        if target.home {
+            place(nil)
+            return
+        }
+        let position = IslandPosition(screen: screen.localizedName, edge: target.edge, along: target.along)
+        // Капсула сразу принимает вид для своего края (у бокового встаёт вертикально) и долетает до места.
+        let shown = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        let vertical = target.edge.vertical
+        let size = vertical ? standingFallback : lyingFallback
+        let pill = vertical ? standingPill : lyingPill
+        let end = EdgeDock.closedFrame(edge: target.edge, along: target.along, size: size, in: screen.visibleFrame)
+        // Откуда лететь: окно того же размера, в котором капсула стоит там, где её отпустили.
+        let t = CGFloat(target.along)
+        let start = vertical
+            ? NSRect(x: shown.x - size.width / 2, y: shown.y + t * (size.height - pill.height) + pill.height / 2 - size.height,
+                     width: size.width, height: size.height)
+            : NSRect(x: shown.x - t * (size.width - pill.width) - pill.width / 2, y: shown.y - size.height / 2,
+                     width: size.width, height: size.height)
+        settling = true
+        model.dockEdge = target.edge
+        model.dockAlong = target.along
+        glide(from: start, to: end) { [weak self] in
+            guard let self else { return }
+            settling = false
+            place(position)
+        }
+    }
+
+    /// Остров встал на место: оно запоминается, окно и вид приводятся к нему.
+    private func place(_ position: IslandPosition?) {
+        if let placeProbe {
+            placeProbe(position)
+        } else if prefs.position == position {
+            relayout()
+        } else {
+            prefs.position = position
+        }
+    }
+
+    /// Самопроверка подменяет запись места в настройки: настоящие настройки она не трогает.
+    private var placeProbe: ((IslandPosition?) -> Void)?
+
+    /// Долёт окна: только сдвиг, размер тот же.
+    private func glide(from start: NSRect, to end: NSRect, done: @escaping () -> Void) {
+        settleTimer?.invalidate()
+        settleFrom = start
+        settleTo = end
+        settleBegan = Date()
+        settleDone = done
+        panel?.setFrame(start, display: true)
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.glideStep() }
+        }
+        // В общем режиме: таймер идёт и пока система ещё ведёт жест мыши.
+        RunLoop.main.add(timer, forMode: .common)
+        settleTimer = timer
+    }
+
+    private func glideStep() {
+        let progress = Date().timeIntervalSince(settleBegan) / EdgeDock.settle
+        let t = CGFloat(EdgeDock.ease(progress))
+        panel?.setFrameOrigin(CGPoint(x: settleFrom.minX + (settleTo.minX - settleFrom.minX) * t,
+                                      y: settleFrom.minY + (settleTo.minY - settleFrom.minY) * t))
+        guard progress >= 1 else { return }
+        settleTimer?.invalidate()
+        settleTimer = nil
+        let done = settleDone
+        settleDone = nil
+        done?()
+    }
+
+    /// Капсула у края изменила размер (сменилась таблетка): окно подстраивается под неё. Растёт сразу, а сжимается чуть позже,
+    /// когда капсула уже доехала до нового размера: иначе окно обрезало бы её на ходу.
+    private func pillResized() {
+        if let size = measuredPill(vertical: model.pillVertical) {
+            if model.pillVertical { lastStanding = size } else { lastLying = size }
+        }
+        guard let panel, !model.isOpen, drag == nil, !settling, floatingScreen != nil, let position = prefs.position else { return }
+        let want = dockedSize(position.edge)
+        let have = panel.frame.size
+        guard abs(want.width - have.width) > 0.5 || abs(want.height - have.height) > 0.5 else { return }
+        let grown = CGSize(width: max(want.width, have.width), height: max(want.height, have.height))
+        if grown != have {
+            panel.setFrame(EdgeDock.closedFrame(edge: position.edge, along: position.along, size: grown, in: screen.visibleFrame), display: true)
+        }
+        guard grown != want else { return }
+        fitGeneration += 1
+        let generation = fitGeneration
+        fitQuietUntil = Date().addingTimeInterval(0.4)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self, generation == fitGeneration, !model.isOpen, drag == nil, !settling, floatingScreen != nil else { return }
+            self.panel?.setFrame(frame(open: false), display: true)
+        }
     }
 
     /// Пункт меню «Вернуть к вырезу».
@@ -296,10 +608,10 @@ final class IslandController {
     /// Свёрнутый остров должен стоять ровно на вырезе. Если он съехал (сменился экран, Mac проснулся,
     /// macOS переставила окно), он возвращается на место. Раскрытый и наведённый остров не трогаем.
     private func keepOnNotch() {
-        guard let panel, !model.isOpen, !model.isHovering, dragGrab == nil else { return }
+        guard let panel, !model.isOpen, !model.isHovering, drag == nil, !settling, Date() >= fitQuietUntil else { return }
         let want = frame(open: false)
         let have = panel.frame
-        if abs(have.minX - want.minX) > 1 || abs(have.maxY - want.maxY) > 1 || abs(have.width - want.width) > 1 {
+        if abs(have.minX - want.minX) > 1 || abs(have.maxY - want.maxY) > 1 || abs(have.width - want.width) > 1 || abs(have.height - want.height) > 1 {
             panel.setFrame(want, display: true)
         }
     }
@@ -510,6 +822,7 @@ final class IslandController {
             }
         }
         monitors = [global, local, clicks].compactMap { $0 }
+        installDragMonitor()
     }
 
     /// Наведение считается по координатам, а не по событиям окна: окно не активное.
@@ -520,7 +833,7 @@ final class IslandController {
         model.isHovering = panel.frame.contains(mouse)
 
         // «Где курсор»: свёрнутый остров переезжает на экран, куда ушёл курсор. Раскрытый остров остаётся на месте.
-        if prefs.screen == .cursor, !model.isOpen, floatingScreen == nil, dragGrab == nil, let target = screenUnderCursor(), target != cursorScreen {
+        if prefs.screen == .cursor, !model.isOpen, floatingScreen == nil, drag == nil, !settling, let target = screenUnderCursor(), target != cursorScreen {
             cursorScreen = target
             relayout()
             return
@@ -536,7 +849,15 @@ final class IslandController {
         }
 
         guard !model.isOpen else { return }
-        let ring = CGPoint(x: panel.frame.minX + IslandLayout.edgePadding + 11, y: panel.frame.maxY - notchHeight / 2)
+        // Где кольцо глазка: на вырезе слева в строке, у лежачей капсулы с краю, у стоячей сверху.
+        let ring: CGPoint
+        if !model.floating {
+            ring = CGPoint(x: panel.frame.minX + IslandLayout.edgePadding + 11, y: panel.frame.maxY - notchHeight / 2)
+        } else if model.dockEdge?.vertical == true {
+            ring = CGPoint(x: panel.frame.midX, y: panel.frame.maxY - 20)
+        } else {
+            ring = CGPoint(x: prefs.swapSides ? panel.frame.maxX - 18 : panel.frame.minX + 18, y: panel.frame.midY)
+        }
         let dx = mouse.x - ring.x
         let dy = -(mouse.y - ring.y)
         let distance = max(hypot(dx, dy), 1)

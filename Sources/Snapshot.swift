@@ -28,12 +28,45 @@ enum Snapshot {
         live.rotation = 1
         save(ClosedIsland(model: live, notchWidth: notch, rowHeight: row).frame(width: closedSize.width, height: closedSize.height),
              to: directory + "/closed-agent-capsule.png")
-        // Остров, снятый с выреза: капсула без промежутка под вырез и раскрытый, скруглённый со всех сторон.
+        // Остров, снятый с выреза: у верхнего и нижнего края лежит капсулой по размеру содержимого, у бокового стоит
+        // вертикально; раскрытый скруглён со всех сторон.
         let floating = IslandModel(defaults: defaults)
         floating.floating = true
-        save(ClosedIsland(model: floating, notchWidth: notch, rowHeight: row)
-                .frame(width: IslandLayout.leftWing + FreePlacement.gap + IslandLayout.rightWing, height: row),
-             to: directory + "/closed-floating.png")
+        floating.dockEdge = .bottom
+        for (index, name) in ["closed-docked", "closed-docked-agent"].enumerated() {
+            floating.rotation = index
+            save(ClosedIsland(model: floating, notchWidth: notch, rowHeight: row).frame(width: 216, height: EdgeDock.thickness),
+                 to: directory + "/\(name).png")
+        }
+        floating.dockEdge = .right
+        for (index, name) in ["closed-docked-side", "closed-docked-side-agent"].enumerated() {
+            floating.rotation = index
+            save(ClosedIsland(model: floating, notchWidth: notch, rowHeight: row)
+                    .frame(width: EdgeDock.verticalWidth, height: EdgeDock.verticalLength),
+                 to: directory + "/\(name).png")
+        }
+        floating.rotation = 0
+        floating.dockEdge = .bottom
+        // Подсветка, пока остров тащат: правый край с местом для стоячей капсулы, нижний край, место на вырезе.
+        let glowScreen = NSRect(x: 0, y: 0, width: 760, height: 480)
+        let glowArea = NSRect(x: 0, y: 0, width: 760, height: 456)
+        let glowHome = NSRect(x: 188, y: 456, width: 384, height: 24)
+        let targets = [
+            ("dock-overlay-right", EdgeDock.target(center: CGPoint(x: 700, y: 260), area: glowArea, home: glowHome,
+                                                   lying: CGSize(width: 150, height: 36), standing: CGSize(width: 44, height: 92))),
+            ("dock-overlay-bottom", EdgeDock.target(center: CGPoint(x: 300, y: 120), area: glowArea, home: glowHome,
+                                                    lying: CGSize(width: 150, height: 36), standing: CGSize(width: 44, height: 92))),
+            ("dock-overlay-home", EdgeDock.target(center: CGPoint(x: 380, y: 450), area: glowArea, home: glowHome,
+                                                  lying: CGSize(width: 150, height: 36), standing: CGSize(width: 44, height: 92))),
+        ]
+        for (index, entry) in targets.enumerated() {
+            let glow = DockHighlight()
+            glow.show(entry.1, area: glowArea, screen: glowScreen)
+            // На тёмном и на светлом фоне: свет должен читаться на обоих.
+            save(DockOverlayView(state: glow).frame(width: glowScreen.width, height: glowScreen.height)
+                    .background(index == 1 ? Color(white: 0.92) : Color(red: 0.16, green: 0.2, blue: 0.3)),
+                 to: directory + "/\(entry.0).png")
+        }
         save(OpenIsland(model: floating, rowHeight: row, onClose: {}).frame(width: openSize.width, height: openSize.height),
              to: directory + "/open-floating.png")
 
@@ -2353,22 +2386,105 @@ enum Snapshot {
         }
         print("ux: окна живых сессий Claude Code: \(live.isEmpty ? "сессий нет" : live.joined(separator: ", "))")
 
-        // Остров, снятый с выреза: рамка на экране, раскрытие от него вниз или вверх, возврат на вырез рядом с ним.
-        let screenRect = NSRect(x: 0, y: 0, width: 1512, height: 982)
-        let visibleRect = NSRect(x: 0, y: 70, width: 1512, height: 875)
-        let pillSize = CGSize(width: 210, height: 37), openSize = CGSize(width: 860, height: 380)
-        let placed = FreePlacement.closedFrame(IslandPosition(screen: "s", x: 300, top: 500), size: pillSize, screen: screenRect)
-        let edge = FreePlacement.closedFrame(IslandPosition(screen: "s", x: 5000, top: -50), size: pillSize, screen: screenRect)
-        let openDown = FreePlacement.openFrame(closed: NSRect(x: 100, y: 800, width: 210, height: 37), size: openSize, visible: visibleRect, screen: screenRect)
-        let openUp = FreePlacement.openFrame(closed: NSRect(x: 1200, y: 100, width: 210, height: 37), size: openSize, visible: visibleRect, screen: screenRect)
-        expect("остров вне выреза: место и раскрытие",
-               placed == NSRect(x: 195, y: 445, width: 210, height: 37) && edge.maxX == 1512 && edge.maxY == 982
-               && openDown.maxY == 837 && openDown.minX == 8 && openUp.minY == 100 && openUp.maxX == 1504)
-        let home = NSPoint(x: 756, y: 982)
-        expect("остров рядом с вырезом возвращается на вырез",
-               FreePlacement.dropped(NSRect(x: 660, y: 940, width: 210, height: 37), screen: screenRect, screenName: "s", home: home) == nil
-               && FreePlacement.dropped(NSRect(x: 100, y: 500, width: 210, height: 37), screen: screenRect, screenName: "s", home: home)
-                  == IslandPosition(screen: "s", x: 205, top: 445))
+        // Остров, снятый с выреза, стоит только у краёв: ближайший край, место вдоль него, раскрытие внутрь экрана.
+        let dockArea = NSRect(x: 0, y: 70, width: 1512, height: 875)
+        let lying = CGSize(width: 150, height: 36), standing = CGSize(width: 44, height: 92), openSize = CGSize(width: 860, height: 380)
+        let atRight = EdgeDock.closedFrame(edge: .right, along: 0, size: standing, in: dockArea)
+        let atBottom = EdgeDock.closedFrame(edge: .bottom, along: 1, size: lying, in: dockArea)
+        let atTop = EdgeDock.closedFrame(edge: .top, along: 0.5, size: lying, in: dockArea)
+        let openRight = EdgeDock.openFrame(edge: .right, closed: atRight, size: openSize, in: dockArea)
+        let openBottom = EdgeDock.openFrame(edge: .bottom, closed: atBottom, size: openSize, in: dockArea)
+        let openTop = EdgeDock.openFrame(edge: .top, closed: atTop, size: openSize, in: dockArea)
+        // Окно шире капсулы: капсула в нём на той же доле, и на экране она там же, где стояла бы в окне по размеру.
+        let share = 0.3
+        let wide = EdgeDock.closedFrame(edge: .bottom, along: share, size: CGSize(width: 210, height: 36), in: dockArea)
+        let tight = EdgeDock.closedFrame(edge: .bottom, along: share, size: lying, in: dockArea)
+        expect("остров у края: ближайший край",
+               EdgeDock.nearest(to: CGPoint(x: 100, y: 500), in: dockArea) == .left && EdgeDock.nearest(to: CGPoint(x: 1400, y: 500), in: dockArea) == .right
+               && EdgeDock.nearest(to: CGPoint(x: 756, y: 900), in: dockArea) == .top && EdgeDock.nearest(to: CGPoint(x: 756, y: 120), in: dockArea) == .bottom)
+        expect("остров у края: место и раскрытие",
+               atRight == NSRect(x: 1460, y: 845, width: 44, height: 92) && atBottom == NSRect(x: 1354, y: 78, width: 150, height: 36)
+               && atTop.maxY == 937 && atTop.midX == 756
+               && EdgeDock.along(center: CGPoint(x: atBottom.midX, y: atBottom.midY), edge: .bottom, size: lying, in: dockArea) == 1
+               && EdgeDock.along(center: CGPoint(x: atRight.midX, y: atRight.midY), edge: .right, size: standing, in: dockArea) == 0
+               && EdgeDock.along(center: CGPoint(x: 756, y: 300), edge: .bottom, size: lying, in: dockArea) == 0.5
+               && abs(wide.minX + share * 60 - tight.minX) < 0.001
+               && openRight.maxX == 1504 && openRight.maxY == 937 && openBottom.minY == 78 && openBottom.maxX == 1504
+               && openTop.maxY == 937 && openTop.midX == 756)
+        expect("магнит края и подсветка",
+               EdgeDock.pulled(0) == 0 && EdgeDock.pulled(36) == 18 && EdgeDock.pulled(72) == 72 && EdgeDock.pulled(200) == 200 && EdgeDock.pulled(-10) == -10
+               && EdgeDock.magnetized(center: CGPoint(x: 119, y: 500), edge: .left, pill: lying, in: dockArea) == CGPoint(x: 101, y: 500)
+               && EdgeDock.magnetized(center: CGPoint(x: 700, y: 500), edge: .left, pill: lying, in: dockArea) == CGPoint(x: 700, y: 500)
+               && EdgeDock.magnetized(center: CGPoint(x: 700, y: 96 + 36), edge: .bottom, pill: lying, in: dockArea) == CGPoint(x: 700, y: 96 + 18)
+               && EdgeDock.glow(distance: 0) == 1 && EdgeDock.glow(distance: 110) == 0.5 && EdgeDock.glow(distance: 500) == 0.3
+               && EdgeDock.ease(0) == 0 && EdgeDock.ease(1) == 1 && EdgeDock.ease(0.5) == 0.875)
+        let dockHome = NSRect(x: 620, y: 945, width: 384, height: 37)
+        let overHome = EdgeDock.target(center: CGPoint(x: 700, y: 960), area: dockArea, home: dockHome, lying: lying, standing: standing)
+        let belowHome = EdgeDock.target(center: CGPoint(x: 700, y: 600), area: dockArea, home: dockHome, lying: lying, standing: standing)
+        let nearRight = EdgeDock.target(center: CGPoint(x: 1450, y: 500), area: dockArea, home: dockHome, lying: lying, standing: standing)
+        let otherScreen = EdgeDock.target(center: CGPoint(x: 700, y: 960), area: dockArea, home: .null, lying: lying, standing: standing)
+        expect("куда встанет остров: край или вырез",
+               overHome.home && overHome.slot == dockHome
+               && !belowHome.home && belowHome.edge == .top && belowHome.slot.size == lying && belowHome.slot.midX == 700
+               && !nearRight.home && nearRight.edge == .right && nearRight.slot.size == standing && nearRight.slot.maxX == 1504
+               && abs(nearRight.slot.midY - 500) < 0.001 && abs(nearRight.strength - (1 - 62.0 / 220)) < 0.001
+               && !otherScreen.home && otherScreen.edge == .top
+               && DockHighlight.local(NSRect(x: 100, y: 70, width: 50, height: 36), in: NSRect(x: 0, y: 0, width: 1512, height: 982))
+                  == CGRect(x: 100, y: 876, width: 50, height: 36))
+        // Место из 0.1.18 (где угодно на экране) один раз переезжает к ближайшему краю.
+        let dockSuite = "com.beksultan.visor.snapshot.dock"
+        UserDefaults(suiteName: dockSuite)?.removePersistentDomain(forName: dockSuite)
+        let dockDefaults = UserDefaults(suiteName: dockSuite) ?? .standard
+        dockDefaults.set(try? JSONEncoder().encode(LegacyIslandPosition(screen: "s", x: 205, top: 445)), forKey: IslandPrefs.legacyPositionKey)
+        let moved = IslandPrefs.loadPosition(defaults: dockDefaults) { _ in CGSize(width: 1512, height: 982) }
+        let again = IslandPrefs.loadPosition(defaults: dockDefaults) { _ in nil }
+        expect("место из 0.1.18 переезжает к краю",
+               moved?.edge == .left && moved?.screen == "s" && abs((moved?.along ?? 0) - 437.0 / 930) < 0.001 && again == moved
+               && dockDefaults.data(forKey: IslandPrefs.legacyPositionKey) == nil)
+        dockDefaults.removePersistentDomain(forName: dockSuite)
+        expect("без сохранённого места остров на вырезе", IslandPrefs.loadPosition(defaults: dockDefaults) == nil)
+
+        // Остров в руке: окно сжимается до капсулы сразу, хотя его содержимое ещё прежнее (во всю длину выреза),
+        // и капсула у края измеряется: лежачая по содержимому, стоячая вертикальная.
+        let handModel = IslandModel(defaults: dockDefaults)
+        let handPanel = IslandPanel(contentRect: NSRect(x: 0, y: 0, width: 384, height: 37), styleMask: [.borderless, .nonactivatingPanel],
+                                    backing: .buffered, defer: false)
+        handPanel.contentView = IslandController.host(ClosedIsland(model: handModel, notchWidth: 180, rowHeight: 37))
+        // Окно должно быть на экране, как настоящее: только тогда SwiftUI ставит ему свои ограничения размера. Оно прозрачное.
+        handPanel.alphaValue = 0
+        handPanel.ignoresMouseEvents = true
+        handPanel.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        handModel.floating = true
+        handPanel.setFrame(NSRect(x: 0, y: 0, width: 210, height: 36), display: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        handPanel.layoutIfNeeded()
+        let inHand = handPanel.frame.size
+        let lyingMeasured = handModel.pillSize, lyingFlag = handModel.pillVertical
+        handModel.dockEdge = DockEdge.right
+        handPanel.setFrame(NSRect(x: 0, y: 0, width: 44, height: 112), display: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        handPanel.layoutIfNeeded()
+        // Настоящее окно острова берут с выреза, ведут и отпускают: в руке оно сразу капсула, а не полоса во всю длину выреза,
+        // идёт за курсором на каждом шаге и после отпускания долетает до своего края.
+        let probe = IslandController.shared.dragProbe()
+        print("ux: остров с выреза: ширина \(Int(probe.home)), в руке \(probe.sizes.map { "\(Int($0.width))×\(Int($0.height))" }), шагов \(probe.steps), "
+              + "капсула \(probe.pill), встал \(probe.placed) \(probe.position.map { "\($0.edge.rawValue) \(String(format: "%.2f", $0.along))" } ?? "на вырез"), "
+              + "окно \(probe.landed), ждали \(probe.expected)")
+        expect("остров в руке капсула, а не полоса во всю длину",
+               probe.home > 300 && probe.sizes.count == 8 && probe.sizes.suffix(5).allSatisfy { $0.width <= 216 && $0.height == EdgeDock.thickness }
+               && probe.pill.width >= 56 && probe.pill.width < 200)
+        expect("остров идёт за курсором и встаёт к краю",
+               !probe.clickStartsDrag && probe.steps >= 6 && probe.placed
+               && abs(probe.landed.minX - probe.expected.minX) < 1 && abs(probe.landed.minY - probe.expected.minY) < 1)
+        print("ux: капсула в руке \(inHand), лежачая \(lyingMeasured), стоячая \(handModel.pillSize)")
+        expect("остров в руке сжимается до капсулы", inHand == CGSize(width: 210, height: 36))
+        expect("капсула у края по размеру содержимого",
+               !lyingFlag && lyingMeasured.height == EdgeDock.thickness && lyingMeasured.width >= 56 && lyingMeasured.width < 210
+               && handModel.pillVertical && handModel.pillSize.width == EdgeDock.verticalWidth
+               && handModel.pillSize.height >= EdgeDock.verticalWidth && handModel.pillSize.height <= EdgeDock.verticalLength)
+        handPanel.close()
+        dockDefaults.removePersistentDomain(forName: dockSuite)
 
         // Язык: прежние установки остаются на русском, новые следуют системе, выбор в настройках не трогается.
         expect("язык прежних установок", AppLanguage.migrationChoice(domain: ["island.tab": "media"], supportExists: false, migrated: false) == .russian
