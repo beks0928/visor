@@ -337,6 +337,9 @@ public sealed class StoresTests : IDisposable
         Assert.Equal(0, Lyrics.ActiveIndex(lines, 3));
         Assert.Equal(1, Lyrics.ActiveIndex(lines, 10));
         Assert.Equal(2, Lyrics.ActiveIndex(lines, 61));
+        // Строка не загорается раньше времени: за 0,2 с до метки ещё прежняя.
+        Assert.Equal(0, Lyrics.ActiveIndex(lines, 5.3));
+        Assert.Equal(1, Lyrics.ActiveIndex(lines, 5.46));
         Assert.Equal("песня", Lyrics.Fold("Песня (Remastered 2020) feat. Кто-то"));
         var exact = JsonNode.Parse("""{"trackName":"A","artistName":"B","plainLyrics":"раз\nдва"}""")!.AsObject();
         Assert.Equal(2, Lyrics.Choose(exact, [], null, "A", "B")!.Count);

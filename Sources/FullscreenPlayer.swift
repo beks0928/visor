@@ -332,7 +332,7 @@ struct FullscreenPlayerView: View {
     /// Звучащая строка крупно и ярко, соседние мельче, бледнее и чуть размыты. Строки едут вверх пружиной.
     private func synced(_ track: NowPlaying, width: CGFloat) -> some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
-            let active = LRC.activeIndex(lyrics.lines, at: track.position(at: context.date))
+            let active = LRC.activeIndex(lyrics.lines, at: LyricsSync.shared.position(of: track, at: context.date))
             ZStack(alignment: .leading) {
                 ForEach(LyricWindow.rows(lyrics.lines, active: active), id: \.index) { row in
                     let distance = abs(row.offset)

@@ -452,33 +452,66 @@ struct TimerCapsule: View {
     var store: TimeStore = .shared
 
     var body: some View {
-        if store.countdown != nil {
+        if let countdown = store.countdown {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                let left = store.remaining(at: context.date)
-                let total = store.countdown?.total ?? 1
-                let warn = left < TimeStore.warnBefore && !store.isFinished
-                HStack(spacing: 6) {
-                    ZStack {
-                        Circle().stroke(Color.white.opacity(0.16), lineWidth: 2.2)
-                        Circle()
-                            .trim(from: 0, to: min(1, max(0, left / total)))
-                            .stroke(warn ? AgentState.waiting.color : Palette.accent, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                        Text("\(Int((left / 60).rounded(.up)))")
-                            .font(.system(size: 7.5, design: .rounded).monospacedDigit())
-                    }
-                    .frame(width: 22, height: 22)
-                    Text(store.isFinished ? String(localized: "готово") : TimeFormat.clock(left))
-                        .font(.system(size: 11, design: .rounded).monospacedDigit())
-                        .foregroundStyle(store.isPaused ? Palette.muted : Color.white)
-                        .fixedSize()
-                }
-                .padding(.leading, 3)
-                .padding(.trailing, 10)
-                .frame(height: 24)
-                .background(Color.white.opacity(0.10), in: Capsule())
-                .overlay(Capsule().stroke(warn ? AgentState.waiting.color.opacity(0.7) : Palette.cardBorder))
+                TimerPill(left: store.remaining(at: context.date), total: countdown.total,
+                          paused: store.isPaused, finished: store.isFinished)
             }
         }
+    }
+}
+
+/// Вид таблетки таймера. Главное в ней — сколько осталось, крупными цифрами. Шкалой служит сама таблетка:
+/// светлая часть — оставшееся время, она тает справа налево. Отдельного кольца с цифрой внутри больше нет:
+/// оно повторяло минуты мелким нечитаемым шрифтом. В последние 5 минут шкала и цифры оранжевые, на паузе приглушены.
+struct TimerPill: View {
+    let left: TimeInterval
+    let total: TimeInterval
+    var paused = false
+    var finished = false
+
+    /// Доля оставшегося времени, 0…1.
+    nonisolated static func fraction(left: TimeInterval, total: TimeInterval) -> Double {
+        guard total > 0 else { return 0 }
+        return min(1, max(0, left / total))
+    }
+
+    static func warns(left: TimeInterval, finished: Bool) -> Bool {
+        left < TimeStore.warnBefore && !finished
+    }
+
+    var body: some View {
+        let warn = Self.warns(left: left, finished: finished)
+        let tint = warn ? AgentState.waiting.color : Color.white
+        let fraction = Self.fraction(left: left, total: total)
+        let text = finished ? String(localized: "готово") : TimeFormat.short(left)
+        HStack(spacing: 5) {
+            Image(systemName: paused ? "pause.fill" : "timer")
+                .font(.system(size: paused ? 8.5 : 10, weight: .semibold))
+                .frame(width: 11)
+            Text(text)
+                .font(.system(size: 12, design: .rounded).monospacedDigit())
+                .fixedSize()
+        }
+        .foregroundStyle(paused ? Palette.muted : (warn ? tint : Palette.text))
+        .padding(.horizontal, 10)
+        .frame(height: 24)
+        .background {
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Color.white.opacity(0.06)
+                    // Шаг шкалы за секунду меньше пикселя: она не анимируется, чтобы не перерисовывать таблетку весь день.
+                    tint.opacity(paused ? 0.08 : (warn ? 0.24 : 0.13))
+                        .frame(width: proxy.size.width * fraction)
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .overlay(Capsule().strokeBorder(warn ? tint.opacity(0.5) : Palette.cardBorder, lineWidth: 1))
+        .animation(.easeOut(duration: 0.3), value: warn)
+        .animation(.easeOut(duration: 0.2), value: paused)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "Таймер"))
+        .accessibilityValue(paused ? String(localized: "\(text), пауза") : text)
     }
 }

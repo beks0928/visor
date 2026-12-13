@@ -49,6 +49,10 @@ public static class Lyrics
         return rows;
     }
 
+    /// <summary>На сколько раньше строка загорается: полшага обновления экрана. Прежние 0,25 с давали заметное
+    /// опережение, особенно в Bluetooth-наушниках, где звук доходит ещё позже (как на Mac).</summary>
+    public const double Lead = 0.05;
+
     /// <summary>Строка, которая звучит сейчас: последняя с меткой не позже позиции.</summary>
     public static int? ActiveIndex(IReadOnlyList<LyricLine> lines, double position)
     {
@@ -56,7 +60,7 @@ public static class Lyrics
         int? found = null;
         for (var i = 0; i < lines.Count; i++)
         {
-            if (lines[i].Time <= position + 0.25) found = i; else break;
+            if (lines[i].Time <= position + Lead) found = i; else break;
         }
         return found;
     }

@@ -681,17 +681,14 @@ struct StandingCapsule: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let store = TimeStore.shared
                 let left = store.remaining(at: context.date)
-                let warn = left < TimeStore.warnBefore && !store.isFinished
-                StandingChip(text: store.isFinished ? String(localized: "готово") : TimeFormat.clock(left),
-                             tint: warn ? AgentState.waiting.color : nil) {
-                    ZStack {
-                        Circle().stroke(Color.white.opacity(0.16), lineWidth: 2)
-                        Circle()
-                            .trim(from: 0, to: min(1, max(0, left / max(1, store.countdown?.total ?? 1))))
-                            .stroke(warn ? AgentState.waiting.color : Palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                    .frame(width: 14, height: 14)
+                let warn = TimerPill.warns(left: left, finished: store.isFinished)
+                // Как у лежачей таблетки: время крупно, плитка — шкала, оставшееся тает сверху вниз.
+                StandingChip(text: store.isFinished ? String(localized: "готово") : TimeFormat.short(left),
+                             tint: warn ? AgentState.waiting.color : nil,
+                             progress: TimerPill.fraction(left: left, total: store.countdown?.total ?? 0),
+                             muted: store.isPaused) {
+                    Image(systemName: store.isPaused ? "pause.fill" : "timer")
+                        .font(.system(size: store.isPaused ? 9.5 : 11, weight: .semibold))
                 }
             }
         case .stopwatch:
@@ -765,9 +762,14 @@ struct StandingCapsule: View {
 struct StandingChip<Icon: View>: View {
     let text: String?
     var tint: Color?
+    /// Шкала внутри плитки (таймер): светлая часть снизу — сколько осталось. nil: плитка ровная.
+    var progress: Double?
+    /// На паузе значок и текст приглушены.
+    var muted = false
     @ViewBuilder let icon: Icon
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         VStack(spacing: 3) {
             icon.frame(height: 14)
             if let text, !text.isEmpty {
@@ -775,14 +777,27 @@ struct StandingChip<Icon: View>: View {
                     .font(.system(size: 10.5, design: .rounded).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .foregroundStyle(Palette.text)
             }
         }
+        .foregroundStyle(muted ? Palette.muted : (progress != nil && tint != nil ? tint! : Palette.text))
         .padding(.vertical, 6)
         .padding(.horizontal, 2)
         .frame(width: 34)
-        .background((tint ?? Color.white).opacity(tint == nil ? 0.10 : 0.22), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(tint?.opacity(0.7) ?? Palette.cardBorder))
+        .background {
+            if let progress {
+                GeometryReader { proxy in
+                    ZStack(alignment: .bottom) {
+                        Color.white.opacity(0.06)
+                        (tint ?? Color.white).opacity(muted ? 0.08 : (tint == nil ? 0.13 : 0.24))
+                            .frame(height: proxy.size.height * min(1, max(0, progress)))
+                    }
+                }
+                .clipShape(shape)
+            } else {
+                shape.fill((tint ?? Color.white).opacity(tint == nil ? 0.10 : 0.22))
+            }
+        }
+        .overlay(shape.strokeBorder(tint?.opacity(progress == nil ? 0.7 : 0.5) ?? Palette.cardBorder, lineWidth: 1))
     }
 }
 

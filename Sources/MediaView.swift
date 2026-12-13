@@ -221,6 +221,7 @@ struct PlayerPanel: View {
                         .font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
                 }
                 Spacer()
+                if LyricsStore.shared.isSynced { LyricsNudge(track: track) }
                 Button { IslandController.shared.setLyricsExpanded(!(model?.lyricsExpanded ?? false)) } label: {
                     Image(systemName: (model?.lyricsExpanded ?? false) ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
@@ -722,6 +723,49 @@ struct NotesPanel: View {
 
 
 /// Текст песни: строка, которая звучит, подсвечена и держится по центру; без отметок времени текст листается пальцем.
+/// Подстройка текста под песню, если строки спешат или отстают: только для этой песни, шагом 0,25 с.
+/// Пока поправки нет, видны одни стрелки; с поправкой между ними число, нажатие на него сбрасывает её.
+struct LyricsNudge: View {
+    let track: NowPlaying
+    var sync: LyricsSync = .shared
+
+    var body: some View {
+        let offset = sync.offset(for: track)
+        HStack(spacing: 0) {
+            step("chevron.left", by: -LyricsSync.step,
+                 String(localized: "Текст отстаёт"), String(localized: "Показывать строки раньше. Только для этой песни."))
+            if offset != 0 {
+                Button { sync.reset(track) } label: {
+                    Text(LyricsSync.label(offset))
+                        .font(.system(size: 11, design: .rounded).monospacedDigit())
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, 2)
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .hint(String(localized: "Сбросить сдвиг текста"))
+                .transition(.opacity)
+            }
+            step("chevron.right", by: LyricsSync.step,
+                 String(localized: "Текст спешит"), String(localized: "Показывать строки позже. Только для этой песни."))
+        }
+        .background(Palette.hover, in: Capsule())
+        .animation(.easeOut(duration: 0.15), value: offset == 0)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "Сдвиг текста"))
+    }
+
+    private func step(_ symbol: String, by delta: Double, _ title: String, _ detail: String) -> some View {
+        Button { sync.nudge(track, by: delta) } label: {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .hint(title, detail)
+        .accessibilityLabel(title)
+    }
+}
+
 struct LyricsView: View {
     let track: NowPlaying
     var size: CGFloat = 14
@@ -750,7 +794,7 @@ struct LyricsView: View {
 
     private var synced: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { context in
-            let active = LRC.activeIndex(store.lines, at: track.position(at: context.date))
+            let active = LRC.activeIndex(store.lines, at: LyricsSync.shared.position(of: track, at: context.date))
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: centered ? .center : .leading, spacing: 7) {

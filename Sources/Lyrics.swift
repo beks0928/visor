@@ -1,3 +1,4 @@
+import CoreAudio
 import Foundation
 import Observation
 
@@ -36,14 +37,118 @@ enum LRC {
         text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { LyricLine(time: nil, text: String($0)) }
     }
 
+    /// На сколько раньше строка загорается: ровно на полшага обновления экрана (0,1 с), чтобы в среднем она
+    /// загоралась вовремя. Прежние 0,15 с вместе с задержкой наушников давали заметное опережение.
+    static let lead: Double = 0.05
+
     /// Индекс строки, которая звучит в момент `position`; nil, пока первая ещё не началась или текст без времени.
     static func activeIndex(_ lines: [LyricLine], at position: Double) -> Int? {
         var found: Int?
         for (index, line) in lines.enumerated() {
             guard let time = line.time else { return nil }
-            if time <= position + 0.15 { found = index } else { break }
+            if time <= position + lead { found = index } else { break }
         }
         return found
+    }
+}
+
+/// Когда загорается строка. Плеер сообщает, где он в песне, а слышно это позже: в Bluetooth-наушниках звук идёт
+/// ещё около 0,2 с, и строки спешили. Плюс своя поправка для песни, у которой разметка в каталоге сдвинута.
+@MainActor @Observable
+final class LyricsSync {
+    static let shared = LyricsSync()
+
+    /// Задержка звука в Bluetooth-наушниках. macOS её не сообщает (у AirPods говорит 0,03 с), поэтому берётся типичная.
+    nonisolated static let bluetoothDelay: Double = 0.2
+    /// Шаг и предел ручной поправки.
+    nonisolated static let step: Double = 0.25
+    nonisolated static let limit: Double = 5
+    nonisolated static let key = "lyrics.offsets"
+    /// Сколько песен помнится: самые старые поправки забываются.
+    nonisolated static let remembered = 300
+
+    /// Звук идёт в Bluetooth-наушники или колонку.
+    private(set) var bluetooth = false
+    /// Поправка по песне (`trackKey`), секунды: больше нуля — строки позже.
+    private(set) var offsets: [String: Double]
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var listening = false
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        offsets = defaults.dictionary(forKey: Self.key) as? [String: Double] ?? [:]
+    }
+
+    /// Что слышно сейчас: позиция плеера минус задержка звука и поправка песни. По ней выбирается строка.
+    nonisolated static func heard(_ position: Double, bluetooth: Bool, offset: Double) -> Double {
+        position - (bluetooth ? bluetoothDelay : 0) - offset
+    }
+
+    func position(of track: NowPlaying, at date: Date) -> Double {
+        listen()
+        return Self.heard(track.position(at: date), bluetooth: bluetooth, offset: offsets[track.trackKey] ?? 0)
+    }
+
+    func offset(for track: NowPlaying) -> Double { offsets[track.trackKey] ?? 0 }
+
+    /// Новая поправка: по шагу 0,25 с, не дальше 5 с в любую сторону.
+    nonisolated static func nudged(_ value: Double, by delta: Double) -> Double {
+        let next = ((value + delta) / step).rounded() * step
+        return min(limit, max(-limit, next))
+    }
+
+    func nudge(_ track: NowPlaying, by delta: Double) {
+        set(Self.nudged(offset(for: track), by: delta), for: track)
+    }
+
+    func reset(_ track: NowPlaying) { set(0, for: track) }
+
+    private func set(_ value: Double, for track: NowPlaying) {
+        if value == 0 { offsets.removeValue(forKey: track.trackKey) } else { offsets[track.trackKey] = value }
+        if offsets.count > Self.remembered, let drop = offsets.keys.first(where: { $0 != track.trackKey }) { offsets.removeValue(forKey: drop) }
+        defaults.set(offsets, forKey: Self.key)
+    }
+
+    /// «+0,25 с» или «−0,5 с» на языке интерфейса.
+    nonisolated static func label(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = 2
+        formatter.positivePrefix = "+"
+        formatter.negativePrefix = "−"
+        let number = formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+        return String(localized: "\(number) с")
+    }
+
+    // MARK: Куда идёт звук
+
+    private func listen() {
+        guard !listening else { return }
+        listening = true
+        refreshOutput()
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { _, _ in
+            Task { @MainActor in LyricsSync.shared.refreshOutput() }
+        }
+    }
+
+    private func refreshOutput() {
+        let value = Self.outputIsBluetooth()
+        if value != bluetooth { bluetooth = value }
+    }
+
+    nonisolated static func outputIsBluetooth() -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var device: AudioDeviceID = 0
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr, device != 0 else { return false }
+        address.mSelector = kAudioDevicePropertyTransportType
+        var transport: UInt32 = 0
+        size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &transport) == noErr else { return false }
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 }
 

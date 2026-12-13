@@ -129,7 +129,7 @@ Found a bug or want something added? [Open an issue](../../issues/new/choose): t
 scripts/signing-setup.sh
 ```
 
-Run once: it creates a permanent self-signed certificate, "Visor Release", in its own keychain outside the repository. Releases signed with it keep the same app identity from version to version, so after an update macOS does not ask again for the keychain password and keeps the granted permissions. Without the certificate, `VISOR_SIGN_IDENTITY=- scripts/release.sh` signs ad hoc, and every build is a new app for macOS.
+Run once: it creates a permanent self-signed certificate, "Visor Release", in its own keychain outside the repository. Releases signed with it keep the same app identity from version to version, so after an update macOS keeps the granted permissions (Calendars, Automation). The keychain still asks again after each update: it remembers every build by its hash unless the app is signed with an Apple Developer ID. Without the certificate, `VISOR_SIGN_IDENTITY=- scripts/release.sh` signs ad hoc, and every build is a new app for macOS.
 
 ```bash
 scripts/release.sh

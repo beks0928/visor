@@ -852,6 +852,17 @@ enum Snapshot {
         fullLyrics.state = .found
         save(FullscreenPlayerView(player: player, lyrics: fullLyrics, onClose: {}, fetchLyrics: false).frame(width: 1512, height: 982),
              to: directory + "/media-fullscreen.png")
+        // Стрелки сдвига текста в шапке текста песни: без поправки и с поправкой +0,5 с.
+        if let track = player.nowPlaying {
+            let nudgeSuite = "com.beksultan.visor.snapshot.nudge"
+            UserDefaults(suiteName: nudgeSuite)?.removePersistentDomain(forName: nudgeSuite)
+            let nudgeSync = LyricsSync(defaults: UserDefaults(suiteName: nudgeSuite) ?? .standard)
+            let plain = LyricsNudge(track: track, sync: nudgeSync).padding(14).background(Color.black)
+            save(plain, to: directory + "/media-lyrics-nudge.png")
+            nudgeSync.nudge(track, by: 0.5)
+            save(LyricsNudge(track: track, sync: nudgeSync).padding(14).background(Color.black), to: directory + "/media-lyrics-nudge-set.png")
+            UserDefaults(suiteName: nudgeSuite)?.removePersistentDomain(forName: nudgeSuite)
+        }
         save(frame(MediaPage(model: model, player: player, teleprompter: sample, notes: shownNotes, start: .notes)), to: directory + "/media-notes.png")
         // Поиск в плеере: разбор ответов Spotify и iTunes, история, поиск по тексту, адреса сайтов.
         let spotifyJSON = #"{"tracks":{"items":[{"name":"Moonlight","uri":"spotify:track:abc","artists":[{"name":"Kali Uchis"},{"name":"X"}],"album":{"name":"Isolation","images":[{"url":"https://i/640"},{"url":"https://i/300"}]}}]}}"#
@@ -1051,6 +1062,30 @@ enum Snapshot {
         expect("LRC строка", LRC.activeIndex(lines, at: 5) == nil && LRC.activeIndex(lines, at: 13) == 0
                && LRC.activeIndex(lines, at: 25) == 1 && LRC.activeIndex(lines, at: 31) == 2 && LRC.activeIndex(lines, at: 400) == 3)
         expect("LRC без времени", LRC.activeIndex(LRC.plain("а\nб"), at: 10) == nil && LRC.plain("а\nб").count == 2)
+        // Строка загорается по тому, что слышно: Bluetooth-наушники и поправка песни сдвигают её позже.
+        expect("текст не спешит",
+               LRC.activeIndex(lines, at: 12.4) == nil && LRC.activeIndex(lines, at: 12.46) == 0
+               && LRC.activeIndex(lines, at: LyricsSync.heard(12.6, bluetooth: true, offset: 0)) == nil
+               && LRC.activeIndex(lines, at: LyricsSync.heard(12.7, bluetooth: true, offset: 0)) == 0
+               && LRC.activeIndex(lines, at: LyricsSync.heard(13, bluetooth: false, offset: 0.75)) == nil
+               && LyricsSync.heard(10, bluetooth: false, offset: -0.5) == 10.5)
+        let syncSuite = "com.beksultan.visor.snapshot.lyrics-sync"
+        UserDefaults(suiteName: syncSuite)?.removePersistentDomain(forName: syncSuite)
+        let syncDefaults = UserDefaults(suiteName: syncSuite) ?? .standard
+        let syncStore = LyricsSync(defaults: syncDefaults)
+        let song = NowPlaying(source: .spotify, title: "Popular", artist: "The Weeknd", album: "", duration: 215, position: 10,
+                              artworkURL: nil, isPlaying: false, fetchedAt: Date())
+        let other = NowPlaying(source: .spotify, title: "Other", artist: "X", album: "", duration: 200, position: 10,
+                               artworkURL: nil, isPlaying: false, fetchedAt: Date())
+        syncStore.nudge(song, by: LyricsSync.step)
+        syncStore.nudge(song, by: LyricsSync.step)
+        let saved = LyricsSync(defaults: syncDefaults).offset(for: song)
+        syncStore.reset(song)
+        expect("сдвиг текста только для своей песни",
+               saved == 0.5 && syncStore.offset(for: other) == 0 && syncStore.offset(for: song) == 0
+               && syncDefaults.dictionary(forKey: LyricsSync.key)?.isEmpty == true
+               && LyricsSync.nudged(4.9, by: 0.25) == 5 && LyricsSync.nudged(-5, by: -0.25) == -5 && LyricsSync.nudged(0.1, by: 0.25) == 0.25)
+        syncDefaults.removePersistentDomain(forName: syncSuite)
         // Точное совпадение без таймингов не мешает взять близкий вариант с таймингами (так было у «Кинолента — Basta»).
         let plainExact: [String: Any] = ["plainLyrics": "строка", "duration": 263.0]
         let syncedLive: [String: Any] = ["trackName": "Кинолента - Live", "artistName": "Basta", "syncedLyrics": "[00:05.00] строка", "duration": 261.0]
@@ -1790,11 +1825,32 @@ enum Snapshot {
         save(TimePage(model: model, store: show).padding(14).frame(width: 860, height: 300, alignment: .top).background(Color.black),
              to: directory + "/time-clocks.png")
         save(TimerCapsule(store: show).padding(14).background(Color.black), to: directory + "/time-capsule.png")
+        // Таблетка таймера во всех состояниях: идёт, последние 5 минут, пауза, готово; лежачая и стоячая.
+        // Таблетка таймера: время без ведущего нуля, шкала и оранжевые последние 5 минут.
+        let pill = TimeFormat.short(190) == "3:10" && TimeFormat.short(1122) == "18:42" && TimeFormat.short(4210) == "1:10:10" && TimeFormat.short(0) == "0:00"
+               && TimerPill.fraction(left: 375, total: 1500) == 0.25 && TimerPill.fraction(left: 10, total: 0) == 0
+               && TimerPill.warns(left: 190, finished: false) && !TimerPill.warns(left: 190, finished: true) && !TimerPill.warns(left: 1122, finished: false)
+        save(HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                TimerPill(left: 1122, total: 1500)
+                TimerPill(left: 190, total: 1500)
+                TimerPill(left: 700, total: 1500, paused: true)
+                TimerPill(left: 0, total: 1500, finished: true)
+                TimerPill(left: 4210, total: 5400)
+            }
+            ForEach([(1122.0, false), (190.0, false), (700.0, true)], id: \.0) { left, paused in
+                StandingChip(text: TimeFormat.short(left), tint: TimerPill.warns(left: left, finished: false) ? AgentState.waiting.color : nil,
+                             progress: TimerPill.fraction(left: left, total: 1500), muted: paused) {
+                    Image(systemName: paused ? "pause.fill" : "timer").font(.system(size: paused ? 9.5 : 11, weight: .semibold))
+                }
+            }
+        }
+        .padding(14).background(Color.black), to: directory + "/time-capsule-states.png")
         show.reset()
         UserDefaults(suiteName: showSuite)?.removePersistentDomain(forName: showSuite)
 
-        print("time: run=\(running) pause=\(paused) resume=\(resumed) restore=\(keeps) expired=\(expired) finish=\(finished) alarm=\(alarmOK) watch=\(stopped && frozen && again && cleared) zones=\(zonesSaved && names) formats=\(formats)")
-        return running && paused && resumed && keeps && expired && finished && alarmOK && stopped && frozen && again && cleared && zonesSaved && names && formats
+        print("time: run=\(running) pause=\(paused) resume=\(resumed) restore=\(keeps) expired=\(expired) finish=\(finished) alarm=\(alarmOK) watch=\(stopped && frozen && again && cleared) zones=\(zonesSaved && names) formats=\(formats) pill=\(pill)")
+        return running && paused && resumed && keeps && expired && finished && alarmOK && stopped && frozen && again && cleared && zonesSaved && names && formats && pill
     }
 
     /// Разбор лимитов Claude и Codex на образцах.

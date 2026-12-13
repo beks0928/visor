@@ -38,6 +38,12 @@ enum TimeFormat {
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, secs) : String(format: "%02d:%02d", minutes, secs)
     }
 
+    /// Для таблетки: без ведущего нуля у минут (3:10, а не 03:10), чтобы цифры не спорили с местом.
+    static func short(_ seconds: TimeInterval) -> String {
+        let text = clock(seconds)
+        return text.count == 5 && text.hasPrefix("0") ? String(text.dropFirst()) : text
+    }
+
     /// 01:23.4 для секундомера.
     static func stopwatch(_ seconds: TimeInterval) -> String {
         let tenths = Int(seconds * 10) % 10
