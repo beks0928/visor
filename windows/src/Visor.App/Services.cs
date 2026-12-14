@@ -31,6 +31,7 @@ internal static class S
     public static ShelfStore Shelf = null!;
     public static ISecretStore Secrets = null!;
     public static MediaSession Media = null!;
+    public static LyricsSync LyricsSync = null!;
     public static ListeningHistory History = null!;
     public static NotesStore Notes = null!;
     public static TeleprompterStore Teleprompter = null!;
@@ -129,6 +130,7 @@ internal static class S
         Shelf = new ShelfStore(VisorPaths.ShelfDir);
         History = new ListeningHistory(dir);
         Media = new MediaSession(new PlayerModel(dir, History));
+        LyricsSync = new LyricsSync(Defaults);
         Notes = new NotesStore(dir);
         Teleprompter = new TeleprompterStore(Defaults);
         Telegram = new TelegramRelay(Secrets, Defaults, LongHttp)
@@ -201,6 +203,8 @@ internal static class S
             Agents.ExpireOld();
         });
         Every(TimeSpan.FromSeconds(2), () => _ = Media.Refresh());
+        // Куда идёт звук: в Bluetooth-наушниках строки текста ждут, пока звук дойдёт.
+        Every(TimeSpan.FromSeconds(5), () => _ = Task.Run(AudioFade.OutputIsBluetooth).ContinueWith(t => LyricsSync.Bluetooth = t.Result));
         // Микрофон включился (диктовка, звонок): музыка стихает медленно, а не обрывается.
         Mic.Start();
         Every(TimeSpan.FromSeconds(10), () => Machine.Sample());

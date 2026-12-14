@@ -366,6 +366,44 @@ internal static class AudioFade
         return false;
     }
 
+    /// <summary>Звук идёт в Bluetooth-наушники или колонку: у устройства вывода по умолчанию перечислитель BTHENUM / BTHLE.</summary>
+    public static bool OutputIsBluetooth()
+    {
+        try
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            if (enumerator.GetDefaultAudioEndpoint(0, 1, out var device) != 0) return false; // eRender, eMultimedia
+            if (device.OpenPropertyStore(0, out var store) != 0) return false; // STGM_READ
+            var key = new PropertyKey { Fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), Pid = 24 }; // PKEY_Device_EnumeratorName
+            if (store.GetValue(ref key, out var value) != 0) return false;
+            try
+            {
+                var name = value.Type == 31 ? Marshal.PtrToStringUni(value.Pointer) : null; // VT_LPWSTR
+                return name != null && name.StartsWith("BTH", StringComparison.OrdinalIgnoreCase);
+            }
+            finally { PropVariantClear(ref value); }
+        }
+        catch (Exception) { return false; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropertyKey { public Guid Fmtid; public int Pid; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropVariant { public ushort Type; public ushort R1, R2, R3; public nint Pointer; public nint Pointer2; }
+
+    [DllImport("ole32.dll")] private static extern int PropVariantClear(ref PropVariant value);
+
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+        [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
+        [PreserveSig] int Commit();
+    }
+
     /// <summary>Громкости сессий звука на устройстве по умолчанию, чей процесс называется одним из имён.</summary>
     private static List<ISimpleAudioVolume> Volumes(string[] processNames)
     {
@@ -416,7 +454,7 @@ internal static class AudioFade
     private interface IMMDevice
     {
         [PreserveSig] int Activate(ref Guid iid, int clsCtx, nint activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object instance);
-        [PreserveSig] int OpenPropertyStore(int access, out nint properties);
+        [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore properties);
         [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
         [PreserveSig] int GetState(out int state);
     }

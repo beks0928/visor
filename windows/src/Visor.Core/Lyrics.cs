@@ -133,3 +133,56 @@ public static class Lyrics
         return Choose(null, candidates, duration, title, artist);
     }
 }
+
+/// <summary>Когда загорается строка (как на Mac). Плеер сообщает, где он в песне, а слышно это позже: в Bluetooth-наушниках
+/// звук идёт ещё около 0,2 с. Плюс своя поправка для песни, у которой разметка в каталоге сдвинута.</summary>
+public sealed class LyricsSync
+{
+    /// <summary>Задержка звука в Bluetooth-наушниках: Windows её не сообщает, берётся типичная.</summary>
+    public const double BluetoothDelay = 0.2;
+    public const double Step = 0.25;
+    public const double Limit = 5;
+    public const string Key = "lyrics.offsets";
+    private const int Remembered = 300;
+
+    private readonly Defaults _defaults;
+    private readonly Dictionary<string, double> _offsets;
+
+    /// <summary>Звук идёт в Bluetooth-наушники или колонку.</summary>
+    public bool Bluetooth { get; set; }
+
+    public LyricsSync(Defaults defaults)
+    {
+        _defaults = defaults;
+        try { _offsets = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, double>>(defaults.String(Key) ?? "{}") ?? []; }
+        catch (System.Text.Json.JsonException) { _offsets = []; }
+    }
+
+    /// <summary>Что слышно сейчас: позиция плеера минус задержка звука и поправка песни. По ней выбирается строка.</summary>
+    public static double Heard(double position, bool bluetooth, double offset) => position - (bluetooth ? BluetoothDelay : 0) - offset;
+
+    public double Position(string trackKey, double position) => Heard(position, Bluetooth, Offset(trackKey));
+
+    public double Offset(string trackKey) => _offsets.GetValueOrDefault(trackKey);
+
+    /// <summary>Новая поправка: по шагу 0,25 с, не дальше 5 с в любую сторону.</summary>
+    public static double Nudged(double value, double delta) => Math.Clamp(Math.Round((value + delta) / Step) * Step, -Limit, Limit);
+
+    public void Nudge(string trackKey, double delta) => Set(trackKey, Nudged(Offset(trackKey), delta));
+
+    public void Reset(string trackKey) => Set(trackKey, 0);
+
+    private void Set(string trackKey, double value)
+    {
+        if (value == 0) _offsets.Remove(trackKey); else _offsets[trackKey] = value;
+        if (_offsets.Count > Remembered) _offsets.Remove(_offsets.Keys.First(k => k != trackKey));
+        _defaults.Set(Key, System.Text.Json.JsonSerializer.Serialize(_offsets));
+    }
+
+    /// <summary>«+0,25 с» или «−0,5 с» на языке интерфейса.</summary>
+    public static string Label(double value)
+    {
+        var number = Math.Abs(value).ToString("0.##", L.Culture);
+        return (value > 0 ? "+" : "−") + L.F("{0} с", number);
+    }
+}

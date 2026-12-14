@@ -337,6 +337,19 @@ public sealed class StoresTests : IDisposable
         Assert.Equal(0, Lyrics.ActiveIndex(lines, 3));
         Assert.Equal(1, Lyrics.ActiveIndex(lines, 10));
         Assert.Equal(2, Lyrics.ActiveIndex(lines, 61));
+        // В Bluetooth-наушниках строка ждёт звук, сдвиг песни сдвигает её позже.
+        Assert.Equal(0, Lyrics.ActiveIndex(lines, LyricsSync.Heard(5.6, bluetooth: true, offset: 0)));
+        Assert.Equal(1, Lyrics.ActiveIndex(lines, LyricsSync.Heard(5.7, bluetooth: true, offset: 0)));
+        Assert.Equal(0, Lyrics.ActiveIndex(lines, LyricsSync.Heard(6, bluetooth: false, offset: 0.75)));
+        var sync = new LyricsSync(Defaults.InMemory());
+        sync.Nudge("Popular|The Weeknd", LyricsSync.Step);
+        sync.Nudge("Popular|The Weeknd", LyricsSync.Step);
+        Assert.Equal(0.5, sync.Offset("Popular|The Weeknd"));
+        Assert.Equal(0, sync.Offset("Other|X"));
+        sync.Reset("Popular|The Weeknd");
+        Assert.Equal(0, sync.Offset("Popular|The Weeknd"));
+        Assert.Equal(5, LyricsSync.Nudged(4.9, 0.25));
+        Assert.Equal(-5, LyricsSync.Nudged(-5, -0.25));
         // Строка не загорается раньше времени: за 0,2 с до метки ещё прежняя.
         Assert.Equal(0, Lyrics.ActiveIndex(lines, 5.3));
         Assert.Equal(1, Lyrics.ActiveIndex(lines, 5.46));

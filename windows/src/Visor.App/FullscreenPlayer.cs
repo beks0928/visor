@@ -282,7 +282,8 @@ internal sealed class FullscreenPlayer : Window
             _elapsed.Text = TrackInfo.Format(position);
             _remaining.Text = "−" + TrackInfo.Format(Math.Max(0, duration - position));
         }
-        UpdateLyrics(position);
+        // Строка по тому, что слышно: поправка на Bluetooth и сдвиг текста этой песни (в снимках их нет).
+        UpdateLyrics(S.LyricsSync is { } sync ? sync.Position(track.Key, position) : position);
     }
 
     private void LoadLyrics(TrackInfo track)

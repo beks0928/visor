@@ -555,6 +555,22 @@ internal sealed class MediaPage : Page
         return grid;
     }
 
+    /// <summary>Подстройка текста под песню, если строки спешат или отстают: только для этой песни, шагом 0,25 с.
+    /// Пока поправки нет, видны одни стрелки; с поправкой между ними число, нажатие на него сбрасывает её.</summary>
+    private UIElement Nudge(TrackInfo track)
+    {
+        var offset = S.LyricsSync.Offset(track.Key);
+        void Change(Action action) { action(); _active = -1; Refresh(); }
+        var earlier = U.IconBtn("\uE76B", () => Change(() => S.LyricsSync.Nudge(track.Key, -LyricsSync.Step)), "Текст отстаёт", "Flat", 28,
+            "Показывать строки раньше. Только для этой песни.");
+        var later = U.IconBtn("\uE76C", () => Change(() => S.LyricsSync.Nudge(track.Key, LyricsSync.Step)), "Текст спешит", "Flat", 28,
+            "Показывать строки позже. Только для этой песни.");
+        if (offset == 0) return U.H(0, earlier, later);
+        var reset = U.Btn(LyricsSync.Label(offset), () => Change(() => S.LyricsSync.Reset(track.Key)), "Flat", "Сбросить сдвиг текста");
+        reset.Height = 28;
+        return U.H(0, earlier, reset, later);
+    }
+
     private Button Close(Action closed)
     {
         var b = Round("", 28, () =>
@@ -574,6 +590,7 @@ internal sealed class MediaPage : Page
         LoadLyrics(track);
         var head = U.Row(U.H(10, CoverArt(S.Media.Cover, 40),
                 U.V(1, U.T(track.Title, 14, weight: FontWeights.SemiBold), U.Muted(track.Artist, 11.5))),
+            _lyrics is { Count: > 0 } synced && synced[0].Time >= 0 ? Nudge(track) : null,
             Close(() => _showLyrics = false));
         UIElement body;
         if (_lyricsLoading || _lyrics == null && !_lyricsFailed) body = Note("Ищу текст…");
@@ -639,7 +656,7 @@ internal sealed class MediaPage : Page
     private void HighlightLyrics(TrackInfo track, bool force = false)
     {
         if (_lyrics is not { Count: > 0 } lines || lines[0].Time < 0) return;
-        var active = Lyrics.ActiveIndex(lines, track.PositionAt(DateTimeOffset.UtcNow));
+        var active = Lyrics.ActiveIndex(lines, S.LyricsSync.Position(track.Key, track.PositionAt(DateTimeOffset.UtcNow)));
         if (active == _active && !force) return;
         _active = active;
         for (var i = 0; i < _lyricsPanel.Children.Count && i < lines.Count; i++)
