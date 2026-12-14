@@ -50,6 +50,7 @@ internal static class Snapshot
                 var t = tab;
                 Shot(window, folder, $"{number++}-tab-{tab.Key()}", () => window.SnapshotOpen(t));
             }
+            TimerShots(window, folder);
             AgentShots(window, folder);
             Shot(window, folder, "20-hint", () => window.SnapshotOpen(IslandTab.Agents), window.SnapshotHint);
             FullscreenShot(folder);
@@ -124,6 +125,35 @@ internal static class Snapshot
         catch (Exception e)
         {
             Errors.Add($"{name}: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>Таймер запущен (с кругом), на паузе и когда время вышло; таблетка таймера на острове.</summary>
+    private static void TimerShots(IslandWindow window, string folder)
+    {
+        try
+        {
+            S.Timer.Start(300, "Таймер", TimeSub.Timer);
+            Thread.Sleep(600);
+            S.Timer.Lap();
+            Shot(window, folder, "12-time-running", () => window.SnapshotOpen(IslandTab.Time));
+            Shot(window, folder, "03-pill-timer", window.SnapshotClosed);
+            S.Timer.Pause();
+            Shot(window, folder, "12-time-paused", () => window.SnapshotOpen(IslandTab.Time));
+            S.Timer.Start(0.2, "Таймер", TimeSub.Timer);
+            Thread.Sleep(300);
+            S.Timer.Tick();
+            Shot(window, folder, "12-time-finished", () => window.SnapshotOpen(IslandTab.Time));
+            Shot(window, folder, "03-pill-timer-finished", window.SnapshotClosed);
+        }
+        catch (Exception e)
+        {
+            Errors.Add("Таймер: " + e);
+        }
+        finally
+        {
+            S.Alarm.Stop();
+            S.Timer.Reset();
         }
     }
 

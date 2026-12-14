@@ -177,6 +177,7 @@ internal sealed class TimePage : Page
         _setupTitle = U.T(L.T(_label), 24, weight: FontWeights.SemiBold);
         _setupTime = U.Muted(TimeFormat.Short(_seconds), 13);
         var start = U.Btn("Старт", () => { if (_seconds > 0) Main(); }, "Primary", "Запустить отсчёт.", "Пробел");
+        start.HorizontalAlignment = HorizontalAlignment.Left;
         var presets = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
         _presetButtons.Clear();
         foreach (var (title, minutes) in _sub == TimeSub.Pomodoro ? PomodoroPresets : TimerPresets)

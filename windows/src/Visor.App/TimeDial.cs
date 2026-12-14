@@ -129,6 +129,7 @@ internal sealed class TimeDial : Grid
         private readonly StackPanel _list = new();
         private readonly TranslateTransform _shift = new(0, -Row);
         private readonly TextBlock[] _rows = new TextBlock[5];
+        private readonly Border[] _cells = new Border[5];
         private readonly TimeDial _dial;
         private readonly bool _minutes;
         private double _offset;
@@ -141,23 +142,19 @@ internal sealed class TimeDial : Grid
             _minutes = minutes;
             for (var i = 0; i < 5; i++)
             {
-                var t = U.T("", i == 2 ? 44 : 24, weight: FontWeights.SemiBold);
-                t.Height = Row;
+                // Каждая строка — ячейка ровно в строку высотой, цифры по её центру: крупная звучащая не сдвигает соседние.
+                var t = U.T("", i == 2 ? 44 : 22, weight: FontWeights.SemiBold);
                 t.TextAlignment = TextAlignment.Center;
+                t.HorizontalAlignment = HorizontalAlignment.Center;
                 t.VerticalAlignment = VerticalAlignment.Center;
-                t.LineHeight = Row;
-                t.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
                 System.Windows.Documents.Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular);
                 _rows[i] = t;
-                _list.Children.Add(t);
+                _cells[i] = new Border { Height = Row, Child = t, Opacity = i == 2 ? 1 : 0.45 };
+                _list.Children.Add(_cells[i]);
             }
             _list.RenderTransform = _shift;
             var clip = new Grid { Height = Row * 3, Width = 72, ClipToBounds = true, Background = Brushes.Transparent };
             clip.Children.Add(_list);
-            clip.OpacityMask = new LinearGradientBrush(new GradientStopCollection
-            {
-                new(Colors.Transparent, 0), new(Colors.Black, 0.32), new(Colors.Black, 0.68), new(Colors.Transparent, 1),
-            }, 90);
             View = new Border { Child = clip, CornerRadius = new CornerRadius(14), Cursor = Cursors.SizeNS, Background = Brushes.Transparent };
             AutomationProperties(View, minutes ? L.T("Минуты") : L.T("Секунды"));
             View.MouseLeftButtonDown += Down;
