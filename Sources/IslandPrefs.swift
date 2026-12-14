@@ -91,7 +91,7 @@ struct LegacyIslandPosition: Codable {
     func docked(size: CGSize, screen: CGSize) -> IslandPosition {
         let area = CGRect(origin: .zero, size: screen)
         let center = CGPoint(x: x, y: screen.height - top - size.height / 2)
-        let edge = EdgeDock.nearest(to: center, in: area)
+        let edge = EdgeDock.triangle(of: center, in: area)
         return IslandPosition(screen: self.screen, edge: edge, along: EdgeDock.along(center: center, edge: edge, size: size, in: area))
     }
 }
@@ -117,9 +117,13 @@ enum EdgeDock {
     /// Сколько длится долёт до края после того, как остров отпустили.
     static let settle: TimeInterval = 0.25
 
-    nonisolated static func nearest(to point: CGPoint, in area: CGRect) -> DockEdge {
-        let distances: [(DockEdge, CGFloat)] = [(.left, point.x - area.minX), (.right, area.maxX - point.x),
-                                                (.top, area.maxY - point.y), (.bottom, point.y - area.minY)]
+    /// Край, к которому пойдёт остров. Диагонали экрана делят его на четыре невидимых треугольника; в каком из них
+    /// курсор, к тому краю остров и прилипает. На широком экране боковые треугольники уже верхнего и нижнего,
+    /// поэтому сбоку остров встаёт, только когда его поднесли к самому краю.
+    nonisolated static func triangle(of point: CGPoint, in bounds: CGRect) -> DockEdge {
+        guard bounds.width > 0, bounds.height > 0 else { return .bottom }
+        let u = (point.x - bounds.minX) / bounds.width, v = (point.y - bounds.minY) / bounds.height
+        let distances: [(DockEdge, CGFloat)] = [(.left, u), (.right, 1 - u), (.top, 1 - v), (.bottom, v)]
         return distances.min { $0.1 < $1.1 }?.0 ?? .bottom
     }
 
@@ -215,13 +219,15 @@ enum EdgeDock {
         var strength: Double
     }
 
-    /// `center` — середина капсулы в руке, `home` — рамка острова на вырезе этого экрана,
+    /// `center` — середина капсулы в руке, `pointer` — курсор (по нему выбирается треугольник, а с ним и край),
+    /// `bounds` — весь экран, `area` — его видимая часть, где стоит остров, `home` — рамка острова на вырезе этого экрана,
     /// `lying` и `standing` — размеры лежачей и стоячей капсулы.
-    nonisolated static func target(center: CGPoint, area: CGRect, home: CGRect, lying: CGSize, standing: CGSize) -> Target {
+    nonisolated static func target(center: CGPoint, pointer: CGPoint? = nil, area: CGRect, bounds: CGRect? = nil, home: CGRect,
+                                   lying: CGSize, standing: CGSize) -> Target {
         if home.insetBy(dx: -homeReach, dy: -homeReach).contains(center) {
             return Target(home: true, edge: .top, along: 0.5, slot: home, strength: 1)
         }
-        let edge = nearest(to: center, in: area)
+        let edge = triangle(of: pointer ?? center, in: bounds ?? area)
         let size = edge.vertical ? standing : lying
         let along = along(center: center, edge: edge, size: size, in: area)
         return Target(home: false, edge: edge, along: along, slot: closedFrame(edge: edge, along: along, size: size, in: area),

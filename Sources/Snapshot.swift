@@ -2514,9 +2514,18 @@ enum Snapshot {
         let share = 0.3
         let wide = EdgeDock.closedFrame(edge: .bottom, along: share, size: CGSize(width: 210, height: 36), in: dockArea)
         let tight = EdgeDock.closedFrame(edge: .bottom, along: share, size: lying, in: dockArea)
-        expect("остров у края: ближайший край",
-               EdgeDock.nearest(to: CGPoint(x: 100, y: 500), in: dockArea) == .left && EdgeDock.nearest(to: CGPoint(x: 1400, y: 500), in: dockArea) == .right
-               && EdgeDock.nearest(to: CGPoint(x: 756, y: 900), in: dockArea) == .top && EdgeDock.nearest(to: CGPoint(x: 756, y: 120), in: dockArea) == .bottom)
+        // Край по треугольникам из диагоналей экрана, в каком курсор. У левого верхнего угла широкого экрана это левый
+        // край, хотя до верхнего ближе в точках: (200, 800) ниже диагонали из верхнего левого угла.
+        let wholeScreen = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        expect("остров у края: треугольники экрана",
+               EdgeDock.triangle(of: CGPoint(x: 100, y: 500), in: wholeScreen) == .left && EdgeDock.triangle(of: CGPoint(x: 1400, y: 500), in: wholeScreen) == .right
+               && EdgeDock.triangle(of: CGPoint(x: 756, y: 900), in: wholeScreen) == .top && EdgeDock.triangle(of: CGPoint(x: 756, y: 120), in: wholeScreen) == .bottom
+               && EdgeDock.triangle(of: CGPoint(x: 200, y: 800), in: wholeScreen) == .left
+               && EdgeDock.triangle(of: CGPoint(x: 400, y: 800), in: wholeScreen) == .top
+               && EdgeDock.triangle(of: CGPoint(x: 1300, y: 150), in: wholeScreen) == .right
+               && EdgeDock.triangle(of: CGPoint(x: 1100, y: 150), in: wholeScreen) == .bottom
+               && EdgeDock.target(center: CGPoint(x: 300, y: 800), pointer: CGPoint(x: 200, y: 800), area: dockArea, bounds: wholeScreen,
+                                  home: .null, lying: lying, standing: standing).edge == .left)
         expect("остров у края: место и раскрытие",
                atRight == NSRect(x: 1460, y: 845, width: 44, height: 92) && atBottom == NSRect(x: 1354, y: 78, width: 150, height: 36)
                && atTop.maxY == 937 && atTop.midX == 756

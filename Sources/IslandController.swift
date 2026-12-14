@@ -316,7 +316,9 @@ final class IslandController {
         let target = screen(at: center)
         // На вырез остров возвращается только на своём экране по настройке.
         let home = target.frame == homeScreen.frame ? homeFrame(on: target) : NSRect.null
-        return (EdgeDock.target(center: center, area: target.visibleFrame, home: home, lying: lyingPill, standing: standingPill), target)
+        // Край выбирается по треугольнику экрана, в котором курсор.
+        return (EdgeDock.target(center: center, pointer: NSEvent.mouseLocation, area: target.visibleFrame, bounds: target.frame,
+                                home: home, lying: lyingPill, standing: standingPill), target)
     }
 
     /// Свёрнутый остров взяли и ведут. Он сразу становится капсулой по размеру содержимого и едет за курсором;
