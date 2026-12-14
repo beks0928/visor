@@ -817,7 +817,7 @@ internal static class LidAwake
     /// не успев вернуть его, это происходит при следующем запуске.</summary>
     public static void Restore()
     {
-        if (S.Defaults.String(SavedKey) is not { } saved) return;
+        if (S.Defaults is null || S.Defaults.String(SavedKey) is not { } saved) return;
         var parts = saved.Split('|');
         if (parts.Length == 3 && Guid.TryParse(parts[0], out var scheme) && uint.TryParse(parts[1], out var ac) && uint.TryParse(parts[2], out var dc))
         {

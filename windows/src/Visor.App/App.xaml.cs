@@ -13,6 +13,8 @@ public partial class App : Application
 
     private Mutex? _single;
     private bool _owner;
+    /// <summary>Службы запущены. Копия, которая только переехала в свою папку, их не запускала и не останавливает.</summary>
+    private bool _started;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -65,6 +67,7 @@ public partial class App : Application
                 return;
             }
             S.Start();
+            _started = true;
             Updater.Start();
             MainWindow = new IslandWindow();
             MainWindow.Show();
@@ -82,9 +85,21 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        S.Stop();
-        if (_owner) _single?.ReleaseMutex();
-        _single?.Dispose();
+        // Замок «один Visor» отпускается всегда, даже если остановка служб упала: иначе новая копия (после переезда или
+        // обновления) ждала бы его и закрывалась, и Visor не запускался вовсе.
+        try
+        {
+            if (_started) S.Stop();
+        }
+        catch (Exception error)
+        {
+            CrashLog.Write("exit", error);
+        }
+        finally
+        {
+            if (_owner) _single?.ReleaseMutex();
+            _single?.Dispose();
+        }
         base.OnExit(e);
     }
 }
