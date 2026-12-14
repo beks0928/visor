@@ -484,22 +484,24 @@ internal sealed class MediaPage : Page
 
     private static ControlTemplate? _round;
 
-    /// <summary>Круг целиком нажимается, при нажатии чуть уменьшается (PressStyle на Mac).</summary>
-    private static ControlTemplate RoundTemplate()
+    /// <summary>Круг целиком нажимается, при нажатии чуть уменьшается (PressStyle на Mac).
+    /// Сеттер шаблона может менять только элементы шаблона, а не преобразование по имени: прежний TargetName="Scale"
+    /// ронял Visor при первом показе плеера с песней (KeyNotFoundException 'Scale'). Уменьшение задаётся целиком.</summary>
+    internal static ControlTemplate RoundTemplate()
     {
         if (_round != null) return _round;
         var xaml = """
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
               <Grid x:Name="G" RenderTransformOrigin="0.5,0.5" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-                <Grid.RenderTransform><ScaleTransform x:Name="Scale" /></Grid.RenderTransform>
                 <Ellipse Fill="{TemplateBinding Background}" />
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Grid>
               <ControlTemplate.Triggers>
                 <Trigger Property="IsPressed" Value="True">
                   <Setter TargetName="G" Property="Opacity" Value="0.85" />
-                  <Setter TargetName="Scale" Property="ScaleX" Value="0.93" />
-                  <Setter TargetName="Scale" Property="ScaleY" Value="0.93" />
+                  <Setter TargetName="G" Property="RenderTransform">
+                    <Setter.Value><ScaleTransform ScaleX="0.93" ScaleY="0.93" /></Setter.Value>
+                  </Setter>
                 </Trigger>
                 <Trigger Property="IsMouseOver" Value="True">
                   <Setter TargetName="G" Property="Opacity" Value="0.92" />

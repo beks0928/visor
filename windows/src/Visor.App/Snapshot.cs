@@ -53,6 +53,17 @@ internal static class Snapshot
             AgentShots(window, folder);
             Shot(window, folder, "20-hint", () => window.SnapshotOpen(IslandTab.Agents), window.SnapshotHint);
             FullscreenShot(folder);
+            // Плеер с играющей песней: круглые кнопки и обложка. Без песни этот вид в снимки не попадал, и падение
+            // при первом показе плеера (шаблон круглой кнопки) нашлось только у пользователя.
+            Shot(window, folder, "18-tab-media-playing", () =>
+            {
+                S.Media.Model.Update([new TrackInfo(MediaSourceInfo.Spotify, "What Did I Miss?", "Drake", "ICEMAN", 194.3, 151, DateTimeOffset.UtcNow, true)],
+                    MediaSourceInfo.Spotify.Id, DateTimeOffset.UtcNow);
+                window.SnapshotOpen(IslandTab.Media);
+            });
+            // Шаблоны кнопок, собранные из XAML-строк, разбираются сразу: ошибка в них видна здесь, а не у пользователя.
+            try { _ = MediaPage.RoundTemplate(); }
+            catch (Exception e) { Errors.Add("Шаблон круглой кнопки: " + e); }
             Shot(window, folder, "21-add-page", () => window.SnapshotOpen(IslandTab.Agents, IslandPageKind.Add));
             number = 30;
             foreach (var settings in SettingsTabs.All)
