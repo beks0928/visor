@@ -93,6 +93,22 @@ public sealed class PlayerTests : IDisposable
         Assert.Equal("Б", model.NowPlaying!.Title);
     }
 
+    [Fact]
+    public void ChosenServiceWaitsInsteadOfPausedOther()
+    {
+        // Выбрали Яндекс Музыку, а она ещё молчит: плеер ждёт её и не показывает Spotify на паузе.
+        var model = new PlayerModel(null, new ListeningHistory(null)) { PreferredApp = "yandex" };
+        model.Update([Track("Spotify.exe", "А", false)], "Spotify.exe", _now);
+        Assert.Null(model.NowPlaying);
+        Assert.Equal("yandex", model.WaitingApp?.Id);
+        Assert.True(model.SourcesVisible);
+        // Заиграл Spotify: выбор снимается, плеер показывает его.
+        model.Update([Track("Spotify.exe", "А", true)], "Spotify.exe", _now.AddSeconds(1));
+        Assert.Null(model.PreferredApp);
+        Assert.Null(model.WaitingApp);
+        Assert.Equal("А", model.NowPlaying!.Title);
+    }
+
     [Theory]
     [InlineData("Spotify.exe", "spotify", "Spotify")]
     [InlineData("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "spotify", "Spotify")]

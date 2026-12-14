@@ -369,6 +369,9 @@ public sealed class PlayerModel
     /// <summary>Сервис, выбранный плиткой: показывается он, пока другой не заиграет.</summary>
     public string? PreferredApp { get; set; }
 
+    /// <summary>Сервис, выбранный плиткой, который пока ничего не играет: плеер ждёт его и говорит, где включить песню.</summary>
+    public MusicApp? WaitingApp => NowPlaying == null && PreferredApp != null ? MusicApp.All.FirstOrDefault(a => a.Id == PreferredApp) : null;
+
     /// <summary>Пустой плеер не пустой: без песни или по кнопке «Сменить» виден выбор, откуда играть.</summary>
     public bool SourcesVisible => ShowSources || NowPlaying == null;
 
@@ -383,6 +386,13 @@ public sealed class PlayerModel
             var mine = live.Where(t => app.SourceIds.Contains(t.Source.Id)).ToList();
             if (live.Any(t => t.IsPlaying == true && !app.SourceIds.Contains(t.Source.Id))) PreferredApp = null;
             else chosen = _arbiter.Pick(mine);
+            // Выбранный сервис ещё молчит, а больше ничего не играет: плеер ждёт его, а не возвращается к прежнему
+            // сервису на паузе. Только у сервисов со своей программой: вкладку браузера по сессии не отличить.
+            if (PreferredApp != null && chosen == null && app.SourceIds.Length > 0)
+            {
+                NowPlaying = null;
+                return;
+            }
         }
         chosen ??= _arbiter.Pick(live, current, _history.Entries.FirstOrDefault()?.SourceId);
         if (chosen != null)

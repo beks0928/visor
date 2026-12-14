@@ -72,6 +72,7 @@ final class WebPlayer: NSObject {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.userContentController.addUserScript(WKUserScript(source: Self.hookScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
         webView.customUserAgent = Self.safariAgent
         webView.allowsBackForwardNavigationGestures = false
@@ -88,7 +89,8 @@ final class WebPlayer: NSObject {
     /// Остров закрыли: если в окне ничего не играет, страница выгружается. Тяжёлые сайты (Яндекс Музыка)
     /// в скрытом окне грузили процессор на 100 % и вместе с этим всю систему.
     func islandClosed() {
-        guard started, track?.isPlaying != true else { return }
+        // Песня на весь экран тоже закрывает остров: страница нужна ей, выгружать её нельзя.
+        guard started, track?.isPlaying != true, !FullscreenPlayer.shared.isShown else { return }
         webView.load(URLRequest(url: URL(string: "about:blank")!))
         loadedService = nil
         track = nil
@@ -154,16 +156,57 @@ final class WebPlayer: NSObject {
 
     // MARK: Опрос и команды
 
-    private static let pollScript = """
+    /// Ставится в страницу до её собственных скриптов. Яндекс Музыка играет через `<audio>`, которого нет на странице,
+    /// поэтому поиск по странице его не видит: Visor запоминает каждый запущенный звук, кнопки, которые сайт отдал
+    /// macOS (играть, пауза, следующая, перемотка), и позицию, которую он сообщает. Кнопки Visor жмут кнопки самого сайта.
+    nonisolated static let hookScript = """
     (() => {
-      const m = navigator.mediaSession && navigator.mediaSession.metadata;
-      const els = [...document.querySelectorAll('audio,video')];
-      const el = els.find(e => !e.paused && isFinite(e.duration) && e.duration > 0) || els.find(e => isFinite(e.duration) && e.duration > 0) || null;
+      if (window.__visor) return;
+      const v = window.__visor = { media: new Set(), actions: {}, pos: null };
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () { try { v.media.add(this); } catch (e) {} return play.apply(this, arguments); };
+      const ms = navigator.mediaSession;
+      if (ms && ms.setActionHandler) {
+        const set = ms.setActionHandler;
+        ms.setActionHandler = function (action, handler) { try { v.actions[action] = handler; } catch (e) {} return set.apply(this, arguments); };
+      }
+      if (ms && ms.setPositionState) {
+        const set = ms.setPositionState;
+        ms.setPositionState = function (state) {
+          try { v.pos = state && isFinite(state.duration) && state.duration > 0 ? { duration: state.duration, position: state.position || 0, rate: state.playbackRate || 1, at: Date.now() } : null; } catch (e) {}
+          return set.apply(this, arguments);
+        };
+      }
+      v.element = () => {
+        const all = [...document.querySelectorAll('audio,video'), ...v.media].filter(e => isFinite(e.duration) && e.duration > 0);
+        return all.find(e => !e.paused && !e.ended) || all[all.length - 1] || null;
+      };
+      v.playing = () => { const e = v.element(); return e ? !e.paused && !e.ended : !!ms && ms.playbackState === 'playing'; };
+      v.act = (name, details) => {
+        const h = v.actions[name];
+        if (typeof h !== 'function') return false;
+        try { h(Object.assign({ action: name }, details || {})); return true; } catch (e) { return false; }
+      };
+    })();
+    """
+
+    /// Звучащий элемент: тот, что играет, иначе последний запущенный. Без перехвата (старая страница) только со страницы.
+    private nonisolated static let elementJS = "(window.__visor ? window.__visor.element() : ([...document.querySelectorAll('audio,video')].filter(e => isFinite(e.duration) && e.duration > 0).sort((a, b) => a.paused - b.paused)[0] || null))"
+
+    private nonisolated static let pollScript = """
+    (() => {
+      const v = window.__visor, ms = navigator.mediaSession, m = ms && ms.metadata;
+      const el = \(elementJS);
       const art = m && m.artwork && m.artwork.length ? m.artwork[m.artwork.length - 1].src : '';
-      return JSON.stringify({ title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '', art,
-        paused: el ? el.paused : true, pos: el ? el.currentTime : 0, dur: el ? el.duration : 0 });
+      const paused = el ? (el.paused || el.ended) : !(ms && ms.playbackState === 'playing');
+      let pos = el ? el.currentTime : 0, dur = el ? el.duration : 0;
+      const p = v && v.pos;
+      if (!el && p) { dur = p.duration; pos = Math.min(dur, p.position + (paused ? 0 : (Date.now() - p.at) / 1000 * p.rate)); }
+      return JSON.stringify({ title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '', art, paused, pos, dur });
     })()
     """
+
+    nonisolated static var pollScriptForTests: String { pollScript }
 
     func poll() async {
         guard let raw = try? await webView.evaluateJavaScript(Self.pollScript) as? String,
@@ -185,31 +228,40 @@ final class WebPlayer: NSObject {
                           isPlaying: !(object["paused"] as? Bool ?? true), fetchedAt: now)
     }
 
+    /// Сначала кнопки самого сайта (их понимает любой сервис), без них звук на странице и кнопки по подписи.
     func send(_ command: MediaCommand) {
-        let js: String
+        webView.evaluateJavaScript(Self.commandScript(command), completionHandler: nil)
+    }
+
+    nonisolated static func commandScript(_ command: MediaCommand) -> String {
         switch command {
         case .playPause:
-            js = "(() => { const e=[...document.querySelectorAll('audio,video')].find(e=>isFinite(e.duration)&&e.duration>0); if(e){ e.paused ? e.play() : e.pause(); } })()"
+            "(() => { const v = window.__visor; if (v && v.act(v.playing() ? 'pause' : 'play')) return; const e = \(elementJS); if (e) { e.paused ? e.play() : e.pause(); } })()"
         case .next:
-            js = Self.clickScript(pattern: "next|следующ|вперёд|вперед")
+            "(() => { const v = window.__visor; if (v && v.act('nexttrack')) return; \(clickJS(pattern: "next|следующ|вперёд|вперед")) })()"
         case .previous:
-            js = Self.clickScript(pattern: "previous|предыдущ|назад")
+            "(() => { const v = window.__visor; if (v && v.act('previoustrack')) return; \(clickJS(pattern: "previous|предыдущ|назад")) })()"
         }
-        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     /// Только пауза, без переключения: если сайт уже остановил трек, ничего не запустится.
     func pause() {
-        webView.evaluateJavaScript(WebMusic.fadeThen("document.querySelectorAll('audio,video').forEach(e => e.pause());"), completionHandler: nil)
+        webView.evaluateJavaScript(WebMusic.fadeThen(Self.stopJS), completionHandler: nil)
     }
 
+    nonisolated static let stopJS = "const v = window.__visor; if (!(v && v.playing() && v.act('pause'))) { document.querySelectorAll('audio,video').forEach(e => e.pause()); if (v) v.media.forEach(e => e.pause()); }"
+
     func seek(to seconds: Double) {
-        webView.evaluateJavaScript("(() => { const e=[...document.querySelectorAll('audio,video')].find(e=>isFinite(e.duration)&&e.duration>0); if(e){ e.currentTime=\(seconds); } })()", completionHandler: nil)
+        webView.evaluateJavaScript(Self.seekScript(seconds), completionHandler: nil)
+    }
+
+    nonisolated static func seekScript(_ seconds: Double) -> String {
+        "(() => { const v = window.__visor, s = \(max(0, seconds)); if (v && v.act('seekto', { seekTime: s, fastSeek: false })) return; const e = \(elementJS); if (e) e.currentTime = s; })()"
     }
 
     /// Кнопка страницы по подписи («Следующий трек», “Next”): так не зависим от названий классов.
-    private static func clickScript(pattern: String) -> String {
-        "(() => { const b=[...document.querySelectorAll('button,[role=button]')].find(b => /\(pattern)/i.test((b.getAttribute('aria-label')||'')+' '+(b.title||'')+' '+(b.getAttribute('data-testid')||''))); if(b) b.click(); })()"
+    private nonisolated static func clickJS(pattern: String) -> String {
+        "const b=[...document.querySelectorAll('button,[role=button]')].find(b => /\(pattern)/i.test((b.getAttribute('aria-label')||'')+' '+(b.title||'')+' '+(b.getAttribute('data-testid')||''))); if(b) b.click();"
     }
 }
 

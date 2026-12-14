@@ -435,6 +435,19 @@ final class SpotifyConnect {
         remoteCache = nil
     }
 
+    /// Spotify на этом Mac не продолжает песню, которая последней играла на телефоне: приложение показывает её,
+    /// но «играть» ничего не делает, пока воспроизведение не перенесено сюда. Перенос продолжает ту же песню
+    /// в том же плейлисте с того же места. false: входа нет, этого Mac нет в списке или Spotify отказал (без Premium).
+    func resumeHere() async -> Bool {
+        guard signedIn, let (code, data) = try? await call("GET", "/me/player/devices"), code == 200 else { return false }
+        let list = SpotifyDevice.parse(data)
+        guard let mac = list.first(where: { PlayerController.isThisMac($0.name) }) ?? list.first(where: { $0.type.lowercased() == "computer" }),
+              let body = try? JSONSerialization.data(withJSONObject: ["device_ids": [mac.id], "play": true]),
+              let (put, _) = try? await call("PUT", "/me/player", body: body) else { return false }
+        remoteCache = nil
+        return (200...204).contains(put)
+    }
+
     func signOut() {
         SecretStore.delete(Self.refreshAccount)
         access = nil

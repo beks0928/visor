@@ -16192,6 +16192,86 @@
           }
         }
       }
+    },
+    "Включите песню в окне «В Visor»: трек, обложка и кнопки появятся здесь сами." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включите песню в окне «В Visor»: трек, обложка и кнопки появятся здесь сами."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a song in the “In Visor” window: the track, cover and buttons will show up here on their own."
+          }
+        }
+      }
+    },
+    "Включите песню там: трек, обложка и кнопки появятся здесь сами." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включите песню там: трек, обложка и кнопки появятся здесь сами."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a song there: the track, cover and buttons will show up here on their own."
+          }
+        }
+      }
+    },
+    "Или выберите другой сервис" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Или выберите другой сервис"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Or pick another service"
+          }
+        }
+      }
+    },
+    "Открыть в Visor" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть в Visor"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Visor"
+          }
+        }
+      }
+    },
+    "%@: пока ничего не играет" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: пока ничего не играет"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: nothing playing yet"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

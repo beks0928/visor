@@ -221,8 +221,21 @@ internal sealed class MediaPage : Page
             t.MaxWidth = 440;
             return t;
         }
+        UIElement? waiting = null;
+        if (Model.WaitingApp is { } wanted)
+        {
+            // Выбранный сервис ещё не играет: где включить песню. Без этого плеер показывал бы прежний сервис на паузе.
+            var installed = MusicLauncher.IsInstalled(wanted);
+            var open = U.Btn(installed ? L.F("Открыть {0}", wanted.Name) : "Открыть сайт", () => MusicLauncher.Open(wanted), "Primary");
+            open.HorizontalAlignment = HorizontalAlignment.Center;
+            waiting = U.Card(U.V(6,
+                Center(U.T(L.F("{0}: пока ничего не играет", wanted.Name), 14, weight: FontWeights.SemiBold)),
+                Center(U.Muted("Включите песню там: трек, обложка и кнопки появятся здесь сами.", 12, wrap: true)),
+                open), 12);
+        }
         var panel = U.V(10,
-            Center(U.T(Model.NowPlaying == null ? "Ничего не играет" : "Выберите, откуда играть", 17, weight: FontWeights.SemiBold)),
+            waiting,
+            Center(U.T(Model.WaitingApp != null ? "Или выберите другой сервис" : Model.NowPlaying == null ? "Ничего не играет" : "Выберите, откуда играть", 17, weight: FontWeights.SemiBold)),
             Center(U.Muted("Visor показывает песню из запущенной программы. Поддерживаются эти сервисы: откройте любой и включите музыку.", 12.5, wrap: true)),
             tiles,
             Center(U.Muted("Нет приложения на компьютере: сервис откроется на сайте в браузере, его песня всё равно появится здесь. Подойдёт и любая другая программа, которая показывает песню в регуляторе громкости Windows.", 11, wrap: true)),

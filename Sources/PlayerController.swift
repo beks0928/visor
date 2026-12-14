@@ -162,6 +162,8 @@ final class PlayerController {
     @ObservationIgnored private var arbiter = SourceArbiter()
     @ObservationIgnored private var pollTick = 0
     @ObservationIgnored private var lastWeb: [NowPlaying] = []
+    /// Последняя песня приложения Яндекс Музыки из «Сейчас играет».
+    @ObservationIgnored private var lastYandexApp: NowPlaying?
     /// Для `--now-playing`: какие источники нашёл последний опрос.
     @ObservationIgnored var debugSources = ""
     @ObservationIgnored var webError: String?
@@ -186,6 +188,11 @@ final class PlayerController {
     @ObservationIgnored private var webTabs: [(browser: String, source: MediaSource?, title: String, song: String)] = []
     /// Вместо трека открыт выбор сервиса.
     var showSources = false
+    /// Сервис, выбранный кнопкой, который пока ничего не играет: плеер ждёт его и говорит, где включить песню.
+    var waitingApp: MusicApp? {
+        guard nowPlaying == nil, let preferredApp else { return nil }
+        return MusicApp.all.first { $0.id == preferredApp }
+    }
     /// Вместо трека открыт список устройств Spotify (перенос на телефон).
     var showDevices = false
     /// Вместо трека открыт список плейлистов, которые можно включить.
@@ -317,13 +324,29 @@ final class PlayerController {
                 current = source.id
             }
         }
+        // Приложение Яндекс Музыки управляется только через «Сейчас играет», а macOS помнит лишь последний источник.
+        // Заиграл ролик в браузере, и песня Яндекса пропала бы, а плеер перескочил бы на Spotify на паузе:
+        // пока приложение открыто, его последняя песня остаётся (состояние неизвестно, кнопок нет).
+        if let yandex = found.first(where: { $0.source.id == MediaSource.yandexApp.id && $0.viaSystem }) {
+            lastYandexApp = yandex
+        } else if let cached = lastYandexApp, Self.yandexAppRunning {
+            found.removeAll { $0.source.id == MediaSource.yandexApp.id }
+            var track = cached
+            track.isPlaying = nil
+            track.viaSystem = false
+            found.append(track)
+        } else if !Self.yandexAppRunning {
+            lastYandexApp = nil
+        }
         debugSources = timing.joined(separator: ", ") + "\nfound: " + found.map { "\($0.source.id)=\($0.title)/\(String(describing: $0.isPlaying))" }.joined(separator: ", ")
             + " | current: \(current ?? "nil") | web error: \(webError ?? "нет") | tabs: " + webTabs.map { "\($0.browser):\($0.source?.id ?? "-")" }.joined(separator: ",")
         // Заглушка «приложение Яндекс Музыки» без названия песни в выбор «кто заиграл последним» не входит.
-        let started = arbiter.update(found.filter { $0.source.id != MediaSource.yandexApp.id }, webPolled: includeWeb)
+        // Песня из приложения, которую назвала macOS, входит: иначе после паузы в Яндексе плеер уходил на Spotify.
+        let started = arbiter.update(found.filter { !Self.isYandexStub($0) }, webPolled: includeWeb)
         let paused = await pauseSupplanted(found, started: started)
         found.removeAll { paused.contains($0.source.id) }
         var chosen: NowPlaying?
+        var waiting = false
         if let preferredApp, let ids = MusicApp.all.first(where: { $0.id == preferredApp })?.sourceIDs {
             // Выбранный кнопкой сервис уступает, как только после выбора другой начал играть или его самого остановили.
             let others = found.contains { !ids.contains($0.source.id) && arbiter.started($0.source.id) > preferredAt }
@@ -333,11 +356,14 @@ final class PlayerController {
                 chosen = arbiter.pick(found.filter { ids.contains($0.source.id) })
                 // На паузе он не заслоняет то, что действительно играет.
                 if chosen?.isPlaying == false, found.contains(where: { $0.isPlaying == true }) { chosen = nil }
+                // Выбранный сервис ещё молчит, и больше ничего не играет: плеер ждёт его, а не возвращается
+                // к прежнему сервису на паузе (иначе выбор Яндекса «перекидывал» обратно на Spotify).
+                waiting = chosen == nil && !found.contains { $0.isPlaying == true }
             }
         }
         // После перезапуска Visor свежих отметок нет: тогда последним считается сервис последней песни из истории прослушивания.
         let last = ListeningHistory.shared.entries.first?.sourceID
-        nowPlaying = applyCommandHold(to: applySeekHold(to: chosen ?? arbiter.pick(found, current: current, last: last)))
+        nowPlaying = waiting ? nil : applyCommandHold(to: applySeekHold(to: chosen ?? arbiter.pick(found, current: current, last: last)))
         let summary = found.map { "\($0.source.id)=\(String(describing: $0.isPlaying))@\(Int(arbiter.active($0.source.id).timeIntervalSince1970) % 1000)" }.joined(separator: " ")
         Self.trace.debug("pick \(self.nowPlaying?.source.id ?? "-", privacy: .public) from \(summary, privacy: .public) current=\(current ?? "-", privacy: .public) preferred=\(self.preferredApp ?? "-", privacy: .public) web=\(includeWeb) event=\(event)")
         if let track = nowPlaying, track.isPlaying != false, track.trackKey != lastRecordedKey {
@@ -641,10 +667,45 @@ final class PlayerController {
     /// Открытое, но молчащее приложение: включить музыку (то, что играло последним, или медиатеку).
     func startPlaying(_ source: MediaSource) async {
         guard let name = source.scriptName, Self.isRunning(source.bundleID) else { return }
-        _ = await Shell.osascript("tell application \"\(name)\" to play")
+        if source == .spotify { await resumeSpotify() } else { _ = await Shell.osascript("tell application \"\(name)\" to play") }
         try? await Task.sleep(for: .milliseconds(700))
         await refresh(includeWeb: false)
     }
+
+    /// Spotify на этом Mac. Сначала обычное «играть». Если через секунду он всё ещё стоит, значит, держит песню,
+    /// которая последней играла на телефоне, и сам её не продолжит (так ведёт себя приложение Spotify):
+    /// воспроизведение переносится сюда через Spotify Connect, а без входа та же песня включается заново с того же места.
+    func resumeSpotify() async {
+        _ = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"Spotify\" to play"])
+        if await Self.spotifyPlaying(after: 1) { return }
+        Self.trace.debug("spotify did not resume, trying Connect")
+        // Кнопка продолжает показывать «играет», пока идёт перенос.
+        commandHold = CommandHold(sourceID: MediaSource.spotify.id, playing: true, until: Date().addingTimeInterval(4))
+        if await SpotifyConnect.shared.resumeHere(), await Self.spotifyPlaying(after: 1.5) { return }
+        Self.trace.debug("spotify Connect did not help, replaying the track")
+        _ = await Shell.osascript(Self.replaySpotifyScript, timeout: 5)
+    }
+
+    nonisolated static func spotifyPlaying(after seconds: Double) async -> Bool {
+        try? await Task.sleep(for: .seconds(seconds))
+        return await Shell.osascript("tell application \"Spotify\" to return player state as text", timeout: 2)?.output.contains("playing") == true
+    }
+
+    /// Та же песня заново и сразу на прежнюю секунду.
+    nonisolated static let replaySpotifyScript = """
+    with timeout of 5 seconds
+        tell application "Spotify"
+            set u to spotify url of current track
+            set p to player position
+            play track u
+            repeat 20 times
+                if player state is playing then exit repeat
+                delay 0.1
+            end repeat
+            if p > 1 then set player position to p
+        end tell
+    end timeout
+    """
 
     /// Раздел «Автоматизация» в системных настройках: там включается доступ Visor к Музыке и Spotify.
     static func openAutomationSettings() {
@@ -774,6 +835,9 @@ final class PlayerController {
                 // По кнопке музыка стихает за полсекунды, при прерывании медленнее: не обрывается в обоих случаях.
                 let script = slow ? Self.fadePauseScript(name) : Self.fadePauseScript(name, steps: Self.manualFade.steps, pause: Self.manualFade.pause)
                 _ = await InProcessScripts.queue(name).run(script)
+            } else if command == .playPause, source == .spotify {
+                // Пауза ушла веткой выше: здесь Spotify стоял и его просят играть.
+                await resumeSpotify()
             } else {
                 _ = await Shell.run("/usr/bin/osascript", ["-e", "tell application \"\(name)\" to \(command.rawValue)"])
             }
@@ -827,6 +891,11 @@ final class PlayerController {
     static func isRunning(_ bundleID: String?) -> Bool {
         guard let bundleID else { return false }
         return !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    }
+
+    /// Приложение Яндекс Музыки открыто, а песню macOS не назвала: только имя сервиса.
+    nonisolated static func isYandexStub(_ track: NowPlaying) -> Bool {
+        track.source.id == MediaSource.yandexApp.id && !track.viaSystem && track.title == MediaSource.yandexApp.name && track.album.isEmpty
     }
 
     private static var yandexAppRunning: Bool {

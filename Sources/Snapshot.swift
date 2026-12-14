@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import SwiftUI
+import WebKit
 
 /// Отладочный режим `Visor --snapshot <папка>`: рисует остров в PNG, проверяет сохранение настроек
 /// и разбор событий агентов и выходит. Нужен, чтобы проверять вид без права «запись экрана».
@@ -549,6 +550,71 @@ enum Snapshot {
         return failures.isEmpty
     }
 
+    /// Страница, которая играет как Яндекс Музыка: звук в `<audio>` вне страницы, на странице пустое `<video>`,
+    /// кнопки отданы macOS. Окно Visor должно видеть песню, что она играет, и жать кнопки самого сайта.
+    private static func embeddedPlayerSelfTest() -> Bool {
+        // Звук не играет по-настоящему (скрытая страница его не запустит): `<audio>` вне страницы изображает себя сам,
+        // а перехват видит его, как настоящий, потому что сайт вызывает у него обычный play().
+        let html = """
+        <html><body><video></video><script>
+        window.calls = [];
+        const a = new Audio();
+        HTMLMediaElement.prototype.play.call(a).catch(() => {});
+        let paused = false, time = 30;
+        Object.defineProperty(a, 'paused', { get: () => paused });
+        Object.defineProperty(a, 'ended', { get: () => false });
+        Object.defineProperty(a, 'duration', { get: () => 200 });
+        Object.defineProperty(a, 'currentTime', { get: () => time, set: v => { time = v; } });
+        const ms = navigator.mediaSession;
+        ms.metadata = new MediaMetadata({ title: 'Әдемі', artist: 'Kairat Nurtas' });
+        ms.playbackState = 'playing';
+        ms.setActionHandler('play', () => { calls.push('play'); paused = false; ms.playbackState = 'playing'; });
+        ms.setActionHandler('pause', () => { calls.push('pause'); paused = true; ms.playbackState = 'paused'; });
+        ms.setActionHandler('nexttrack', () => calls.push('next'));
+        ms.setActionHandler('seekto', d => { calls.push('seek:' + d.seekTime); time = d.seekTime; });
+        </script></body></html>
+        """
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.addUserScript(WKUserScript(source: WebPlayer.hookScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 320, height: 200), configuration: config)
+        web.loadHTMLString(html, baseURL: URL(string: "https://music.yandex.kz/"))
+        final class Box: @unchecked Sendable { var value: String?; var done = false }
+        func js(_ script: String) -> String? {
+            let box = Box()
+            web.evaluateJavaScript(script) { value, _ in
+                box.value = (value as? String) ?? (value as? NSNumber)?.stringValue
+                box.done = true
+            }
+            let end = Date().addingTimeInterval(3)
+            while !box.done, Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+            return box.value
+        }
+        func track() -> NowPlaying? { js(WebPlayer.pollScriptForTests).flatMap { WebPlayer.parse($0, service: .yandex) } }
+        var playing: NowPlaying?
+        for _ in 0..<40 {
+            playing = track()
+            if playing?.isPlaying == true { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        let seen = playing?.title == "Әдемі" && playing?.artist == "Kairat Nurtas" && playing?.isPlaying == true && playing?.duration == 200 && playing?.position == 30
+        let probePlaying = js(FastTabs.probeJS)?.hasPrefix("1\t") == true
+        _ = js(WebPlayer.commandScript(.playPause))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        let paused = track()?.isPlaying == false && js("calls.join(',')")?.contains("pause") == true
+        let probePaused = js(FastTabs.probeJS)?.hasPrefix("0\t") == true
+        _ = js(WebPlayer.commandScript(.next))
+        _ = js(WebPlayer.seekScript(1))
+        _ = js(WebPlayer.commandScript(.playPause))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        let calls = js("calls.join(',')") ?? ""
+        let resumed = track()
+        let ok = seen && probePlaying && paused && probePaused && calls == "pause,next,seek:1,play" && resumed?.isPlaying == true && resumed?.position == 1
+        if !ok { print("embedded: seen=\(seen) probe=\(probePlaying)/\(probePaused) paused=\(paused) calls=\(calls) track=\(String(describing: playing))") }
+        _ = js(WebPlayer.commandScript(.playPause))
+        return ok
+    }
+
     private static func mediaSelfTest(renderTo directory: String) -> Bool {
         var failures: [String] = []
         func expect(_ name: String, _ ok: Bool) { if !ok { failures.append(name) } }
@@ -852,6 +918,29 @@ enum Snapshot {
         fullLyrics.state = .found
         save(FullscreenPlayerView(player: player, lyrics: fullLyrics, onClose: {}, fetchLyrics: false).frame(width: 1512, height: 982),
              to: directory + "/media-fullscreen.png")
+        // Выбранный кнопкой сервис ещё молчит: плеер ждёт его и не показывает прежний на паузе.
+        let waiting = PlayerController()
+        waiting.preferredApp = "yandex"
+        expect("выбранный сервис ждёт своей песни", waiting.waitingApp?.id == "yandex" && player.waitingApp == nil)
+        save(frame(MediaPage(model: model, player: waiting, teleprompter: sample, notes: shownNotes, start: .player)), to: directory + "/media-player-waiting.png")
+        expect("окно Visor: звук вне страницы и кнопки сайта", embeddedPlayerSelfTest())
+        // Приложение Яндекс Музыки: после паузы в нём плеер остаётся на Яндексе, а не уходит на Spotify на паузе.
+        let stub = NowPlaying(source: .yandexApp, title: MediaSource.yandexApp.name, artist: "нет названия", album: "", duration: nil, position: nil,
+                              artworkURL: nil, isPlaying: nil, fetchedAt: Date())
+        func yaApp(_ playing: Bool) -> NowPlaying {
+            NowPlaying(source: .yandexApp, title: "Әдемі", artist: "Kairat Nurtas", album: "", duration: 180, position: 5, artworkURL: nil,
+                       isPlaying: playing, fetchedAt: Date(), viaSystem: true)
+        }
+        let spotifyPaused = NowPlaying(source: .spotify, title: "Stronger", artist: "Kanye West", album: "", duration: 300, position: 28,
+                                       artworkURL: nil, isPlaying: false, fetchedAt: Date())
+        var yaArbiter = SourceArbiter()
+        let base = Date()
+        yaArbiter.update([spotifyPaused], now: base)
+        let yaStarted = yaArbiter.update([spotifyPaused, yaApp(true)], now: base.addingTimeInterval(5))
+        yaArbiter.update([spotifyPaused, yaApp(false)], now: base.addingTimeInterval(10))
+        expect("Яндекс Музыка (приложение) на паузе не уступает Spotify на паузе",
+               PlayerController.isYandexStub(stub) && !PlayerController.isYandexStub(yaApp(true))
+               && yaStarted == ["yandex-app"] && yaArbiter.pick([spotifyPaused, yaApp(false)])?.source.id == "yandex-app")
         // Стрелки сдвига текста в шапке текста песни: без поправки и с поправкой +0,5 с.
         if let track = player.nowPlaying {
             let nudgeSuite = "com.beksultan.visor.snapshot.nudge"

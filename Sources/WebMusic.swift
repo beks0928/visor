@@ -271,7 +271,8 @@ enum WebMusic {
         (() => {
           if (navigator.mediaSession && navigator.mediaSession.playbackState === 'paused') return '0';
           const stop = () => { try { \(stop) } catch (e) {} };
-          const media = [...document.querySelectorAll('video, audio')].filter(m => !m.paused);
+          // Окно Visor помнит и звук вне страницы (так играет Яндекс Музыка): он тоже стихает.
+          const media = [...new Set([...document.querySelectorAll('video, audio'), ...(window.__visor ? window.__visor.media : [])])].filter(m => !m.paused);
           if (window.__visorFade) return String(media.length || 1);
           const loud = media.filter(m => !m.muted && m.volume > 0);
           if (!loud.length) { stop(); return String(media.length); }

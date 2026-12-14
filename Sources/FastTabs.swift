@@ -85,11 +85,13 @@ enum FastTabs {
         let song: String
     }
 
-    /// Играет ли страница: по её `<audio>`/`<video>`, у SoundCloud и Яндекса (звук вне страницы) по кнопке паузы.
+    /// Играет ли страница: по её `<audio>`/`<video>` со звуком. У SoundCloud по кнопке плеера, у Яндекса (звук вне страницы,
+    /// а на странице пустое `<video>`) по состоянию, которое сайт сообщает macOS, иначе по кнопке паузы.
     static let probeJS = "(()=>{const ms=navigator.mediaSession;const song=(ms&&ms.metadata&&ms.metadata.title)||'';"
-        + "const v=[...document.querySelectorAll('video,audio')];let p;"
+        + "const v=[...document.querySelectorAll('video,audio')].filter(m=>m.currentSrc||(isFinite(m.duration)&&m.duration>0));let p;"
         + "if(v.length)p=v.some(m=>!m.paused&&!m.ended);"
         + "else if(document.querySelector('.playControls__play'))p=!!document.querySelector('.playControls__play.playing');"
+        + "else if(ms&&(ms.playbackState==='playing'||ms.playbackState==='paused'))p=ms.playbackState==='playing';"
         + "else p=[...document.querySelectorAll('button[aria-label]')].some(b=>['пауза','pause'].includes(b.getAttribute('aria-label').trim().toLowerCase()));"
         + "return (p?'1':'0')+'\\t'+location.href+'\\t'+song})()"
 

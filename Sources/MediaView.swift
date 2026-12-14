@@ -142,10 +142,31 @@ struct PlayerPanel: View {
         }
     }
 
+    /// Выбранный сервис ещё не играет: где включить песню. Без этого плеер показывал бы прежний сервис на паузе.
+    @ViewBuilder
+    private var waitingCard: some View {
+        if let app = player.waitingApp {
+            let installed = app.installedURL != nil
+            VStack(spacing: 6) {
+                Text("\(app.name): пока ничего не играет").font(.system(size: 14, weight: .semibold))
+                Text(installed || app.web == nil ? String(localized: "Включите песню там: трек, обложка и кнопки появятся здесь сами.")
+                                                 : String(localized: "Включите песню в окне «В Visor»: трек, обложка и кнопки появятся здесь сами."))
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 460)
+                Button(installed ? String(localized: "Открыть \(app.name)") : (app.web != nil ? String(localized: "Открыть в Visor") : String(localized: "Открыть сайт"))) {
+                    app.open(onWeb: openInVisor)
+                }
+                .buttonStyle(VisorButtonStyle(kind: .primary))
+            }
+            .padding(12).frame(maxWidth: 520).background(RoundedRectangle(cornerRadius: 12).fill(Palette.card))
+        }
+    }
+
     private var sources: some View {
         VStack(spacing: 10) {
+            waitingCard
             appStatus
-            Text(player.nowPlaying == nil ? String(localized: "Ничего не играет") : String(localized: "Выберите, откуда играть")).font(.system(size: 17, weight: .semibold))
+            Text(player.waitingApp != nil ? String(localized: "Или выберите другой сервис")
+                 : player.nowPlaying == nil ? String(localized: "Ничего не играет") : String(localized: "Выберите, откуда играть")).font(.system(size: 17, weight: .semibold))
             Text("Visor показывает трек из запущенного приложения. Поддерживаются эти сервисы: откройте любой и включите музыку.")
                 .font(.system(size: 12.5)).foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center).frame(maxWidth: 440)

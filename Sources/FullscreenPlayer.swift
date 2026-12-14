@@ -92,6 +92,8 @@ final class FullscreenPlayer {
     func hide() {
         guard let panel else { return }
         self.panel = nil
+        // Остров при показе закрылся, а страницу встроенного плеера тогда не выгрузили: теперь это можно, если она молчит.
+        if !IslandController.shared.model.isOpen { WebPlayer.shared.islandClosed() }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.2
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
