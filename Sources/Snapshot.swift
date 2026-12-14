@@ -1782,12 +1782,25 @@ enum Snapshot {
         UserDefaults(suiteName: suite + ".real")?.removePersistentDomain(forName: suite + ".real")
 
         // Своё время до секунды, шаги «−» и «+», круги таймера, «Повторить» и где таймер живёт.
-        let parsed = TimeFormat.parseDuration("25") == 1500 && TimeFormat.parseDuration("1:30") == 90 && TimeFormat.parseDuration("0:45") == 45
-            && TimeFormat.parseDuration("1:05:00") == 3900 && TimeFormat.parseDuration("90с") == 90 && TimeFormat.parseDuration("90 s") == 90
-            && TimeFormat.parseDuration(" 2.15 ") == 135 && TimeFormat.parseDuration("1:75") == nil && TimeFormat.parseDuration("0") == nil
-            && TimeFormat.parseDuration("abc") == nil && TimeFormat.parseDuration("") == nil && TimeFormat.parseDuration("10:00:00") == nil
-        let steps = CountdownPanel.stepped(90, up: false) == 60 && CountdownPanel.stepped(60, up: false) == 55 && CountdownPanel.stepped(5, up: false) == 5
-            && CountdownPanel.stepped(55, up: true) == 60 && CountdownPanel.stepped(60, up: true) == 120 && CountdownPanel.stepped(1500, up: true) == 1560
+        // Набор на круге: поле минут (две цифры — к секундам), время целиком справа налево, барабаны по кругу.
+        var dial = DialInput()
+        dial.begin(.minutes)
+        var dv = dial.type("1", seconds: 25 * 60 + 30)
+        dv = dial.type("2", seconds: dv)
+        let toSeconds = dv == 12 * 60 + 30 && dial.mode == .seconds
+        dv = dial.type("7", seconds: dv)
+        dv = dial.type("5", seconds: dv)
+        let capped = dv == 12 * 60 + 59
+        dial.begin(.whole)
+        dv = dial.type("1", seconds: 0); dv = dial.type("3", seconds: dv); dv = dial.type("0", seconds: dv)
+        let whole = dv == 90
+        dv = dial.back(seconds: dv)
+        let backed = dv == 13
+        dial.begin(.whole)
+        dv = dial.type("9", seconds: 0); dv = dial.type("0", seconds: dv)
+        let parsed = toSeconds && capped && whole && backed && dv == 90
+        let steps = DialInput.roll(25 * 60, minutes: false, by: -1) == 25 * 60 + 59 && DialInput.roll(0, minutes: true, by: -1) == 99 * 60
+            && DialInput.roll(25 * 60 + 5, minutes: true, by: 1) == 26 * 60 + 5
         let lapper = TimeStore(defaults: defaults)
         lapper.clock = { clock.now }
         lapper.start(seconds: 90, label: String(localized: "Таймер"), kind: .timer)

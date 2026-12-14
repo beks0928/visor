@@ -42,28 +42,6 @@ enum TimeFormat {
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, secs) : String(format: "%02d:%02d", minutes, secs)
     }
 
-    /// Своё время из поля: «25» — минуты, «1:30» — минуты и секунды, «1:05:00» — часы, «90с» или «90s» — секунды.
-    /// От 1 секунды до 10 часов. nil: не понятно.
-    nonisolated static func parseDuration(_ text: String) -> Int? {
-        var value = text.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: ".", with: ":")
-        var unit = 60
-        for suffix in ["сек", "с", "s"] where value.hasSuffix(suffix) {
-            value = String(value.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
-            unit = 1
-            break
-        }
-        let parts = value.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
-        guard !parts.isEmpty, parts.count <= 3, parts.allSatisfy({ $0 != nil && $0! >= 0 }) else { return nil }
-        let numbers = parts.compactMap { $0 }
-        let seconds: Int
-        switch numbers.count {
-        case 1: seconds = numbers[0] * unit
-        case 2: guard unit == 60, numbers[1] < 60 else { return nil }; seconds = numbers[0] * 60 + numbers[1]
-        default: guard unit == 60, numbers[1] < 60, numbers[2] < 60 else { return nil }; seconds = numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
-        }
-        return (1..<36000).contains(seconds) ? seconds : nil
-    }
-
     /// Для таблетки: без ведущего нуля у минут (3:10, а не 03:10), чтобы цифры не спорили с местом.
     static func short(_ seconds: TimeInterval) -> String {
         let text = clock(seconds)
@@ -295,5 +273,63 @@ final class TimeStore {
         } else {
             countdown = saved
         }
+    }
+}
+
+/// Набор времени с клавиатуры на круге таймера. Нажали на минуты или секунды — цифры идут в это поле, две цифры минут
+/// сами переводят к секундам. Нажали на круг — время набирается целиком, цифры въезжают справа (1-3-0 — это 1:30,
+/// лишние секунды переходят в минуты: 0-9-0 — тоже 1:30). Та же логика, что DialInput в Windows-версии.
+struct DialInput: Equatable {
+    enum Field: Equatable { case minutes, seconds, whole }
+
+    private(set) var mode: Field?
+    private var buffer = ""
+
+    /// Наибольшее время на круге: 99:59.
+    static let max = 99 * 60 + 59
+
+    mutating func begin(_ field: Field) {
+        mode = field
+        buffer = ""
+    }
+
+    mutating func end() { mode = nil }
+
+    /// Перейти к другому полю (стрелки, Tab).
+    mutating func switchTo(_ field: Field) {
+        if mode == .minutes || mode == .seconds { begin(field) }
+    }
+
+    mutating func type(_ digit: Character, seconds: Int) -> Int {
+        guard let mode, let n = digit.wholeNumberValue, (0...9).contains(n) else { return seconds }
+        let m = seconds / 60, s = seconds % 60
+        if mode == .whole {
+            buffer = String((buffer + String(digit)).drop { $0 == "0" }.suffix(4))
+            return whole()
+        }
+        buffer = String((buffer + String(digit)).suffix(2))
+        let value = Int(buffer) ?? 0
+        let result = mode == .minutes ? Swift.min(99, value) * 60 + s : m * 60 + Swift.min(59, value)
+        if mode == .minutes, buffer.count == 2 { begin(.seconds) }
+        return result
+    }
+
+    mutating func back(seconds: Int) -> Int {
+        guard let mode else { return seconds }
+        if !buffer.isEmpty { buffer.removeLast() }
+        if mode == .whole { return whole() }
+        let m = seconds / 60, s = seconds % 60, n = Int(buffer) ?? 0
+        return mode == .minutes ? n * 60 + s : m * 60 + n
+    }
+
+    private func whole() -> Int {
+        let digits = String(repeating: "0", count: Swift.max(0, 4 - buffer.count)) + buffer
+        return Swift.min(Self.max, (Int(digits.prefix(2)) ?? 0) * 60 + (Int(digits.suffix(2)) ?? 0))
+    }
+
+    /// Шаг барабана: минуты 0…99 и секунды 0…59 крутятся по кругу, вторая часть не меняется.
+    static func roll(_ seconds: Int, minutes: Bool, by delta: Int) -> Int {
+        let m = seconds / 60, s = seconds % 60
+        return minutes ? ((m + delta) % 100 + 100) % 100 * 60 + s : m * 60 + ((s + delta) % 60 + 60) % 60
     }
 }

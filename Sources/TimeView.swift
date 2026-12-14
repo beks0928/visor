@@ -66,8 +66,6 @@ struct CountdownPanel: View {
     /// Выбранное время в секундах.
     @State private var seconds: Int
     @State private var label: String
-    /// Поле «Свой»: 25, 1:30, 1:05:00 или 90с.
-    @State private var custom: String
     @Namespace private var ring
 
     init(store: TimeStore, kind: Kind) {
@@ -75,13 +73,6 @@ struct CountdownPanel: View {
         self.kind = kind
         _seconds = State(initialValue: kind.presets[0].minutes * 60)
         _label = State(initialValue: kind == .pomodoro ? String(localized: "Фокус") : String(localized: "Таймер"))
-        _custom = State(initialValue: TimeFormat.short(TimeInterval(kind.presets[0].minutes * 60)))
-    }
-
-    /// Шаг кнопок «−» и «+»: минута, а меньше минуты по 5 секунд.
-    nonisolated static func stepped(_ value: Int, up: Bool) -> Int {
-        if up { return min(35999, value < 60 ? min(60, value + 5) : value + 60) }
-        return value > 60 ? max(60, value - 60) : max(5, value - 5)
     }
 
     var body: some View {
@@ -100,7 +91,7 @@ struct CountdownPanel: View {
 
     private var setup: some View {
         HStack(alignment: .center, spacing: 40) {
-            RingGauge(remaining: TimeInterval(seconds), total: TimeInterval(seconds))
+            TimeDial(seconds: $seconds) { label = customLabel }
                 .matchedGeometryEffect(id: "ring", in: ring)
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -126,25 +117,9 @@ struct CountdownPanel: View {
                         .buttonStyle(.plain)
                     }
                 }
-                HStack(spacing: 8) {
-                    Text("Свой").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    stepButton("minus") { setCustom(Self.stepped(seconds, up: false)) }
-                    TextField("мм:сс", text: $custom)
-                        .textFieldStyle(.plain)
-                        .multilineTextAlignment(.center)
-                        .font(.system(size: 13, design: .rounded).monospacedDigit())
-                        .frame(width: 72, height: 30)
-                        .background(Capsule().fill(Palette.card))
-                        .overlay(Capsule().stroke(Palette.cardBorder))
-                        .onChange(of: custom) { _, text in
-                            guard let value = TimeFormat.parseDuration(text), value != seconds else { return }
-                            seconds = value
-                            label = customLabel
-                        }
-                        .onSubmit { store.start(seconds: TimeInterval(seconds), label: label, kind: kind.sub) }
-                        .hint(String(localized: "Своё время"), String(localized: "25 — минуты, 1:30 — минуты и секунды, 1:05:00 — часы. Enter запускает."))
-                    stepButton("plus") { setCustom(Self.stepped(seconds, up: true)) }
-                }
+                Text("Потяните цифры или покрутите колёсиком. Нажмите на минуты или секунды и наберите число, нажмите на круг — время целиком: 1-3-0 — это 1:30.")
+                    .font(.system(size: 11.5)).foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(width: 252, alignment: .leading)
         }
@@ -152,17 +127,10 @@ struct CountdownPanel: View {
 
     private var customLabel: String { kind == .pomodoro ? String(localized: "Свой") : String(localized: "Таймер") }
 
-    private func setCustom(_ value: Int) {
-        seconds = value
-        label = customLabel
-        custom = TimeFormat.short(TimeInterval(value))
-    }
-
     private func choose(_ title: String, _ value: Int) {
         seconds = value
         // У таймера название одно, у помидора — первое слово заготовки («Фокус», «Перерыв»).
         label = kind == .pomodoro ? (title.split(separator: " ").first.map(String.init) ?? title) : String(localized: "Таймер")
-        custom = TimeFormat.short(TimeInterval(value))
     }
 
     // MARK: Таймер запущен
@@ -224,20 +192,185 @@ struct CountdownPanel: View {
                 .hint(String(localized: "Круг"), String(localized: "Запомнить, сколько прошло с прошлого круга. Таймер идёт дальше."), keys: ["L"])
         }
     }
+}
 
-    /// Круг целиком внутри кнопки: нажимается вся площадь, а не только значок.
-    private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .bold))
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(Palette.card))
-                .overlay(Circle().stroke(Palette.cardBorder))
-                .contentShape(Circle())
+/// Круг выбора времени: внутри два барабана, минуты и секунды. Тянуть цифры вверх-вниз, крутить колёсиком или тачпадом,
+/// нажать на минуты или секунды и набрать число, нажать на круг мимо цифр и набрать время целиком (1-3-0 — это 1:30).
+/// Всё работает сразу, ничего не переключается.
+struct TimeDial: View {
+    @Binding var seconds: Int
+    /// Время поменяли руками (а не заготовкой): название становится «Свой».
+    var onEdit: () -> Void = {}
+    @State private var input = DialInput()
+    @FocusState private var focused: Bool
+
+    private func set(_ value: Int) {
+        let value = min(DialInput.max, max(0, value))
+        guard value != seconds else { return }
+        seconds = value
+        onEdit()
+    }
+
+    private func begin(_ field: DialInput.Field) {
+        input.begin(field)
+        focused = true
+    }
+
+    var body: some View {
+        let fraction = Double(seconds % 3600) / 3600
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.16), lineWidth: 9).padding(4.5)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(Palette.accent, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .padding(4.5)
+                .opacity(fraction > 0.001 ? 1 : 0)
+            if input.mode == .whole {
+                Circle().stroke(AgentState.waiting.color, lineWidth: 2).padding(-7)
+            }
+            HStack(spacing: 2) {
+                TimeDrum(value: seconds / 60, count: 100, highlighted: input.mode == .minutes,
+                         step: { set(DialInput.roll(seconds, minutes: true, by: $0)) }, tap: { begin(.minutes) })
+                Text(":").font(.system(size: 34, weight: .semibold, design: .rounded)).opacity(0.55).padding(.bottom, 4)
+                TimeDrum(value: seconds % 60, count: 60, highlighted: input.mode == .seconds,
+                         step: { set(DialInput.roll(seconds, minutes: false, by: $0)) }, tap: { begin(.seconds) })
+            }
         }
-        .buttonStyle(.plain)
-        .hint(symbol == "plus" ? String(localized: "Прибавить минуту") : String(localized: "Убавить минуту"))
-        .accessibilityLabel(symbol == "plus" ? String(localized: "Больше") : String(localized: "Меньше"))
+        .frame(width: 196, height: 196)
+        .contentShape(Circle())
+        // Нажатие на круг мимо цифр: набирать время целиком.
+        .onTapGesture { begin(.whole) }
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onChange(of: focused) { _, now in if !now { input.end() } }
+        .onKeyPress(phases: .down) { press in key(press) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "Время таймера"))
+        .accessibilityValue(TimeFormat.short(TimeInterval(seconds)))
+        .accessibilityAdjustableAction { direction in
+            set(DialInput.roll(seconds, minutes: false, by: direction == .increment ? 1 : -1))
+        }
+    }
+
+    private func key(_ press: KeyPress) -> KeyPress.Result {
+        guard let mode = input.mode else { return .ignored }
+        if let digit = press.characters.first, digit.isASCII, digit.isNumber, press.modifiers.isEmpty {
+            var next = input
+            let value = next.type(digit, seconds: seconds)
+            input = next
+            set(value)
+            return .handled
+        }
+        switch press.key {
+        case .upArrow, .downArrow:
+            set(DialInput.roll(seconds, minutes: mode == .minutes, by: press.key == .upArrow ? 1 : -1))
+        case .rightArrow:
+            input.switchTo(.seconds)
+        case .leftArrow:
+            input.switchTo(.minutes)
+        case .tab:
+            input.switchTo(press.modifiers.contains(.shift) ? .minutes : .seconds)
+        case .delete:
+            var next = input
+            let value = next.back(seconds: seconds)
+            input = next
+            set(value)
+        case .return, .escape:
+            input.end()
+            focused = false
+        default:
+            return .ignored
+        }
+        return .handled
+    }
+}
+
+/// Барабан: пять строк, звучащая посередине. Тянется за мышью, крутится колёсиком и тачпадом, нажатие — ввод цифр.
+private struct TimeDrum: View {
+    let value: Int
+    let count: Int
+    let highlighted: Bool
+    let step: (Int) -> Void
+    let tap: () -> Void
+    @State private var offset: CGFloat = 0
+    @State private var lastY: CGFloat = 0
+    @State private var moved = false
+    @Environment(\.snapshotMode) private var snapshotMode
+
+    private static let row: CGFloat = 40
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(-2...2, id: \.self) { i in
+                Text(String(format: "%02d", (value + i + count) % count))
+                    .font(.system(size: i == 0 ? 44 : 24, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(i == 0 ? Palette.text : Palette.muted)
+                    .contentTransition(.numericText(value: Double(value)))
+                    .frame(height: Self.row)
+            }
+        }
+        .animation(.snappy(duration: 0.18), value: value)
+        .offset(y: offset)
+        .frame(width: 72, height: Self.row * 3)
+        .clipped()
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.32),
+                                     .init(color: .black, location: 0.68), .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(highlighted ? AgentState.waiting.color.opacity(0.2) : .clear))
+        .contentShape(Rectangle())
+        // Колёсико ловит невидимый вид AppKit; в снимках его нет (ImageRenderer такие виды не рисует).
+        .background { if !snapshotMode { ScrollWheel { delta in step(delta) } } }
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { g in
+                if !moved, abs(g.translation.height) < 4 { return }
+                moved = true
+                offset += (g.translation.height - lastY) * 1.5
+                lastY = g.translation.height
+                while offset >= Self.row { offset -= Self.row; step(-1) }
+                while offset <= -Self.row { offset += Self.row; step(1) }
+            }
+            .onEnded { _ in
+                if !moved { tap() }
+                withAnimation(.easeOut(duration: 0.18)) { offset = 0 }
+                moved = false
+                lastY = 0
+            })
+    }
+}
+
+/// Колёсико мыши и тачпад над видом: шаг ±1 на каждую щёлку колеса или на 28 точек тачпада.
+private struct ScrollWheel: NSViewRepresentable {
+    let onStep: (Int) -> Void
+
+    func makeNSView(context: Context) -> CatcherView { CatcherView() }
+
+    func updateNSView(_ view: CatcherView, context: Context) { view.onStep = onStep }
+
+    final class CatcherView: NSView {
+        var onStep: ((Int) -> Void)?
+        private var monitor: Any?
+        private var acc: CGFloat = 0
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self, event.window === self.window, self.bounds.contains(self.convert(event.locationInWindow, from: nil)) else { return event }
+                if event.hasPreciseScrollingDeltas {
+                    self.acc += event.scrollingDeltaY
+                    while abs(self.acc) >= 28 { let s: CGFloat = self.acc > 0 ? 1 : -1; self.acc -= s * 28; self.onStep?(s > 0 ? -1 : 1) }
+                } else if event.scrollingDeltaY != 0 {
+                    self.onStep?(event.scrollingDeltaY > 0 ? -1 : 1)
+                }
+                return nil
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
