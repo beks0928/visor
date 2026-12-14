@@ -173,4 +173,60 @@ public sealed class TimeStoreTests : IDisposable
         store.Reset();
         Assert.Equal(4, changes);
     }
+
+    [Fact]
+    public void LapsAgainAndWhereTheTimerLives()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var store = new TimeStore(null, () => now);
+        store.Start(90, "Таймер", TimeSub.Timer);
+        now = now.AddSeconds(20);
+        store.Lap();
+        now = now.AddSeconds(15);
+        store.Lap();
+        store.Lap();
+        Assert.Equal([20.0, 15.0], store.Countdown!.Laps);
+        Assert.Equal(TimeSub.Timer, TimeStore.Sub(store.Countdown!));
+        now = now.AddSeconds(10);
+        store.Again();
+        Assert.Null(store.Countdown!.Laps);
+        Assert.Equal(90, store.Remaining(now), 3);
+        Assert.Equal(TimeSub.Pomodoro, TimeStore.Sub(new Countdown(60, "Фокус")));
+        Assert.Equal(TimeSub.Pomodoro, TimeStore.Sub(new Countdown(60, "Свой", Kind: "Pomodoro")));
+        Assert.Equal("3:10", TimeFormat.Short(190));
+        Assert.Equal("18:42", TimeFormat.Short(1122));
+        Assert.Equal("1:10:10", TimeFormat.Short(4210));
+    }
+
+    [Fact]
+    public void DialTyping()
+    {
+        var input = new DialInput();
+        // Поле минут: две цифры, потом само переходит к секундам.
+        input.Begin(DialInput.Field.Minutes);
+        var v = input.Type('1', 25 * 60 + 30);
+        Assert.Equal(1 * 60 + 30, v);
+        v = input.Type('2', v);
+        Assert.Equal(12 * 60 + 30, v);
+        Assert.Equal(DialInput.Field.Seconds, input.Mode);
+        v = input.Type('7', v);
+        v = input.Type('5', v);
+        Assert.Equal(12 * 60 + 59, v);
+        // Время целиком: цифры въезжают справа, лишние секунды переходят в минуты.
+        input.Begin(DialInput.Field.Whole);
+        v = input.Type('1', 0);
+        v = input.Type('3', v);
+        v = input.Type('0', v);
+        Assert.Equal(90, v);
+        v = input.Back(v);
+        Assert.Equal(13, v);
+        input.Begin(DialInput.Field.Whole);
+        v = input.Type('9', 0);
+        v = input.Type('0', v);
+        Assert.Equal(90, v);
+        // Барабаны крутятся по кругу.
+        Assert.Equal(25 * 60 + 59, TimeDialRules.Roll(25 * 60, minutes: false, -1));
+        Assert.Equal(99 * 60, TimeDialRules.Roll(0, minutes: true, -1));
+        Assert.Equal(26 * 60 + 5, TimeDialRules.Roll(25 * 60 + 5, minutes: true, 1));
+    }
 }

@@ -368,7 +368,8 @@ public sealed class IslandUxTests
         var timer = On(IslandTab.Time) with { TimeSub = TimeSub.Timer };
         Assert.Equal(IslandCommand.TimerMain, Key(IslandKey.Space, timer));
         Assert.Equal(IslandCommand.TimerReset, Key(IslandKey.R, timer));
-        Assert.Equal(IslandCommand.None, Key(IslandKey.L, timer));
+        // L отмечает круг и у таймера, как у секундомера.
+        Assert.Equal(IslandCommand.TimerLap, Key(IslandKey.L, timer));
         var stopwatch = timer with { TimeSub = TimeSub.Stopwatch };
         Assert.Equal(IslandCommand.StopwatchToggle, Key(IslandKey.Space, stopwatch));
         Assert.Equal(IslandCommand.StopwatchLap, Key(IslandKey.L, stopwatch));

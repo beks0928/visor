@@ -194,6 +194,8 @@ internal sealed class MediaPage : Page
             MediaSub.Teleprompter => Teleprompter(),
             _ => Notes(),
         };
+        // Плеер и телесуфлёр без своей прокрутки листаются целиком; у текста песни и заметок она своя.
+        if (_sub == MediaSub.Teleprompter || (_sub == MediaSub.Player && !_showLyrics)) body = U.ScrollFit(body);
         Host.Content = U.TopFill(head, body, 10);
     }
 

@@ -45,7 +45,8 @@ public sealed class IslandTests
         store.Start(600, "Фокус");
         now = now.AddSeconds(450);
         var pill = Pills.Items(new PillInputs(now, DateTime.Now, store), new HashSet<string>()).Single(p => p.Kind == PillKind.Timer);
-        Assert.Equal("02:30", pill.Text);
+        // Без ведущего нуля у минут, как на Mac.
+        Assert.Equal("2:30", pill.Text);
         Assert.Equal(0.25, pill.Fraction, 6);
         Assert.True(pill.Warn);
         store.Pause();

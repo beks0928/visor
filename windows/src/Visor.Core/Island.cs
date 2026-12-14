@@ -315,7 +315,7 @@ public static class Pills
         if (x.Timer.Countdown is { } c)
         {
             var left = x.Timer.Remaining(x.Now);
-            items.Add(new PillState(PillKind.Timer, x.Timer.IsFinished ? "готово" : TimeFormat.Clock(left),
+            items.Add(new PillState(PillKind.Timer, x.Timer.IsFinished ? "готово" : TimeFormat.Short(left),
                 Fraction: c.Total > 0 ? Math.Clamp(left / c.Total, 0, 1) : 0, Warn: x.Timer.IsWarning(x.Now), Dim: x.Timer.IsPaused));
         }
         if (x.Stopwatch is { Running: true } sw)

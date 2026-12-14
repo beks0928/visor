@@ -22,7 +22,7 @@ internal sealed class OnboardingPage(IslandWindow window) : Page
             Refresh();
         }, tip: "Включить все вкладки сразу.");
         var done = U.Btn("Готово", window.FinishOnboarding, "Primary", "Включить выбранные вкладки.");
-        Host.Content = U.V(12, head, grid, U.Row(new Border(), all, done));
+        Host.Content = U.ScrollFit(U.V(12, head, grid, U.Row(new Border(), all, done)));
     }
 
     private Border Card(Onboarding.Card card, bool selected)

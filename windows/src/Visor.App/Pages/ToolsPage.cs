@@ -65,7 +65,7 @@ internal sealed class ToolsPage : Page
             _sub = s;
             Refresh();
         });
-        Host.Content = U.TopFill(subs, _sub == ToolsSub.Line ? Line() : TranslateView(), 12);
+        Host.Content = U.TopFill(subs, U.ScrollFit(_sub == ToolsSub.Line ? Line() : TranslateView()), 12);
     }
 
     // Строка

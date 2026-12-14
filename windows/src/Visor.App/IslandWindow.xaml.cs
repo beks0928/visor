@@ -70,7 +70,7 @@ public partial class IslandWindow : Window
         _frame.Tick += (_, _) => OnFrame();
         SourceInitialized += (_, _) => OnSourceInitialized();
         SizeChanged += (_, _) => Reposition();
-        Deactivated += (_, _) => { if (S.Prefs.CloseOnOutsideClick && !_holdOpen) Collapse(); };
+        Deactivated += (_, _) => { if (S.Prefs.CloseOnOutsideClick && !_holdOpen && !TimerHolds) Collapse(); };
         PreviewKeyDown += OnKey;
         PreviewMouseDown += (_, _) => HintCenter.Dismiss();
         PreviewMouseWheel += (_, _) => HintCenter.Dismiss();
@@ -86,6 +86,7 @@ public partial class IslandWindow : Window
         };
         WireClosedBar();
         S.Agents.NeedsAnswer += () => Expand(IslandTab.Agents);
+        S.Timer.Finished += TimerFinished;
         Updater.PromptRequested += ExpandForQuestion;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         Loaded += (_, _) =>
@@ -318,6 +319,17 @@ public partial class IslandWindow : Window
         Activate();
         Focus();
     }
+
+    /// <summary>Время вышло: остров раскрывается сам на этом таймере с кнопкой «Выключить». Клавиатуру у вашего окна
+    /// не забирает. Пока таймер не выключат, остров не сворачивается ни сам, ни от клика мимо (см. TimerHolds).</summary>
+    private void TimerFinished()
+    {
+        if (_snapshot) return;
+        if (S.Timer.Countdown is { } countdown && PageFor(IslandTab.Time) is TimePage time) time.Show(TimeStore.Sub(countdown));
+        Expand(IslandTab.Time, activate: false);
+    }
+
+    private bool TimerHolds => _isOpen && _page == IslandPageKind.None && S.Prefs.Tab == IslandTab.Time && S.Timer.IsFinished;
 
     /// <summary>Остров раскрывается сам, чтобы вопрос увидели. Фокус у текущей программы не отбирается.</summary>
     private void ExpandForQuestion()
@@ -701,6 +713,8 @@ public partial class IslandWindow : Window
     private void OnFrame()
     {
         var now = DateTime.UtcNow;
+        // Время вышло: таблетка мигает красным.
+        if (_alarmPill && _blinkPhase != (now.Millisecond < 500)) PaintPillFill();
         var second = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (_isOpen && _refreshPending && Mouse.Captured == null) Refresh();
         if (second != _lastSecond)
@@ -726,7 +740,7 @@ public partial class IslandWindow : Window
             // Курсор ушёл с острова: через N секунд он сворачивается сам, если в нём ничего не пишут и не тянут.
             var busy = Keyboard.FocusedElement is TextBoxBase or PasswordBox || _menu?.IsOpen == true || Mouse.Captured != null;
             if (IsMouseOver) _holdOpen = false;
-            if (IsMouseOver || busy || _holdOpen) _mouseInsideAt = now;
+            if (IsMouseOver || busy || _holdOpen || TimerHolds) _mouseInsideAt = now;
             else if (S.Prefs.AutoCloseSeconds > 0 && (now - _mouseInsideAt).TotalSeconds > S.Prefs.AutoCloseSeconds) Collapse();
         }
         else if (Eye.IsVisible && !_barDragging) UpdateEye();
@@ -859,15 +873,47 @@ public partial class IslandWindow : Window
 
     private static bool IsTyping(Page page) => Keyboard.FocusedElement is TextBoxBase or PasswordBox && page.View.IsKeyboardFocusWithin;
 
+    private bool _alarmPill;
+    private PillState? _timerPill;
+    private bool? _blinkPhase;
+
+    /// <summary>Фон таблетки таймера: светлая часть слева — сколько осталось. Время вышло — красная, мигает раз в полсекунды.</summary>
+    private void PaintPillFill()
+    {
+        if (!_alarmPill && _timerPill == null) { Pill.Background = U.Res("Card"); _blinkPhase = null; return; }
+        var on = DateTime.UtcNow.Millisecond < 500;
+        _blinkPhase = on;
+        Color tint;
+        double fraction, alpha;
+        if (_alarmPill) { tint = Color.FromRgb(0xFF, 0x6B, 0x6B); fraction = 1; alpha = on ? 0.32 : 0.08; }
+        else
+        {
+            var p = _timerPill!;
+            tint = p.Warn ? Color.FromRgb(0xFF, 0xB5, 0x54) : Colors.White;
+            fraction = Math.Clamp(p.Fraction, 0, 1);
+            alpha = p.Dim ? 0.08 : p.Warn ? 0.24 : 0.13;
+        }
+        var lit = Color.FromArgb((byte)(alpha * 255), tint.R, tint.G, tint.B);
+        var rest = Color.FromArgb((byte)(0.06 * 255), 255, 255, 255);
+        Pill.Background = new LinearGradientBrush(new GradientStopCollection
+        {
+            new(lit, 0), new(lit, fraction), new(rest, fraction), new(rest, 1),
+        }, new Point(0, 0.5), new Point(1, 0.5));
+    }
+
     private void DrawPill(PillState pill, int count)
     {
         var timer = pill.Kind is PillKind.Timer;
-        PillTimer.Visibility = timer ? Visibility.Visible : Visibility.Collapsed;
+        // Таймер как на Mac: значок и время крупно, шкалой служит сама таблетка (светлая часть — сколько осталось).
+        // Кольцо с мелкой цифрой внутри больше не рисуется. Время вышло — таблетка красная и мигает.
+        PillTimer.Visibility = Visibility.Collapsed;
+        _alarmPill = pill.Kind is PillKind.Alarm || (timer && S.Timer.IsFinished);
         PillDot.Visibility = pill.Color != null ? Visibility.Visible : Visibility.Collapsed;
         if (pill.Color != null) PillDot.Fill = U.Hex(pill.Color);
         var glyph = pill.Kind switch
         {
-            PillKind.Clock => "",
+            PillKind.Clock => "\uE823",
+            PillKind.Timer => pill.Dim ? "\uE769" : "\uE916",
             PillKind.Stopwatch => "",
             PillKind.Meeting => "",
             PillKind.Music => pill.Playing ? "" : "",
@@ -879,12 +925,15 @@ public partial class IslandWindow : Window
             _ => "",
         };
         PillIcon.Text = glyph;
-        PillIcon.Visibility = glyph.Length > 0 && !timer ? Visibility.Visible : Visibility.Collapsed;
+        PillIcon.Visibility = glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         PillIcon.Foreground = pill.Kind switch
         {
             PillKind.Battery => U.Res("Error"),
             PillKind.Update => U.Res("Done"),
-            PillKind.Alarm => U.Res("Waiting"),
+            PillKind.Alarm => U.Res("Error"),
+            PillKind.Timer when S.Timer.IsFinished => U.Res("Error"),
+            PillKind.Timer when pill.Warn => U.Res("Waiting"),
+            PillKind.Timer when pill.Dim => U.Res("Muted"),
             PillKind.Message when pill.Color != null => U.Hex(pill.Color),
             _ => Brushes.White,
         };
@@ -892,12 +941,14 @@ public partial class IslandWindow : Window
         // Строки таблетки собраны в коде по-русски; песня, встреча и сообщение — чужой текст, он не переводится.
         PillText.Text = pill.Kind is PillKind.Music or PillKind.Meeting or PillKind.Message ? pill.Text : L.T(pill.Text);
         PillText.MaxWidth = pill.Kind is PillKind.Music or PillKind.Meeting ? 110 : pill.Kind == PillKind.Message ? 320 : double.PositiveInfinity;
-        PillText.Foreground = pill.Dim ? U.Res("Muted") : Brushes.White;
-        PillText.FontSize = pill.Kind == PillKind.Clock ? 12 : 11.5;
+        PillText.Foreground = pill.Dim ? U.Res("Muted") : _alarmPill ? U.Res("Error") : timer && pill.Warn ? U.Res("Waiting") : Brushes.White;
+        PillText.FontSize = pill.Kind is PillKind.Clock or PillKind.Timer ? 12 : 11.5;
+        _timerPill = timer ? pill : null;
+        PaintPillFill();
         PillRing.Fraction = pill.Fraction;
         PillRing.Stroke = pill.Warn ? U.Res("Waiting") : Brushes.White;
         PillMinutes.Text = timer ? ((int)Math.Ceiling(S.Timer.Remaining(DateTimeOffset.UtcNow) / 60)).ToString() : "";
-        Pill.BorderBrush = pill.Warn ? U.Hex("#B3FFB554") : U.Res("CardBorder");
+        Pill.BorderBrush = _alarmPill ? U.Hex("#99FF6B6B") : pill.Warn ? U.Hex("#B3FFB554") : U.Res("CardBorder");
 
         // Точки справа: сколько таблеток в ротации и какая сейчас.
         PillDots.Children.Clear();

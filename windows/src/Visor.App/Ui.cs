@@ -161,6 +161,18 @@ public static class U
         Focusable = false,
     };
 
+    /// <summary>Прокрутка для страницы без своей. Пока всё помещается, содержимое растянуто на всю высоту
+    /// (центрирование по вертикали работает как раньше), а не помещается — листается колёсиком и тачпадом.
+    /// Раньше такие страницы на маленьком экране или с крупным размером острова просто обрезались снизу.</summary>
+    public static ScrollViewer ScrollFit(UIElement content)
+    {
+        var holder = new Grid();
+        holder.Children.Add(content);
+        var scroll = Scroll(holder);
+        holder.SetBinding(FrameworkElement.MinHeightProperty, new System.Windows.Data.Binding(nameof(ScrollViewer.ViewportHeight)) { Source = scroll });
+        return scroll;
+    }
+
     public static Ellipse Dot(Brush color, double size = 9) => new() { Width = size, Height = size, Fill = color, VerticalAlignment = VerticalAlignment.Center };
     public static Ellipse Dot(string hex, double size = 9) => Dot(Hex(hex), size);
 

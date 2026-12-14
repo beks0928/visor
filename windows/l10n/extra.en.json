@@ -441,5 +441,9 @@
  "Играть или пауза (пробел)": "Play or pause (Space)",
  "Песня на весь экран: обложка и текст песни. Выйти: Esc.": "Song on full screen: cover art and lyrics. Esc to exit.",
  "Диктовка, звонок, голосовое: музыка медленно стихает и потом играет дальше": "Dictation, calls, voice messages: music fades out slowly and then keeps playing",
- "Visor не запустился: {0}\n\nПодробности записаны в {1}": "Visor failed to start: {0}\n\nDetails are saved in {1}"
+ "Visor не запустился: {0}\n\nПодробности записаны в {1}": "Visor failed to start: {0}\n\nDetails are saved in {1}",
+ "Время таймера": "Timer time",
+ "Поставить {0} мин.": "Set {0} min.",
+ "Секунды": "Seconds",
+ "Потяните цифры или покрутите колёсиком. Нажмите на минуты или секунды и наберите число, нажмите на круг — время целиком: 1-3-0 — это 1:30.": "Drag the digits or turn the wheel. Click minutes or seconds and type a number, click the ring to type the whole time: 1-3-0 is 1:30."
 }

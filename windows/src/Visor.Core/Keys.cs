@@ -64,7 +64,7 @@ public enum IslandCommand
     Allow, Always, Deny,
     PlayPause, NextTrack, PreviousTrack, SeekForward, SeekBack,
     PrompterToggle, PrompterRewind, PrompterFaster, PrompterSlower,
-    TimerMain, TimerReset, StopwatchToggle, StopwatchLap, StopwatchReset,
+    TimerMain, TimerReset, TimerLap, StopwatchToggle, StopwatchLap, StopwatchReset,
     ShelfSelectAll, ShelfRemove, ShelfOpen,
 }
 
@@ -180,6 +180,7 @@ public static class KeyRouter
                     {
                         IslandKey.Space => IslandCommand.TimerMain,
                         IslandKey.R => IslandCommand.TimerReset,
+                        IslandKey.L => IslandCommand.TimerLap,
                         _ => IslandCommand.None,
                     },
                     TimeSub.Stopwatch => key switch
