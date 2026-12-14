@@ -2598,6 +2598,8 @@ enum Snapshot {
         expect("остров в руке капсула, а не полоса во всю длину",
                probe.home > 300 && probe.sizes.count == 8 && probe.sizes.suffix(5).allSatisfy { $0.width <= 216 && $0.height == EdgeDock.thickness }
                && probe.pill.width >= 56 && probe.pill.width < 200)
+        print("ux: Esc при перетаскивании: вернулся \(probe.escReturned), записал место \(probe.escPlaced), дальше не едет \(probe.escIgnoresDrag)")
+        expect("Esc возвращает остров на прежнее место", probe.escReturned && !probe.escPlaced && probe.escIgnoresDrag)
         expect("остров идёт за курсором и встаёт к краю",
                !probe.clickStartsDrag && probe.steps >= 6 && probe.placed
                && abs(probe.landed.minX - probe.expected.minX) < 1 && abs(probe.landed.minY - probe.expected.minY) < 1)

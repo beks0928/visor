@@ -334,6 +334,10 @@ final class IslandController {
                 offset = CGSize(width: panel.frame.midX - mouse.x, height: panel.frame.midY - mouse.y)
             }
             drag = offset
+            dragOrigin = panel.frame
+            // Esc во время перетаскивания отменяет его. Клавиши идут активной программе, поэтому на время перетаскивания
+            // клавиатура у Visor; после него возвращается туда, где была.
+            if !CommandLine.arguments.contains("--snapshot") { focusForTyping() }
             // Вид меняется через модель, без пересборки окна: иначе жест перетаскивания оборвался бы.
             model.floating = true
             model.dockEdge = nil
@@ -351,6 +355,31 @@ final class IslandController {
         if !CommandLine.arguments.contains("--snapshot") { overlay.show(target, area: screen.visibleFrame, screen: screen) }
     }
 
+    /// Где было окно острова, когда его взяли: туда он возвращается по Esc.
+    private var dragOrigin: NSRect?
+    /// Перетаскивание отменили по Esc, а кнопка мыши ещё зажата.
+    private var dragCancelled = false
+
+    /// Esc во время перетаскивания: свет гаснет, капсула долетает обратно на прежнее место (к краю или к вырезу),
+    /// и остров принимает прежний вид. Место в настройках не меняется.
+    private func cancelDrag() {
+        guard let panel, drag != nil else { return }
+        let origin = dragOrigin ?? frame(open: false)
+        drag = nil
+        dragOrigin = nil
+        dragCancelled = true
+        overlay.hide()
+        let size = panel.frame.size
+        let back = NSRect(x: origin.midX - size.width / 2, y: origin.midY - size.height / 2, width: size.width, height: size.height)
+        settling = true
+        glide(from: panel.frame, to: back) { [weak self] in
+            guard let self else { return }
+            settling = false
+            relayout()
+        }
+        releaseFocus()
+    }
+
     /// Сколько раз остров подвинули за курсором (для самопроверки).
     private var dragSteps = 0
 
@@ -363,14 +392,22 @@ final class IslandController {
     /// в капсулу), а размер окна, изменённый внутри его обработчика, SwiftUI возвращал прежним: остров, взятый с выреза,
     /// оставался во всю свою длину. `location` — точка события в окне. true: событие забрано и до SwiftUI не доходит,
     /// поэтому после перетаскивания остров не раскрывается как от клика.
-    private func trackDrag(_ type: NSEvent.EventType, windowNumber: Int, location: CGPoint) -> Bool {
+    private func trackDrag(_ type: NSEvent.EventType, windowNumber: Int, location: CGPoint, keyCode: UInt16 = 0) -> Bool {
         switch type {
+        case .keyDown:
+            // Esc: остров возвращается туда, откуда его взяли.
+            guard keyCode == 53, drag != nil else { return false }
+            cancelDrag()
+            return true
         case .leftMouseDown:
             pressPoint = nil
+            dragCancelled = false
             guard let panel, windowNumber == panel.windowNumber, !model.isOpen, !settling else { return false }
             pressPoint = panel.convertPoint(toScreen: location)
             return false
         case .leftMouseDragged:
+            // Перетаскивание отменили по Esc: пока кнопку не отпустят, остров за курсором не едет.
+            if dragCancelled { return true }
             if drag != nil {
                 dragChanged()
                 return true
@@ -382,6 +419,11 @@ final class IslandController {
             return drag != nil
         case .leftMouseUp:
             pressPoint = nil
+            // После отмены отпущенная кнопка не считается кликом: остров не раскрывается.
+            if dragCancelled {
+                dragCancelled = false
+                return true
+            }
             guard drag != nil else { return false }
             dragEnded()
             return true
@@ -394,9 +436,10 @@ final class IslandController {
 
     private func installDragMonitor() {
         guard dragMonitor == nil else { return }
-        dragMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+        dragMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .keyDown]) { [weak self] event in
             let type = event.type, number = event.windowNumber, location = event.locationInWindow
-            let taken = MainActor.assumeIsolated { self?.trackDrag(type, windowNumber: number, location: location) ?? false }
+            let key = type == .keyDown ? event.keyCode : 0
+            let taken = MainActor.assumeIsolated { self?.trackDrag(type, windowNumber: number, location: location, keyCode: key) ?? false }
             return taken ? nil : event
         }
     }
@@ -423,6 +466,10 @@ final class IslandController {
         var expected = NSRect.zero
         /// Клик без сдвига перетаскиванием не считается.
         var clickStartsDrag = false
+        /// Esc посреди перетаскивания: остров вернулся на прежнее место, место не записано, дальше за курсором не едет.
+        var escReturned = false
+        var escPlaced = false
+        var escIgnoresDrag = false
     }
 
     /// Самопроверка на настоящем окне острова (прозрачном): его берут с выреза, ведут и отпускают.
@@ -481,6 +528,34 @@ final class IslandController {
             // Курсор оказался над вырезом: остров вернулся бы на него, окно остаётся там, где его отпустили.
             probe.expected = probe.landed
         }
+        // Esc: взяли с прежнего места, повели, нажали Esc, повели ещё и отпустили.
+        relayout()
+        spin(0.2)
+        let before = panel.frame
+        let placedFirst = probe.placed
+        probe.placed = false
+        send(.leftMouseDown, start)
+        spin(0.03)
+        for step in 1...4 {
+            send(.leftMouseDragged, CGPoint(x: start.x + CGFloat(step) * 30, y: start.y - CGFloat(step) * 20))
+            spin(0.03)
+        }
+        if let esc = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                      windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                      isARepeat: false, keyCode: 53) {
+            NSApp.sendEvent(esc)
+        }
+        spin(0.03)
+        let steps = dragSteps
+        send(.leftMouseDragged, CGPoint(x: start.x + 200, y: start.y - 200))
+        spin(0.03)
+        probe.escIgnoresDrag = dragSteps == steps && drag == nil
+        send(.leftMouseUp, CGPoint(x: start.x + 200, y: start.y - 200))
+        spin(EdgeDock.settle + 0.35)
+        probe.escPlaced = probe.placed
+        probe.placed = placedFirst
+        probe.escReturned = abs(panel.frame.minX - before.minX) < 1 && abs(panel.frame.minY - before.minY) < 1
+            && abs(panel.frame.width - before.width) < 1 && !model.isOpen
         removeDragMonitor()
         placeProbe = nil
         drag = nil
@@ -500,7 +575,9 @@ final class IslandController {
     func dragEnded() {
         guard let panel, let offset = drag else { return }
         drag = nil
+        dragOrigin = nil
         overlay.hide()
+        releaseFocus()
         let mouse = NSEvent.mouseLocation
         let (target, screen) = dockTarget(center: CGPoint(x: mouse.x + offset.width, y: mouse.y + offset.height))
         if target.home {
