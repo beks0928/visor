@@ -12,7 +12,7 @@ namespace Visor.App;
 
 /// <summary>Песня на весь экран, как у плееров из Instagram (FullscreenPlayer на Mac): слева сервис, название, исполнитель,
 /// обложка, время и кнопки на полупрозрачном «стекле», справа текст песни — предыдущая, звучащая и следующая строки.
-/// Фон — размытая обложка. Esc выходит, пробел ставит на паузу, стрелки перематывают на 10 секунд.</summary>
+/// Фон — размытая обложка. Esc выходит, пробел ставит на паузу, клавиши ← → перематывают на 10 секунд.</summary>
 internal sealed class FullscreenPlayer : Window
 {
     private static FullscreenPlayer? _shown;
@@ -231,10 +231,10 @@ internal sealed class FullscreenPlayer : Window
         if (track.Live)
         {
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => Skip(-10), L.T("Назад на 10 секунд (←)")));
+            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => _ = S.Media.Previous(), L.T("Предыдущая песня")));
             _playGlyph.Text = track.IsPlaying == true ? "" : "";
             buttons.Children.Add(Control(_playGlyph, () => _ = S.Media.TogglePlay(), L.T("Играть или пауза (пробел)")).Margin(26, 0, 26, 0));
-            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => Skip(10), L.T("Вперёд на 10 секунд (→)")));
+            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => _ = S.Media.Next(), L.T("Следующая песня")));
             stack.Children.Add(Glass(buttons, 29, new Thickness(26, 7, 26, 7)).Margin(0, 22, 0, 0));
         }
         _left.Children.Add(stack);
@@ -280,7 +280,7 @@ internal sealed class FullscreenPlayer : Window
         _remaining.Text = "−" + TrackInfo.Format(Math.Max(0, duration - position));
     }
 
-    /// <summary>Стрелки: на 10 секунд назад или вперёд. Где перематывать нельзя, они по-прежнему переключают песни.</summary>
+    /// <summary>Клавиши ← →: на 10 секунд назад или вперёд. Где перематывать нельзя, они переключают песни. Кнопки на экране всегда переключают песни.</summary>
     private static void Skip(double delta)
     {
         if (S.Media.Track is { CanSeek: true, Duration: { } duration } track)

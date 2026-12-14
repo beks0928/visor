@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.25"
-    CURRENT_PROJECT_VERSION: "26"
+    MARKETING_VERSION: "0.1.25.5"
+    CURRENT_PROJECT_VERSION: "27"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
 targets:
   Visor:

@@ -23,7 +23,7 @@ enum LyricWindow {
     }
 }
 
-/// Окно песни на весь экран. Esc выходит, пробел ставит на паузу, стрелки перематывают на 10 секунд.
+/// Окно песни на весь экран. Esc выходит, пробел ставит на паузу, клавиши ← → перематывают на 10 секунд.
 final class FullscreenPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -48,7 +48,7 @@ final class FullscreenPanel: NSPanel {
 final class FullscreenPlayer {
     static let shared = FullscreenPlayer()
 
-    /// Стрелки: на 10 секунд назад или вперёд. Где перематывать нельзя, они по-прежнему переключают песни.
+    /// Клавиши ← →: на 10 секунд назад или вперёд. Где перематывать нельзя, они переключают песни. Кнопки на экране всегда переключают песни.
     static func skip(by delta: Double) {
         let player = PlayerController.shared
         guard let track = player.nowPlaying, track.canSeek, let duration = track.duration else {
@@ -304,9 +304,9 @@ struct FullscreenPlayerView: View {
 
     private func controls(_ track: NowPlaying) -> some View {
         HStack(spacing: 26) {
-            controlButton("backward.fill", size: 20) { FullscreenPlayer.skip(by: -10) }
+            controlButton("backward.fill", size: 20) { Task { await player.send(.previous) } }
             controlButton(track.isPlaying == true ? "pause.fill" : "play.fill", size: 28) { Task { await player.send(.playPause) } }
-            controlButton("forward.fill", size: 20) { FullscreenPlayer.skip(by: 10) }
+            controlButton("forward.fill", size: 20) { Task { await player.send(.next) } }
         }
         .padding(.horizontal, 26)
         .frame(maxWidth: .infinity)
