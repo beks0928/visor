@@ -462,4 +462,32 @@ public sealed class StoresTests : IDisposable
         Assert.DoesNotContain(hidden, i => i.Kind is PillKind.Clock or PillKind.Music);
         Assert.Empty(Pills.Items(inputs, CapsuleKinds.Menu.Select(m => m.Kind).ToHashSet()));
     }
+
+    // Awake и крышка
+
+    [Fact]
+    public void AwakeTurnsOffAfterLidClosedAndOpened()
+    {
+        var lid = new LidCycle();
+        Assert.False(lid.Lid(false, false));
+        lid.Awake(true);
+        Assert.False(lid.Lid(false, true));
+        Assert.False(lid.Lid(true, true));
+        Assert.True(lid.Lid(false, true));
+        // Второе открытие уже ничего не выключает: режим выключен, цикл начинается заново.
+        Assert.False(lid.Lid(false, true));
+
+        // Включили при закрытой крышке: откроете — выключится.
+        var closed = new LidCycle();
+        closed.Lid(true, false);
+        closed.Awake(true);
+        Assert.True(closed.Lid(false, true));
+
+        // Awake выключили, пока крышка закрыта: открытие ни на что не влияет.
+        var off = new LidCycle();
+        off.Awake(true);
+        off.Lid(true, true);
+        off.Awake(false);
+        Assert.False(off.Lid(false, false));
+    }
 }

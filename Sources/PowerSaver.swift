@@ -153,7 +153,7 @@ final class ClosedLidActions {
     }
 
     /// Выход из Visor: всё возвращается как было.
-    func willQuit() { if closed { restore() } }
+    func willQuit() { if closed { restore(opened: false) } }
 
     /// `ioreg`: «AppleClamshellState» = Yes, когда крышка закрыта.
     nonisolated static func parseClamshell(_ output: String) -> Bool? {
@@ -172,7 +172,7 @@ final class ClosedLidActions {
 
     private func tick() async {
         guard LidAwake.shared.active else {
-            if closed { restore() }
+            if closed { restore(opened: false) }
             return
         }
         let reading = await LidAwake.run("/usr/sbin/ioreg", ["-r", "-k", "AppleClamshellState", "-d", "1"], timeout: 5)
@@ -221,9 +221,10 @@ final class ClosedLidActions {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private func restore() {
+    /// `opened`: крышку правда открыли (а не выход из Visor и не выключение режима) — тогда режим выключается.
+    private func restore(opened: Bool = true) {
         closed = false
-        LidAwake.shared.lidDidOpen()
+        if opened { LidAwake.shared.lidDidOpen() }
         Task { await PowerSaver.shared.tick() }
         if mutedByUs {
             NSAppleScript(source: "set volume without output muted")?.executeAndReturnError(nil)

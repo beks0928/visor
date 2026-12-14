@@ -185,7 +185,7 @@ public sealed class TimeStoreTests : IDisposable
         now = now.AddSeconds(15);
         store.Lap();
         store.Lap();
-        Assert.Equal([20.0, 15.0], store.Countdown!.Laps);
+        Assert.Equal([20.0, 15.0], store.Countdown!.Laps!);
         Assert.Equal(TimeSub.Timer, TimeStore.Sub(store.Countdown!));
         now = now.AddSeconds(10);
         store.Again();

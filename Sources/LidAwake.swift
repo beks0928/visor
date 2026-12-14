@@ -292,8 +292,8 @@ final class LidAwake {
         clearTimer()
         if ClosedLidActions.shared.closed { lidDidClose() }
         message = seconds > 0
-            ? String(localized: "Режим включён. Отсчёт \(LidPmset.title(seconds: seconds)) начнётся, когда вы закроете крышку.")
-            : String(localized: "Режим включён без срока. Выключится при выходе из Visor или кнопкой.")
+            ? String(localized: "Режим включён. Отсчёт \(LidPmset.title(seconds: seconds)) начнётся, когда вы закроете крышку. Откроете крышку — режим выключится.")
+            : String(localized: "Режим включён без срока. Выключится, когда вы закроете и снова откроете крышку, при выходе из Visor или кнопкой.")
     }
 
     /// Крышку закрыли: если выбран срок, начинается отсчёт, и страховка launchd будет следить за концом.
@@ -305,10 +305,15 @@ final class LidAwake {
         writeGuard(endEpoch: Int(end.timeIntervalSince1970))
     }
 
-    /// Крышку открыли: отсчёт останавливается и начнётся заново при следующем закрытии.
+    /// Крышку закрыли и снова открыли: режим своё отработал и выключается, Mac снова засыпает при закрытии.
+    /// Режим, включённый не Visor (Insomnia, Терминал), не трогаем.
     func lidDidOpen() {
-        guard owned, endsAt != nil else { return }
+        guard active, owned else { return }
         clearTimer()
+        Task {
+            await stop(reason: String(localized: "Крышку открыли: режим выключен, Mac снова засыпает при закрытии."))
+            if !active { AlertCenter.shared.lidModeEnded(because: String(localized: "Не спит: крышку открыли")) }
+        }
     }
 
     private func restartTimerIfClosed() {

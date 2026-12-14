@@ -124,3 +124,31 @@ public static class VisorCli
         return string.Join(';', parts);
     }
 }
+
+/// <summary>Awake выключается, когда крышку закрыли и снова открыли (как на Mac): режим своё отработал.
+/// Windows сообщает состояние крышки сразу при подписке и при каждой перемене.</summary>
+public sealed class LidCycle
+{
+    /// <summary>Последнее известное состояние крышки, null — ещё не сообщали.</summary>
+    public bool? Closed { get; private set; }
+    private bool _closedWhileOn;
+
+    /// <summary>Крышку закрыли или открыли. true — пора выключить Awake.</summary>
+    public bool Lid(bool closed, bool awakeOn)
+    {
+        Closed = closed;
+        return Check(awakeOn);
+    }
+
+    /// <summary>Awake включили или выключили. Включили при закрытой крышке — откроете, и он выключится.</summary>
+    public void Awake(bool awakeOn) => Check(awakeOn);
+
+    private bool Check(bool on)
+    {
+        if (!on) { _closedWhileOn = false; return false; }
+        if (Closed == true) { _closedWhileOn = true; return false; }
+        if (!_closedWhileOn) return false;
+        _closedWhileOn = false;
+        return true;
+    }
+}

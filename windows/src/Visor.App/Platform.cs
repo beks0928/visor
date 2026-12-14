@@ -856,6 +856,33 @@ internal static class LidAwake
     [DllImport("kernel32.dll")] private static extern nint LocalFree(nint memory);
 }
 
+/// <summary>Слежение за крышкой: Awake выключается, когда крышку закрыли и снова открыли.</summary>
+internal static class LidWatch
+{
+    private const int WmPowerBroadcast = 0x0218, PbtPowerSettingChange = 0x8013;
+    private static Guid _lidSwitch = new("ba3e0f4d-b817-4094-a2d1-d56379e6a0f3");
+    private static readonly LidCycle Cycle = new();
+
+    public static void Register(nint hwnd)
+    {
+        S.Awake.Changed += () => Cycle.Awake(S.Awake.Active);
+        try { RegisterPowerSettingNotification(hwnd, ref _lidSwitch, 0); }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { CrashLog.Write("lid", e); }
+    }
+
+    /// <summary>WM_POWERBROADCAST с состоянием крышки: в Data 0 — закрыта, 1 — открыта.</summary>
+    public static bool Handle(int msg, nint wParam, nint lParam)
+    {
+        if (msg != WmPowerBroadcast || wParam != PbtPowerSettingChange || lParam == 0) return false;
+        if (Marshal.PtrToStructure<Guid>(lParam) != _lidSwitch) return false;
+        var open = Marshal.ReadInt32(lParam, 20) != 0;
+        if (Cycle.Lid(!open, S.Awake.Active)) S.Awake.Disable();
+        return true;
+    }
+
+    [DllImport("user32.dll")] private static extern nint RegisterPowerSettingNotification(nint recipient, ref Guid setting, int flags);
+}
+
 /// <summary>Автозапуск при входе: строка в HKCU\...\Run.</summary>
 internal static class Autostart
 {

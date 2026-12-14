@@ -46,6 +46,8 @@ internal sealed class TimeDial : Grid
         row.Children.Add(_minutes.View);
         row.Children.Add(colon);
         row.Children.Add(_seconds.View);
+        // Цифры и барабаны меняются вместе с кругом: размер задан для круга в 196.
+        if (Math.Abs(size - 196) > 0.5) row.LayoutTransform = new ScaleTransform(size / 196, size / 196);
         Children.Add(row);
         // Клавиши ловит невидимое поле: остров и подсказки считают, что идёт набор, и не перехватывают цифры.
         _keys = new TextBox { Width = 1, Height = 1, Opacity = 0, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };

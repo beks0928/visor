@@ -105,7 +105,8 @@ internal sealed class TimePage : Page
         {
             fe.MaxWidth = 640;
             fe.HorizontalAlignment = HorizontalAlignment.Center;
-            fe.VerticalAlignment = VerticalAlignment.Center;
+            // Таймер и Pomodoro стоят сверху: круг на одном месте и в выборе, и на ходу.
+            fe.VerticalAlignment = _sub is TimeSub.Pomodoro or TimeSub.Timer ? VerticalAlignment.Top : VerticalAlignment.Center;
         }
         Host.Content = U.TopFill(subs, U.ScrollFit(stage), 14);
     }
@@ -148,58 +149,56 @@ internal sealed class TimePage : Page
         Refresh();
     }
 
-    /// <summary>Круг выбора, название и время справа меняются на ходу, без перестройки страницы: иначе крутящийся барабан
+    /// <summary>Круг выбора и заготовки меняются на ходу, без перестройки страницы: иначе крутящийся барабан
     /// или набор цифр сбросился бы.</summary>
     private TimeDial? _dial;
-    private TextBlock? _setupTitle;
-    private TextBlock? _setupTime;
     private readonly List<(Button Button, int Seconds)> _presetButtons = [];
+
+    /// <summary>Один размер круга в выборе и на ходу: при старте круг остаётся на месте.</summary>
+    private const double RingSize = 150;
 
     private void PaintSetup()
     {
-        if (_setupTitle != null) _setupTitle.Text = L.T(_label);
-        if (_setupTime != null) _setupTime.Text = TimeFormat.Short(_seconds);
         foreach (var (button, seconds) in _presetButtons) button.Tag = seconds == _seconds ? "Selected" : null;
     }
 
     private UIElement Countdown() => S.Timer.Countdown is { } countdown ? Running(countdown) : Setup();
 
-    /// <summary>Таймер не запущен: круг слева, справа выбор. Время ставится на самом круге до секунды.</summary>
+    /// <summary>Таймер не запущен: круг сверху по центру, под ним заготовки и «Старт», ниже подсказка — всё по центру.
+    /// Время ставится на самом круге до секунды.</summary>
     private UIElement Setup()
     {
-        _dial = new TimeDial(_seconds);
+        _dial = new TimeDial(_seconds, RingSize) { HorizontalAlignment = HorizontalAlignment.Center };
         _dial.Changed += value =>
         {
             _seconds = value;
             _label = _sub == TimeSub.Pomodoro ? "Свой" : "Таймер";
             PaintSetup();
         };
-        _setupTitle = U.T(L.T(_label), 24, weight: FontWeights.SemiBold);
-        _setupTime = U.Muted(TimeFormat.Short(_seconds), 13);
-        var start = U.Btn("Старт", () => { if (_seconds > 0) Main(); }, "Primary", "Запустить отсчёт.", "Пробел");
-        start.HorizontalAlignment = HorizontalAlignment.Left;
-        var presets = new UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 0) };
+        var items = new List<UIElement>();
         _presetButtons.Clear();
         foreach (var (title, minutes) in _sub == TimeSub.Pomodoro ? PomodoroPresets : TimerPresets)
         {
             var b = U.Btn(title, () => Choose(title, minutes), null, L.T($"Поставить {minutes} мин."));
-            b.Margin = new Thickness(3);
             b.Height = 30;
             _presetButtons.Add((b, minutes * 60));
-            presets.Children.Add(b);
+            items.Add(b);
         }
+        var start = U.Btn("Старт", () => { if (_seconds > 0) Main(); }, "Primary", "Запустить отсчёт.", "Пробел");
+        start.Margin = new Thickness(6, 0, 0, 0);
+        items.Add(start);
+        var row = U.H(6, [.. items]);
+        row.HorizontalAlignment = HorizontalAlignment.Center;
         PaintSetup();
-        var hint = U.Muted("Потяните цифры или покрутите колёсиком. Нажмите на минуты или секунды и наберите число, нажмите на круг — время целиком: 1-3-0 — это 1:30.", 11.5);
-        hint.TextWrapping = TextWrapping.Wrap;
-        var right = U.V(12, U.V(2, _setupTitle, _setupTime), start, presets, hint);
-        right.Width = 252;
-        right.VerticalAlignment = VerticalAlignment.Center;
-        return U.H(40, _dial, right);
+        var hint = U.Muted("Тяните цифры, крутите колёсиком или нажмите и наберите: 1-3-0 — это 1:30.", 11.5);
+        hint.TextAlignment = TextAlignment.Center;
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
+        return U.V(12, _dial, row, hint);
     }
 
     private Ellipse? _alarmRing;
 
-    /// <summary>Таймер запущен: круг посередине, над ним какой таймер и на сколько, под ним кнопки.
+    /// <summary>Таймер запущен: круг сверху на том же месте, под ним какой таймер и на сколько, ниже кнопки.
     /// Идёт — «Стоп» и «Круг», на паузе — «Выключить» и «Продолжить». Время вышло — круг мигает красным,
     /// главная кнопка крупная «Выключить», рядом «Повторить».</summary>
     private UIElement Running(Countdown countdown)
@@ -214,7 +213,7 @@ internal sealed class TimePage : Page
             : store.IsPaused ? U.Muted("пауза", 13).Margin(4, 0, 0, 0) : null);
         title.HorizontalAlignment = HorizontalAlignment.Center;
 
-        var ring = new Grid { Width = 156, Height = 156, HorizontalAlignment = HorizontalAlignment.Center };
+        var ring = new Grid { Width = RingSize, Height = RingSize, HorizontalAlignment = HorizontalAlignment.Center };
         var gauge = new RingGauge { Thickness = 9 };
         _alarmRing = finished ? new Ellipse { Stroke = red, StrokeThickness = 9, Margin = new Thickness(0) } : null;
         var time = U.T("", 28, weight: FontWeights.Medium);
@@ -255,7 +254,7 @@ internal sealed class TimePage : Page
             buttons = U.H(10, U.Btn("Стоп", store.Pause, "Primary", "Остановить: потом можно продолжить или выключить.", "Пробел"),
                 U.Btn("Круг", store.Lap, null, "Запомнить, сколько прошло с прошлого круга. Таймер идёт дальше.", "L"));
         buttons.HorizontalAlignment = HorizontalAlignment.Center;
-        return U.V(12, title, ring, buttons);
+        return U.V(10, ring, title, buttons);
     }
 
     // Секундомер

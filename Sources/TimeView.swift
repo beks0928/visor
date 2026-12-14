@@ -43,8 +43,9 @@ struct TimePage: View {
 
 // MARK: Обратный отсчёт
 
-/// Pomodoro и таймер. Пока не запущен: круг слева, справа выбор времени (заготовки и своё до секунды).
-/// Запущен: круг переезжает в центр, над ним какой таймер и на сколько, под ним кнопки.
+/// Pomodoro и таймер. Круг всегда сверху по центру и не двигается, всё остальное под ним и тоже по центру.
+/// Пока не запущен: в круге выбор времени до секунды, под ним заготовки и «Старт».
+/// Запущен: в круге остаток, под ним какой таймер и на сколько, ниже кнопки.
 /// Идёт — «Стоп» и «Круг», на паузе — «Выключить» и «Продолжить». Время вышло — круг мигает красным,
 /// остров раскрывается сам, главная кнопка крупная «Выключить», рядом «Повторить».
 struct CountdownPanel: View {
@@ -67,6 +68,8 @@ struct CountdownPanel: View {
     @State private var seconds: Int
     @State private var label: String
     @Namespace private var ring
+    /// Один размер круга в выборе и на ходу: при старте круг остаётся на месте.
+    static let ringSize: CGFloat = 150
 
     init(store: TimeStore, kind: Kind) {
         self.store = store
@@ -90,39 +93,34 @@ struct CountdownPanel: View {
     // MARK: Выбор времени
 
     private var setup: some View {
-        HStack(alignment: .center, spacing: 40) {
-            TimeDial(seconds: $seconds) { label = customLabel }
+        VStack(spacing: 12) {
+            TimeDial(seconds: $seconds, size: Self.ringSize) { label = customLabel }
                 .matchedGeometryEffect(id: "ring", in: ring)
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(.system(size: 24, weight: .semibold))
-                    Text(TimeFormat.short(TimeInterval(seconds))).font(.system(size: 13, design: .rounded).monospacedDigit()).foregroundStyle(Palette.muted)
+            HStack(spacing: 6) {
+                ForEach(kind.presets, id: \.title) { preset in
+                    let chosen = seconds == preset.minutes * 60
+                    Button { choose(preset.title, preset.minutes * 60) } label: {
+                        Text(preset.title)
+                            .font(.system(size: 12))
+                            .foregroundStyle(chosen ? Palette.text : Palette.muted)
+                            .padding(.horizontal, 14)
+                            .frame(height: 30)
+                            .background(Capsule().fill(chosen ? Color.white.opacity(0.16) : Palette.card))
+                            .overlay(Capsule().stroke(Palette.cardBorder))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
                 Button("Старт") { store.start(seconds: TimeInterval(seconds), label: label, kind: kind.sub) }
                     .buttonStyle(VisorButtonStyle(kind: .primary))
                     .hint(String(localized: "Старт"), String(localized: "Пробел без выбора запускает 25 минут фокуса или 5 минут таймера."), keys: [String(localized: "Пробел")])
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                    ForEach(kind.presets, id: \.title) { preset in
-                        let chosen = seconds == preset.minutes * 60
-                        Button { choose(preset.title, preset.minutes * 60) } label: {
-                            Text(preset.title)
-                                .font(.system(size: 12))
-                                .foregroundStyle(chosen ? Palette.text : Palette.muted)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 30)
-                                .background(Capsule().fill(chosen ? Color.white.opacity(0.16) : Palette.card))
-                                .overlay(Capsule().stroke(Palette.cardBorder))
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                Text("Потяните цифры или покрутите колёсиком. Нажмите на минуты или секунды и наберите число, нажмите на круг — время целиком: 1-3-0 — это 1:30.")
-                    .font(.system(size: 11.5)).foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 6)
             }
-            .frame(width: 252, alignment: .leading)
+            Text("Тяните цифры, крутите колёсиком или нажмите и наберите: 1-3-0 — это 1:30.")
+                .font(.system(size: 11.5)).foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.center)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var customLabel: String { kind == .pomodoro ? String(localized: "Свой") : String(localized: "Таймер") }
@@ -141,7 +139,10 @@ struct CountdownPanel: View {
             let left = store.remaining(at: context.date)
             // Время вышло: круг мигает раз в полсекунды.
             let blink = finished && Int(context.date.timeIntervalSinceReferenceDate / 0.5) % 2 == 1
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
+                RingGauge(remaining: left, total: countdown.total, warn: !finished && left < TimeStore.warnBefore,
+                          alarm: finished, dimmed: blink, size: Self.ringSize, lap: lapText(countdown))
+                    .matchedGeometryEffect(id: "ring", in: ring)
                 HStack(spacing: 6) {
                     Text(countdown.label).font(.system(size: 15, weight: .semibold))
                     Text("·").foregroundStyle(Palette.muted)
@@ -152,12 +153,9 @@ struct CountdownPanel: View {
                         Text("пауза").font(.system(size: 13)).foregroundStyle(Palette.muted).padding(.leading, 4)
                     }
                 }
-                RingGauge(remaining: left, total: countdown.total, warn: !finished && left < TimeStore.warnBefore,
-                          alarm: finished, dimmed: blink, size: 156, lap: lapText(countdown))
-                    .matchedGeometryEffect(id: "ring", in: ring)
                 HStack(spacing: 10) { controls(finished: finished) }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -199,9 +197,12 @@ struct CountdownPanel: View {
 /// Всё работает сразу, ничего не переключается.
 struct TimeDial: View {
     @Binding var seconds: Int
+    /// Поперечник круга; цифры и барабаны меняются вместе с ним.
+    var size: CGFloat = 196
     /// Время поменяли руками (а не заготовкой): название становится «Свой».
     var onEdit: () -> Void = {}
     @State private var input = DialInput()
+    private var scale: CGFloat { size / 196 }
     @FocusState private var focused: Bool
 
     private func set(_ value: Int) {
@@ -230,14 +231,14 @@ struct TimeDial: View {
                 Circle().stroke(AgentState.waiting.color, lineWidth: 2).padding(-7)
             }
             HStack(spacing: 2) {
-                TimeDrum(value: seconds / 60, count: 100, highlighted: input.mode == .minutes,
+                TimeDrum(value: seconds / 60, count: 100, highlighted: input.mode == .minutes, scale: scale,
                          step: { set(DialInput.roll(seconds, minutes: true, by: $0)) }, tap: { begin(.minutes) })
-                Text(":").font(.system(size: 34, weight: .semibold, design: .rounded)).opacity(0.55).padding(.bottom, 4)
-                TimeDrum(value: seconds % 60, count: 60, highlighted: input.mode == .seconds,
+                Text(":").font(.system(size: 34 * scale, weight: .semibold, design: .rounded)).opacity(0.55).padding(.bottom, 4 * scale)
+                TimeDrum(value: seconds % 60, count: 60, highlighted: input.mode == .seconds, scale: scale,
                          step: { set(DialInput.roll(seconds, minutes: false, by: $0)) }, tap: { begin(.seconds) })
             }
         }
-        .frame(width: 196, height: 196)
+        .frame(width: size, height: size)
         .contentShape(Circle())
         // Нажатие на круг мимо цифр: набирать время целиком.
         .onTapGesture { begin(.whole) }
@@ -292,6 +293,7 @@ private struct TimeDrum: View {
     let value: Int
     let count: Int
     let highlighted: Bool
+    var scale: CGFloat = 1
     let step: (Int) -> Void
     let tap: () -> Void
     @State private var offset: CGFloat = 0
@@ -299,26 +301,26 @@ private struct TimeDrum: View {
     @State private var moved = false
     @Environment(\.snapshotMode) private var snapshotMode
 
-    private static let row: CGFloat = 40
+    private var row: CGFloat { 40 * scale }
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(-2...2, id: \.self) { i in
                 Text(String(format: "%02d", (value + i + count) % count))
-                    .font(.system(size: i == 0 ? 44 : 24, weight: .semibold, design: .rounded).monospacedDigit())
+                    .font(.system(size: (i == 0 ? 44 : 24) * scale, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(i == 0 ? Palette.text : Palette.muted)
                     .contentTransition(.numericText(value: Double(value)))
-                    .frame(height: Self.row)
+                    .frame(height: row)
             }
         }
         .animation(.snappy(duration: 0.18), value: value)
         .offset(y: offset)
-        .frame(width: 72, height: Self.row * 3)
+        .frame(width: 72 * scale, height: row * 3)
         .clipped()
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.32),
                                      .init(color: .black, location: 0.68), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(highlighted ? AgentState.waiting.color.opacity(0.2) : .clear))
+        .background(RoundedRectangle(cornerRadius: 14 * scale, style: .continuous).fill(highlighted ? AgentState.waiting.color.opacity(0.2) : .clear))
         .contentShape(Rectangle())
         // Колёсико ловит невидимый вид AppKit; в снимках его нет (ImageRenderer такие виды не рисует).
         .background { if !snapshotMode { ScrollWheel { delta in step(delta) } } }
@@ -328,8 +330,8 @@ private struct TimeDrum: View {
                 moved = true
                 offset += (g.translation.height - lastY) * 1.5
                 lastY = g.translation.height
-                while offset >= Self.row { offset -= Self.row; step(-1) }
-                while offset <= -Self.row { offset += Self.row; step(1) }
+                while offset >= row { offset -= row; step(-1) }
+                while offset <= -row { offset += row; step(1) }
             }
             .onEnded { _ in
                 if !moved { tap() }

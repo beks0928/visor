@@ -16032,6 +16032,86 @@
           }
         }
       }
+    },
+    "Крышку открыли: режим выключен, Mac снова засыпает при закрытии." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Крышку открыли: режим выключен, Mac снова засыпает при закрытии."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lid opened: the mode is off, your Mac sleeps on lid close again."
+          }
+        }
+      }
+    },
+    "Не спит: крышку открыли" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не спит: крышку открыли"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Awake off: lid opened"
+          }
+        }
+      }
+    },
+    "Режим включён. Отсчёт %@ начнётся, когда вы закроете крышку. Откроете крышку — режим выключится." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Режим включён. Отсчёт %@ начнётся, когда вы закроете крышку. Откроете крышку — режим выключится."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The mode is on. The %@ countdown starts when you close the lid. Open the lid and the mode turns off."
+          }
+        }
+      }
+    },
+    "Режим включён без срока. Выключится, когда вы закроете и снова откроете крышку, при выходе из Visor или кнопкой." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Режим включён без срока. Выключится, когда вы закроете и снова откроете крышку, при выходе из Visor или кнопкой."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The mode is on with no time limit. It turns off when you close and reopen the lid, when you quit Visor, or with the button."
+          }
+        }
+      }
+    },
+    "Тяните цифры, крутите колёсиком или нажмите и наберите: 1-3-0 — это 1:30." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тяните цифры, крутите колёсиком или нажмите и наберите: 1-3-0 — это 1:30."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag the digits, scroll, or click and type: 1-3-0 is 1:30."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

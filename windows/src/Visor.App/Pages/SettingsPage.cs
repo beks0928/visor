@@ -474,7 +474,7 @@ internal sealed class SettingsPage(IslandWindow window) : Page
         return Section(
             U.Card(U.V(8,
                 U.T(!a.Active ? L.T("Компьютер засыпает как обычно") : a.Until is { } u ? L.F("Компьютер не засыпает до {0}", u.ToLocalTime().ToString("HH:mm")) : L.T("Компьютер не засыпает, пока не выключите"), 14, weight: FontWeights.SemiBold),
-                U.Muted("Удобно, пока агент работает или идёт загрузка. С переключателем «И при закрытой крышке» ноутбук не уснёт и с закрытой крышкой.", 11.5, wrap: true),
+                U.Muted("Удобно, пока агент работает или идёт загрузка. С переключателем «И при закрытой крышке» ноутбук не уснёт и с закрытой крышкой. Закроете и снова откроете крышку — режим выключится.", 11.5, wrap: true),
                 a.Active ? U.Btn("Выключить", a.Disable, "Primary").Also(b => b.HorizontalAlignment = HorizontalAlignment.Left) : buttons), 14),
             U.SettingRow("Не гасить экран", "Экран тоже остаётся включённым", U.Switch(AwakeOptions.Display, v =>
             {

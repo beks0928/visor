@@ -105,6 +105,7 @@ public partial class IslandWindow : Window
         var style = GetWindowLongPtr(_hwnd, GwlExStyle);
         SetWindowLongPtr(_hwnd, GwlExStyle, (nint)((long)style | WsExToolWindow)); // нет в панели задач и в Alt+Tab
         HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
+        if (!_snapshot) LidWatch.Register(_hwnd);
         RegisterHotKey();
         S.Prefs.Changed += RegisterHotKey;
         Reposition();
@@ -129,6 +130,7 @@ public partial class IslandWindow : Window
             handled = true;
             if (_isOpen) Collapse(); else Expand();
         }
+        else if (LidWatch.Handle(msg, wParam, lParam)) handled = true;
         return 0;
     }
 
