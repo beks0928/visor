@@ -12,7 +12,7 @@ namespace Visor.App;
 
 /// <summary>Песня на весь экран, как у плееров из Instagram (FullscreenPlayer на Mac): слева сервис, название, исполнитель,
 /// обложка, время и кнопки на полупрозрачном «стекле», справа текст песни — предыдущая, звучащая и следующая строки.
-/// Фон — размытая обложка. Esc выходит, пробел ставит на паузу, стрелки переключают песни.</summary>
+/// Фон — размытая обложка. Esc выходит, пробел ставит на паузу, стрелки перематывают на 10 секунд.</summary>
 internal sealed class FullscreenPlayer : Window
 {
     private static FullscreenPlayer? _shown;
@@ -35,6 +35,9 @@ internal sealed class FullscreenPlayer : Window
     private int? _active = int.MinValue;
     private double _width = 760;
     private DateTime _refreshedAt = DateTime.MinValue;
+    /// <summary>Полоса песни, которую можно тянуть, и куда её сейчас тянут. null — не тянут.</summary>
+    private Grid? _seekArea;
+    private double? _scrub;
 
     public static void Open()
     {
@@ -102,8 +105,8 @@ internal sealed class FullscreenPlayer : Window
         {
             case Key.Escape: FadeOutAndClose(); break;
             case Key.Space: _ = S.Media.TogglePlay(); break;
-            case Key.Left: _ = S.Media.Previous(); break;
-            case Key.Right: _ = S.Media.Next(); break;
+            case Key.Left: Skip(-10); break;
+            case Key.Right: Skip(10); break;
             default: return;
         }
         e.Handled = true;
@@ -207,24 +210,83 @@ internal sealed class FullscreenPlayer : Window
         if (cover == null)
             artBox.Child = U.Icon("", art * 0.22, U.Hex("#4DFFFFFF")).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; });
         stack.Children.Add(artBox);
+        _seekArea = null;
+        _scrub = null;
+        // Полоса и время переезжают в новую колонку: сначала их надо отцепить от прежней.
+        foreach (var reused in new FrameworkElement[] { _progressFill, _elapsed, _remaining })
+            (reused.Parent as Panel)?.Children.Remove(reused);
         if (track.Duration is > 0)
         {
-            var bar = new Grid { Height = 4, Margin = new Thickness(0, 22, 0, 0) };
+            var bar = new Grid { Height = 4, VerticalAlignment = VerticalAlignment.Center };
             bar.Children.Add(new Border { Background = U.Hex("#2EFFFFFF"), CornerRadius = new CornerRadius(2) });
             bar.Children.Add(_progressFill);
-            stack.Children.Add(bar);
+            // Полоса тонкая, а ловит курсор на 8 точек выше и ниже: попасть в неё легко. Отступы те же, что у полосы в 4 точки.
+            var area = new Grid { Height = 20, Margin = new Thickness(0, 14, 0, -8), Background = Brushes.Transparent };
+            area.Children.Add(bar);
+            if (track.CanSeek) Seekable(area, track);
+            _seekArea = area;
+            stack.Children.Add(area);
             stack.Children.Add(U.Row(_elapsed, _remaining).Margin(0, 7, 0, 0));
         }
         if (track.Live)
         {
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => _ = S.Media.Previous(), L.T("Предыдущая песня")));
+            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => Skip(-10), L.T("Назад на 10 секунд (←)")));
             _playGlyph.Text = track.IsPlaying == true ? "" : "";
             buttons.Children.Add(Control(_playGlyph, () => _ = S.Media.TogglePlay(), L.T("Играть или пауза (пробел)")).Margin(26, 0, 26, 0));
-            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => _ = S.Media.Next(), L.T("Следующая песня")));
+            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => Skip(10), L.T("Вперёд на 10 секунд (→)")));
             stack.Children.Add(Glass(buttons, 29, new Thickness(26, 7, 26, 7)).Margin(0, 22, 0, 0));
         }
         _left.Children.Add(stack);
+    }
+
+    /// <summary>Полоса тянется или нажимается в нужное место. Новая позиция уходит плееру, когда кнопку отпустили.</summary>
+    private void Seekable(Grid area, TrackInfo track)
+    {
+        area.Cursor = Cursors.Hand;
+        U.AutomationName(area, L.T("Перемотка"));
+        double At(MouseEventArgs e) => (area.ActualWidth > 0 ? Math.Clamp(e.GetPosition(area).X / area.ActualWidth, 0, 1) : 0) * (track.Duration ?? 0);
+        area.MouseLeftButtonDown += (_, e) =>
+        {
+            area.CaptureMouse();
+            _scrub = At(e);
+            DrawProgress(track, _scrub.Value);
+            e.Handled = true;
+        };
+        area.MouseMove += (_, e) =>
+        {
+            if (!area.IsMouseCaptured) return;
+            _scrub = At(e);
+            DrawProgress(track, _scrub.Value);
+        };
+        area.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!area.IsMouseCaptured) return;
+            var target = At(e);
+            area.ReleaseMouseCapture();
+            _ = S.Media.Seek(target);
+            _scrub = null;
+            DrawProgress(track, target);
+        };
+        area.LostMouseCapture += (_, _) => _scrub = null;
+    }
+
+    private void DrawProgress(TrackInfo track, double position)
+    {
+        if (track.Duration is not { } duration || duration <= 0) return;
+        var width = _seekArea?.ActualWidth > 0 ? _seekArea.ActualWidth : _left.ActualWidth > 0 ? _left.ActualWidth : 430;
+        _progressFill.Width = Math.Max(0, width * Math.Clamp(position / duration, 0, 1));
+        _elapsed.Text = TrackInfo.Format(position);
+        _remaining.Text = "−" + TrackInfo.Format(Math.Max(0, duration - position));
+    }
+
+    /// <summary>Стрелки: на 10 секунд назад или вперёд. Где перематывать нельзя, они по-прежнему переключают песни.</summary>
+    private static void Skip(double delta)
+    {
+        if (S.Media.Track is { CanSeek: true, Duration: { } duration } track)
+            _ = S.Media.Seek(Math.Clamp(track.PositionAt(DateTimeOffset.UtcNow) + delta, 0, duration));
+        else if (delta < 0) _ = S.Media.Previous();
+        else _ = S.Media.Next();
     }
 
     private static Button Control(TextBlock glyph, Action click, string name)
@@ -275,13 +337,8 @@ internal sealed class FullscreenPlayer : Window
         if (track == null) return;
         _playGlyph.Text = track.IsPlaying == true ? "" : "";
         var position = track.PositionAt(now);
-        if (track.Duration is > 0 and var duration)
-        {
-            var width = _left.ActualWidth > 0 ? _left.ActualWidth : 430;
-            _progressFill.Width = Math.Max(0, width * Math.Clamp(position / duration, 0, 1));
-            _elapsed.Text = TrackInfo.Format(position);
-            _remaining.Text = "−" + TrackInfo.Format(Math.Max(0, duration - position));
-        }
+        // Пока полосу тянут, она и время идут за курсором; текст песни — за тем, что звучит.
+        DrawProgress(track, _scrub ?? position);
         // Строка по тому, что слышно: поправка на Bluetooth и сдвиг текста этой песни (в снимках их нет).
         UpdateLyrics(S.LyricsSync is { } sync ? sync.Position(track.Key, position) : position);
     }

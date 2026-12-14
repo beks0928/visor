@@ -16112,6 +16112,86 @@
           }
         }
       }
+    },
+    "%@ предлагает отдельную сессию" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ предлагает отдельную сессию"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ suggests a separate session"
+          }
+        }
+      }
+    },
+    "Ответ — в приложении Claude: «New session» или «Do it here»." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ответ — в приложении Claude: «New session» или «Do it here»."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer in the Claude app: “New session” or “Do it here”."
+          }
+        }
+      }
+    },
+    "Открыть Claude" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть Claude"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Claude"
+          }
+        }
+      }
+    },
+    "Выведет вперёд приложение Claude, где ждёт карточка." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выведет вперёд приложение Claude, где ждёт карточка."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brings forward the Claude app, where the card is waiting."
+          }
+        }
+      }
+    },
+    "Новая задача" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новая задача"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New task"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

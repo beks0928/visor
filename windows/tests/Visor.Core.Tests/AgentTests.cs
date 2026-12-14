@@ -31,6 +31,48 @@ public sealed class AgentTests : IDisposable
     private static HookRequest Event(string agent, string json, Reply? reply = null) => new(agent, json, reply ?? new Reply());
 
     [Fact]
+    public void ClaudeAppSessionOfferWaitsForClick()
+    {
+        // Карточка приложения Claude «Начать в отдельной сессии?»: прав не просит, но ждёт клика в приложении.
+        var center = new AgentCenter(() => _now);
+        var sounds = new List<SoundEvent>();
+        var opened = 0;
+        center.Sound += sounds.Add;
+        center.NeedsAnswer += () => opened++;
+        center.Handle(Event("claude", """{"hook_event_name":"UserPromptSubmit","session_id":"o"}"""));
+        var reply = new Reply();
+        center.Handle(Event("claude", """{"hook_event_name":"PreToolUse","session_id":"o","tool_name":"mcp__ccd_session__start_session","tool_input":{"initiation":"offer","title":"5 скинов Capy"}}""", reply));
+        Assert.Equal([null], reply.Sent); // хук отвечает сразу: карточку держит приложение, а не Visor
+        Assert.Equal(SessionState.Waiting, center.Sessions["claude:o"].State);
+        Assert.Equal("5 скинов Capy", center.OfferSession?.Offer);
+        Assert.Equal(AgentState.Waiting, center.Summary.State);
+        Assert.Empty(center.Permissions);
+        Assert.Equal([SoundEvent.Approval], sounds);
+        Assert.Equal(1, opened);
+        // Выбрали в приложении: инструмент закончился.
+        center.Handle(Event("claude", """{"hook_event_name":"PostToolUse","session_id":"o","tool_name":"mcp__ccd_session__start_session"}"""));
+        Assert.Null(center.OfferSession);
+        Assert.Equal(SessionState.Working, center.Sessions["claude:o"].State);
+        // Запуск уже выбранной сессии карточки не показывает.
+        center.Handle(Event("claude", """{"hook_event_name":"PreToolUse","session_id":"o","tool_name":"mcp__ccd_session__start_session","tool_input":{"proposal_id":"task_1","prompt":"x"}}"""));
+        Assert.Null(center.OfferSession);
+        Assert.Equal(SessionState.Working, center.Sessions["claude:o"].State);
+        // Карточку бросили и написали новый запрос: она гаснет.
+        center.Handle(Event("claude", """{"hook_event_name":"PreToolUse","session_id":"o","tool_name":"mcp__ccd_session__start_session","tool_input":{"initiation":"offer","title":"ещё"}}"""));
+        center.Handle(Event("claude", """{"hook_event_name":"UserPromptSubmit","session_id":"o"}"""));
+        Assert.Null(center.OfferSession);
+    }
+
+    [Theory]
+    [InlineData("mcp__ccd_session__start_session", """{"initiation":"offer","title":"Задача"}""", "Задача")]
+    [InlineData("mcp__ccd_session__start_session", """{"initiation":"offer"}""", "Новая задача")]
+    [InlineData("mcp__ccd_session__start_session", """{"initiation":"user_asked","title":"x"}""", null)]
+    [InlineData("mcp__ccd_session__start_session", """{"proposal_id":"task_1"}""", null)]
+    [InlineData("Bash", """{"initiation":"offer","title":"x"}""", null)]
+    public void SessionOfferNeedsOfferInitiation(string tool, string input, string? expected) =>
+        Assert.Equal(expected, AgentCenter.SessionOffer(tool, JsonNode.Parse(input)!.AsObject()));
+
+    [Fact]
     public void SessionLifecycleAndSounds()
     {
         var center = new AgentCenter(() => _now);

@@ -204,6 +204,25 @@ internal static class TerminalJump
         return false;
     }
 
+    /// <summary>Выводит вперёд приложение Claude: карточка «Начать в отдельной сессии?» отвечается только в нём.
+    /// Сначала окно ищется вверх по родителям процесса сессии, потом среди окон claude.exe.</summary>
+    public static bool OpenClaude(AgentSession session)
+    {
+        if (Focus(session)) return true;
+        foreach (var p in Process.GetProcessesByName("claude"))
+        {
+            using (p)
+            {
+                try
+                {
+                    if (p.MainWindowHandle != 0 && Bring(p.MainWindowHandle)) return true;
+                }
+                catch (InvalidOperationException) { }
+            }
+        }
+        return false;
+    }
+
     /// <summary>Процесс claude этой сессии: по файлам процессов ~/.claude/sessions/&lt;pid&gt;.json.</summary>
     private static int? Pid(AgentSession session)
     {

@@ -648,7 +648,8 @@ public partial class IslandWindow : Window
         return new KeyContext(_page, S.Prefs.Tab, S.Prefs.VisibleTabs.Count, S.Prefs.KeyboardControl,
             HasPermission: permission != null, PermissionAlways: permission?.Agent == AgentKind.Claude,
             MediaSub: media?.Sub ?? MediaSub.Player, MediaLayerOpen: !typing && media?.LayerOpen == true,
-            TimeSub: time?.Sub ?? TimeSub.Pomodoro, ShelfHasSelection: S.Shelf.Selection.Count > 0);
+            TimeSub: time?.Sub ?? TimeSub.Pomodoro, ShelfHasSelection: S.Shelf.Selection.Count > 0,
+            HasOffer: permission == null && S.Agents.OfferSession != null);
     }
 
     private void OnKey(object sender, KeyEventArgs e)

@@ -47,6 +47,12 @@ internal sealed class AgentsPage(IslandWindow window) : Page
 
     public override bool Run(IslandCommand command)
     {
+        if (command == IslandCommand.OpenOffer)
+        {
+            if (S.Agents.OfferSession is not { } offered) return false;
+            TerminalJump.OpenClaude(offered);
+            return true;
+        }
         if (S.Agents.Permissions.FirstOrDefault() is not { } p) return false;
         if (p.Plan != null)
         {
@@ -76,7 +82,7 @@ internal sealed class AgentsPage(IslandWindow window) : Page
     {
         var permissions = string.Join(',', S.Agents.Permissions.Select(p => p.Id));
         var sessions = string.Join(';', S.Agents.OrderedSessions.Select(s =>
-            $"{s.Agent}/{s.Project}/{s.State}/{s.Tool}/{s.WorkingSince?.ToUnixTimeSeconds()}/{s.Report?.Text()}/{S.Agents.QueuedTasks.GetValueOrDefault(s.Id)}"));
+            $"{s.Agent}/{s.Project}/{s.State}/{s.Tool}/{s.Offer}/{s.WorkingSince?.ToUnixTimeSeconds()}/{s.Report?.Text()}/{S.Agents.QueuedTasks.GetValueOrDefault(s.Id)}"));
         var pinned = string.Join(',', S.PinnedAgents.Select(t => $"{t}:{S.Installed.GetValueOrDefault(t)}"));
         var limits = string.Join(';', S.LimitRows().Select(r =>
             $"{r.Agent}|{r.Note}|{r.Action}|{r.Busy}|{r.Usage?.FiveHour != null}|{r.Usage?.SevenDay != null}|{string.Join(',', (r.Usage?.Models ?? []).Select(m => m.Name))}"));
@@ -99,6 +105,7 @@ internal sealed class AgentsPage(IslandWindow window) : Page
             left.Children.Add(permission.Plan is { } plan ? PlanCard(permission, plan, more)
                 : permission.Questions.Count > 0 ? QuestionCard(permission, more) : PermissionCard(permission, more));
         }
+        if (S.Agents.OfferSession is { } offered) left.Children.Add(OfferCard(offered));
         var sessions = S.Agents.OrderedSessions;
         if (sessions.Count == 0) left.Children.Add(EmptyAgents());
         foreach (var s in sessions) left.Children.Add(SessionRow(s));
@@ -122,6 +129,19 @@ internal sealed class AgentsPage(IslandWindow window) : Page
         var summary = U.T(p.Summary, 12, U.Hex("#FFD9D9D9"), wrap: true, mono: true);
         summary.MaxHeight = 54;
         return WaitingCard(U.V(8, head, summary, buttons));
+    }
+
+    /// <summary>Карточка приложения Claude «Начать в отдельной сессии?». Хук не умеет нажать в ней «New session»
+    /// или «Do it here», поэтому остров показывает, что Claude ждёт, и выводит приложение вперёд.</summary>
+    private static Border OfferCard(AgentSession s)
+    {
+        var head = U.Row(U.H(8, U.Dot(AgentState.Waiting.Color()), U.T(L.F("{0} предлагает отдельную сессию", s.Agent.Name()), 13, weight: FontWeights.SemiBold)),
+            U.Muted(s.Project, 11));
+        var title = U.T(s.Offer ?? "", 13, U.Hex("#FFD9D9D9"), wrap: true);
+        title.MaxHeight = 54;
+        var note = U.Muted("Ответ — в приложении Claude: «New session» или «Do it here».", 11.5, wrap: true);
+        var open = U.Btn("Открыть Claude", () => TerminalJump.OpenClaude(s), "Primary", "Выведет вперёд приложение Claude, где ждёт карточка.", "Enter");
+        return WaitingCard(U.V(8, head, title, note, U.H(8, open)));
     }
 
     /// <summary>«В терминале»: хук отвечает пусто, вопрос появляется в окне агента, и это окно выходит вперёд.</summary>

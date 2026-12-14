@@ -111,8 +111,9 @@ public sealed class TimeStore
 {
     /// <summary>Закончившийся таймер после перезапуска остаётся на виду две минуты.</summary>
     public static readonly TimeSpan FinishedLifetime = TimeSpan.FromSeconds(120);
-    /// <summary>За столько секунд до конца кольцо становится янтарным.</summary>
-    public const double WarnBefore = 300;
+    /// <summary>За столько секунд до конца кольцо становится янтарным: последние 5% времени,
+    /// у таймеров от часа — последние 1,5%.</summary>
+    public static double WarnBefore(double total) => total * (total >= 3600 ? 0.015 : 0.05);
 
     private readonly string? _path;
     private readonly Func<DateTimeOffset> _clock;
@@ -145,8 +146,8 @@ public sealed class TimeStore
         return c.PausedRemaining ?? c.Total;
     }
 
-    /// <summary>В последние 5 минут идущего отсчёта.</summary>
-    public bool IsWarning(DateTimeOffset now) => Countdown != null && !IsFinished && Remaining(now) < WarnBefore;
+    /// <summary>В янтарном хвосте идущего отсчёта, см. <see cref="WarnBefore"/>.</summary>
+    public bool IsWarning(DateTimeOffset now) => Countdown is { } c && !IsFinished && Remaining(now) < WarnBefore(c.Total);
 
     public void Start(double seconds, string label, TimeSub? kind = null)
     {

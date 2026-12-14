@@ -56,6 +56,7 @@ struct AgentsPage: View {
                         PermissionCard(permission: permission, more: center.permissions.count - 1)
                         }
                     }
+                    if let offered = center.offerSession { OfferCard(session: offered) }
                     if center.orderedSessions.isEmpty {
                         EmptyAgents(model: model)
                     } else {
@@ -106,6 +107,37 @@ struct PermissionCard: View {
                         .hint(String(localized: "Разрешать всегда"), String(localized: "Claude Code запомнит правило и больше не спросит про такое действие."), keys: ["A"])
                 }
             }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16).fill(AgentState.waiting.color.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(AgentState.waiting.color.opacity(0.45)))
+    }
+}
+
+/// Карточка приложения Claude «Начать в отдельной сессии?». Хук не умеет нажать в ней «New session»
+/// или «Do it here», поэтому остров показывает, что Claude ждёт, и выводит приложение вперёд.
+struct OfferCard: View {
+    let session: AgentSession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Circle().fill(AgentState.waiting.color).frame(width: 9, height: 9)
+                Text("\(session.agent.name) предлагает отдельную сессию").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Text(session.project).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
+            }
+            Text(session.offer ?? "")
+                .font(.system(size: 13))
+                .foregroundStyle(Color(white: 0.85))
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Ответ — в приложении Claude: «New session» или «Do it here».")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Palette.muted)
+            Button("Открыть Claude") { AgentCenter.shared.openOffer() }
+                .buttonStyle(VisorButtonStyle(kind: .primary))
+                .hint(String(localized: "Открыть Claude"), String(localized: "Выведет вперёд приложение Claude, где ждёт карточка."), keys: ["↩"])
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 16).fill(AgentState.waiting.color.opacity(0.09)))

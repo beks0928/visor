@@ -61,7 +61,7 @@ public enum IslandCommand
     None, Swallow, Close, ClosePage, MediaBack,
     SettingsPrev, SettingsNext, TabPrev, TabNext, SelectTab, SubPrev, SubNext,
     ToggleSettings, ToggleAdd, ToggleMute, OpenKeys,
-    Allow, Always, Deny,
+    Allow, Always, Deny, OpenOffer,
     PlayPause, NextTrack, PreviousTrack, SeekForward, SeekBack,
     PrompterToggle, PrompterRewind, PrompterFaster, PrompterSlower,
     TimerMain, TimerReset, TimerLap, StopwatchToggle, StopwatchLap, StopwatchReset,
@@ -79,7 +79,8 @@ public sealed record KeyContext(
     MediaSub MediaSub = MediaSub.Player,
     bool MediaLayerOpen = false,
     TimeSub TimeSub = TimeSub.Pomodoro,
-    bool ShelfHasSelection = false);
+    bool ShelfHasSelection = false,
+    bool HasOffer = false);
 
 public readonly record struct KeyResult(IslandCommand Command, int Number = 0)
 {
@@ -143,7 +144,9 @@ public static class KeyRouter
         switch (c.Tab)
         {
             case IslandTab.Agents:
-                if (!c.HasPermission || ctrl) return IslandCommand.None;
+                if (ctrl) return IslandCommand.None;
+                // Карточка новой сессии отвечается в приложении Claude: Enter выводит его вперёд.
+                if (!c.HasPermission) return c.HasOffer && key == IslandKey.Enter ? IslandCommand.OpenOffer : IslandCommand.None;
                 return key switch
                 {
                     IslandKey.Y or IslandKey.Enter => IslandCommand.Allow,

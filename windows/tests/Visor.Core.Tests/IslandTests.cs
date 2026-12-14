@@ -42,12 +42,13 @@ public sealed class IslandTests
     {
         var now = new DateTimeOffset(2026, 12, 11, 10, 0, 0, TimeSpan.Zero);
         var store = new TimeStore(null, () => now);
-        store.Start(600, "Фокус");
-        now = now.AddSeconds(450);
+        // 55 минут: янтарный хвост — последние 5%, 165 секунд.
+        store.Start(3300, "Фокус");
+        now = now.AddSeconds(3150);
         var pill = Pills.Items(new PillInputs(now, DateTime.Now, store), new HashSet<string>()).Single(p => p.Kind == PillKind.Timer);
         // Без ведущего нуля у минут, как на Mac.
         Assert.Equal("2:30", pill.Text);
-        Assert.Equal(0.25, pill.Fraction, 6);
+        Assert.Equal(150.0 / 3300, pill.Fraction, 6);
         Assert.True(pill.Warn);
         store.Pause();
         Assert.True(Pills.Items(new PillInputs(now, DateTime.Now, store), new HashSet<string>()).Single(p => p.Kind == PillKind.Timer).Dim);

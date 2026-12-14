@@ -93,7 +93,12 @@ enum IslandKeys {
     private static func handleTab(key: Int, shift: Bool, command: Bool, model: IslandModel) -> Bool {
         switch model.tab {
         case .agents:
-            guard let permission = AgentCenter.shared.permissions.first else { return false }
+            guard let permission = AgentCenter.shared.permissions.first else {
+                // Карточка новой сессии отвечается в приложении Claude: ↩ выводит его вперёд.
+                guard key == Code.enter, AgentCenter.shared.offerSession != nil else { return false }
+                AgentCenter.shared.openOffer()
+                return true
+            }
             // На вопрос с вариантами отвечают кнопками. План принимается клавишей, отклоняется в терминале.
             if !permission.questions.isEmpty { return false }
             if permission.plan != nil {

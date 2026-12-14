@@ -78,8 +78,11 @@ final class TimeStore {
 
     /// Закончившийся таймер остаётся на виду две минуты, как «готово» у агента.
     static let finishedLifetime: TimeInterval = 120
-    /// За столько секунд до конца кольцо становится янтарным.
-    static let warnBefore: TimeInterval = 300
+    /// За столько секунд до конца кольцо становится янтарным: последние 5% времени,
+    /// у таймеров от часа — последние 1,5%.
+    nonisolated static func warnBefore(total: TimeInterval) -> TimeInterval {
+        total * (total >= 3600 ? 0.015 : 0.05)
+    }
 
     static let catalog: [ZoneInfo] = [
         ZoneInfo(id: "Asia/Almaty", name: String(localized: "Алматы")), ZoneInfo(id: "Europe/Moscow", name: String(localized: "Москва")),

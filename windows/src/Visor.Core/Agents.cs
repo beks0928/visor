@@ -98,6 +98,8 @@ public sealed class AgentSession
     public bool Discovered { get; set; }
     /// <summary>Итог последнего задания: файлы, строки, тесты. Появляется, когда агент закончил.</summary>
     public AgentReport? Report { get; set; }
+    /// <summary>Приложение Claude показало карточку «Начать в отдельной сессии?» с этой задачей и ждёт клика.</summary>
+    public string? Offer { get; set; }
 
     public string Project
     {
@@ -206,6 +208,9 @@ public sealed class AgentCenter
 
     /// <summary>Сессии, которые ещё должны гореть на острове, свежие сверху.</summary>
     public List<AgentSession> LitSessions => _sessions.Values.Where(IsLit).OrderByDescending(s => s.Updated).ToList();
+
+    /// <summary>Сессия, у которой в приложении Claude ждёт карточка «Начать в отдельной сессии?».</summary>
+    public AgentSession? OfferSession => LitSessions.FirstOrDefault(s => s.Offer != null);
 
     public List<AgentSession> OrderedSessions => _sessions.Values.OrderByDescending(s => s.Updated).ToList();
 
@@ -329,9 +334,25 @@ public sealed class AgentCenter
                 session.WorkingSince = now;
                 session.Tool = null;
                 session.Report = null;
+                session.Offer = null;
                 DropPermissions(key);
                 break;
             case "PreToolUse":
+                if (SessionOffer(tool, input) is { } offer)
+                {
+                    // Карточку рисует само приложение Claude и ждёт клика. Хука прав на неё нет,
+                    // поэтому сессия «ждёт вас» уже с этого события, а не «работает».
+                    session.Offer = offer;
+                    session.State = SessionState.Waiting;
+                    session.Tool = null;
+                    _sessions[key] = session;
+                    if (before != SessionState.Waiting) Sound?.Invoke(SoundEvent.Approval);
+                    NeedsAnswer?.Invoke();
+                    request.Reply.Send(null);
+                    Changed?.Invoke();
+                    return;
+                }
+                session.Offer = null;
                 if (!HasPermission(key))
                 {
                     session.State = SessionState.Working;
@@ -341,6 +362,7 @@ public sealed class AgentCenter
                 break;
             case "PostToolUse":
                 // Ответили в терминале или разрешили заранее: карточка в острове больше не нужна.
+                session.Offer = null;
                 DropPermissions(key, tool);
                 if (!HasPermission(key)) session.State = SessionState.Working;
                 break;
@@ -361,6 +383,7 @@ public sealed class AgentCenter
                 }
                 break;
             case "Stop":
+                session.Offer = null;
                 DropPermissions(key);
                 // Задание из очереди уходит в ответе хука Stop: Claude Code не останавливается и берётся за него.
                 if (agent == AgentKind.Claude && _queued.Remove(key, out var task))
@@ -388,12 +411,14 @@ public sealed class AgentCenter
             case "StopFailure":
                 session.State = SessionState.Error;
                 session.WorkingSince = null;
+                session.Offer = null;
                 DropPermissions(key);
                 Sound?.Invoke(SoundEvent.Error);
                 break;
             case "Interrupt":
                 session.State = SessionState.Done;
                 session.WorkingSince = null;
+                session.Offer = null;
                 DropPermissions(key);
                 break;
             case "SessionEnd":
@@ -590,6 +615,16 @@ public sealed class AgentCenter
     {
         var root = new JsonObject { ["decision"] = "block", ["reason"] = NextTask.Reason(task) };
         return root.ToJsonString(Relaxed);
+    }
+
+    /// <summary>Карточка «Начать в отдельной сессии?» приложения Claude: его инструмент start_session с initiation "offer".
+    /// Возвращает название задачи. Запуск уже выбранной сессии (proposal_id) и запуск без вопроса карточки не показывают.</summary>
+    public static string? SessionOffer(string tool, JsonObject input)
+    {
+        if (!tool.StartsWith("mcp__ccd_session", StringComparison.Ordinal) || !tool.EndsWith("__start_session", StringComparison.Ordinal)) return null;
+        if (Str(input, "initiation") != "offer") return null;
+        var title = Text.OneLine(Str(input, "title"), 120);
+        return title.Length == 0 ? L.T("Новая задача") : title;
     }
 
     public static string Describe(string tool, JsonObject input)

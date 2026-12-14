@@ -132,6 +132,8 @@ final class AlertCenter {
         if let batteryPersistent { candidates.append(batteryPersistent) }
         if let permission = AgentCenter.shared.permissions.first {
             candidates.append(CapsuleAlert(kind: .needsAnswer, text: String(localized: "Нужен ответ · \(permission.agent.name)"), symbol: "hand.raised.fill", state: .waiting, blink: true))
+        } else if let offered = AgentCenter.shared.offerSession {
+            candidates.append(CapsuleAlert(kind: .needsAnswer, text: String(localized: "Нужен ответ · \(offered.agent.name)"), symbol: "hand.raised.fill", state: .waiting, blink: true))
         }
         let picked = AlertPolicy.pick(candidates)
         if picked != current { current = picked }

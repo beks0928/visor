@@ -78,16 +78,40 @@ public sealed class TimeStoreTests : IDisposable
     }
 
     [Fact]
-    public void WarnsInLastFiveMinutes()
+    public void WarnsInLastShareOfTime()
     {
+        // До часа — последние 5% (у 10 минут это 30 секунд).
         var store = Make();
         store.Start(600, "Таймер");
         Assert.False(store.IsWarning(_now));
-        _now = _now.AddSeconds(301);
+        _now = _now.AddSeconds(569);
+        Assert.False(store.IsWarning(_now));
+        _now = _now.AddSeconds(2);
         Assert.True(store.IsWarning(_now));
         _now = _now.AddSeconds(400);
         store.Tick();
         Assert.False(store.IsWarning(_now));
+    }
+
+    [Theory]
+    [InlineData(600, 30)]
+    [InlineData(1500, 75)]
+    [InlineData(3540, 177)]
+    [InlineData(3600, 54)]
+    [InlineData(7200, 108)]
+    public void WarnShareDropsFromAnHour(double total, double expected) =>
+        Assert.Equal(expected, TimeStore.WarnBefore(total), 6);
+
+    [Fact]
+    public void LongTimerWarnsInLastOneAndHalfPercent()
+    {
+        // От часа — последние 1,5%: у двух часов это 108 секунд, а не 360.
+        var store = Make();
+        store.Start(7200, "Таймер");
+        _now = _now.AddSeconds(7200 - 109);
+        Assert.False(store.IsWarning(_now));
+        _now = _now.AddSeconds(2);
+        Assert.True(store.IsWarning(_now));
     }
 
     [Fact]

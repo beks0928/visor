@@ -73,6 +73,8 @@ struct AgentSession: Identifiable {
     var discovered = false
     /// Итог последнего задания: файлы, строки, тесты. Появляется, когда агент закончил.
     var report: AgentReport?
+    /// Приложение Claude показало карточку «Начать в отдельной сессии?» с этой задачей и ждёт клика.
+    var offer: String?
 
     var project: String {
         if let name, !name.isEmpty { return name }
@@ -192,6 +194,22 @@ final class AgentCenter {
         guard let pick else { return AgentSummary(agent: .claude, state: .idle) }
         return AgentSummary(agent: pick.agent, state: pick.state.agentState)
     }
+
+    /// Сессия, у которой в приложении Claude ждёт карточка «Начать в отдельной сессии?».
+    var offerSession: AgentSession? {
+        litSessions.first { $0.offer != nil }
+    }
+
+    /// Ответ на карточку даётся только в самом приложении Claude: вывести его вперёд.
+    func openOffer() {
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.claudeAppID).first {
+            app.activate(options: [.activateAllWindows])
+        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.claudeAppID) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
+    private static let claudeAppID = "com.anthropic.claudefordesktop"
 
     var orderedSessions: [AgentSession] {
         sessions.values.sorted { $0.updated > $1.updated }
@@ -386,8 +404,22 @@ final class AgentCenter {
             session.workingSince = now
             session.tool = nil
             session.report = nil
+            session.offer = nil
             dropPermissions(for: key)
         case "PreToolUse":
+            if let offer = Self.sessionOffer(tool: tool, input: input) {
+                // Карточку рисует само приложение Claude и ждёт клика. Хука прав на неё нет,
+                // поэтому сессия «ждёт вас» уже с этого события, а не «работает».
+                session.offer = offer
+                session.state = .waiting
+                session.tool = nil
+                sessions[key] = session
+                if before != .waiting { SoundEngine.shared.play(.approval) }
+                onNeedsAnswer?()
+                request.reply.send(nil)
+                return
+            }
+            session.offer = nil
             if !hasPermission(for: key) {
                 session.state = .working
                 if session.workingSince == nil { session.workingSince = now }
@@ -395,6 +427,7 @@ final class AgentCenter {
             session.tool = Self.describe(tool: tool, input: input)
         case "PostToolUse":
             // Ответили в терминале или разрешили заранее: карточка в острове больше не нужна.
+            session.offer = nil
             dropPermissions(for: key, tool: tool)
             if !hasPermission(for: key) { session.state = .working }
         case "PermissionRequest":
@@ -414,6 +447,7 @@ final class AgentCenter {
             session.state = .done
             session.workingSince = nil
             session.tool = nil
+            session.offer = nil
             dropPermissions(for: key)
             if before == .working || before == .waiting {
                 SoundEngine.shared.play(.finish)
@@ -444,11 +478,13 @@ final class AgentCenter {
         case "StopFailure":
             session.state = .error
             session.workingSince = nil
+            session.offer = nil
             dropPermissions(for: key)
             SoundEngine.shared.play(.error)
         case "Interrupt":
             session.state = .done
             session.workingSince = nil
+            session.offer = nil
             dropPermissions(for: key)
         case "SessionEnd":
             dropPermissions(for: key)
@@ -618,6 +654,17 @@ final class AgentCenter {
         let root: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": verdict]]
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.withoutEscapingSlashes]) else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    // MARK: Карточка новой сессии
+
+    /// Карточка «Начать в отдельной сессии?» приложения Claude: его инструмент start_session с initiation "offer".
+    /// Возвращает название задачи. Запуск уже выбранной сессии (proposal_id) и запуск без вопроса карточки не показывают.
+    nonisolated static func sessionOffer(tool: String, input: [String: Any]) -> String? {
+        guard tool.hasPrefix("mcp__ccd_session"), tool.hasSuffix("__start_session"),
+              input["initiation"] as? String == "offer" else { return nil }
+        let title = oneLine(input["title"] as? String ?? "", limit: 120)
+        return title.isEmpty ? String(localized: "Новая задача") : title
     }
 
     // MARK: Описание инструмента

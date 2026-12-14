@@ -341,6 +341,11 @@ public sealed class IslandUxTests
         Assert.Equal(IslandCommand.Deny, Key(IslandKey.Backspace, asking));
         Assert.Equal(IslandCommand.None, Key(IslandKey.A, asking with { PermissionAlways = false }));
         Assert.Equal(IslandCommand.TabNext, Key(IslandKey.Right, asking));
+        // Карточка новой сессии ждёт в приложении Claude: Enter выводит его вперёд, остальные клавиши ничего не делают.
+        var offered = idle with { HasOffer = true };
+        Assert.Equal(IslandCommand.OpenOffer, Key(IslandKey.Enter, offered));
+        Assert.Equal(IslandCommand.None, Key(IslandKey.Y, offered));
+        Assert.Equal(IslandCommand.Allow, Key(IslandKey.Enter, asking with { HasOffer = true }));
     }
 
     [Fact]

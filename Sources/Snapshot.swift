@@ -1896,21 +1896,25 @@ enum Snapshot {
         states.reset()
         UserDefaults(suiteName: showSuite + ".states")?.removePersistentDomain(forName: showSuite + ".states")
         UserDefaults(suiteName: showSuite + ".idle")?.removePersistentDomain(forName: showSuite + ".idle")
-        // Таблетка таймера во всех состояниях: идёт, последние 5 минут, пауза, готово; лежачая и стоячая.
-        // Таблетка таймера: время без ведущего нуля, шкала и оранжевые последние 5 минут.
+        // Таблетка таймера во всех состояниях: идёт, янтарный хвост, пауза, готово; лежачая и стоячая.
+        // Таблетка таймера: время без ведущего нуля, шкала и янтарный хвост: последние 5% времени, от часа — 1,5%.
         let pill = TimeFormat.short(190) == "3:10" && TimeFormat.short(1122) == "18:42" && TimeFormat.short(4210) == "1:10:10" && TimeFormat.short(0) == "0:00"
                && TimerPill.fraction(left: 375, total: 1500) == 0.25 && TimerPill.fraction(left: 10, total: 0) == 0
-               && TimerPill.warns(left: 190, finished: false) && !TimerPill.warns(left: 190, finished: true) && !TimerPill.warns(left: 1122, finished: false)
+               && TimerPill.warns(left: 74, total: 1500, finished: false) && !TimerPill.warns(left: 76, total: 1500, finished: false)
+               && !TimerPill.warns(left: 60, total: 1500, finished: true) && !TimerPill.warns(left: 1122, total: 1500, finished: false)
+               && TimerPill.warns(left: 170, total: 3540, finished: false) && !TimerPill.warns(left: 60, total: 3600, finished: false)
+               && TimerPill.warns(left: 53, total: 3600, finished: false) && TimerPill.warns(left: 80, total: 5400, finished: false)
+               && !TimerPill.warns(left: 82, total: 5400, finished: false) && !TimerPill.warns(left: 0, total: 0, finished: false)
         save(HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 10) {
                 TimerPill(left: 1122, total: 1500)
-                TimerPill(left: 190, total: 1500)
+                TimerPill(left: 60, total: 1500)
                 TimerPill(left: 700, total: 1500, paused: true)
                 TimerPill(left: 0, total: 1500, finished: true)
                 TimerPill(left: 4210, total: 5400)
             }
-            ForEach([(1122.0, false), (190.0, false), (700.0, true)], id: \.0) { left, paused in
-                StandingChip(text: TimeFormat.short(left), tint: TimerPill.warns(left: left, finished: false) ? AgentState.waiting.color : nil,
+            ForEach([(1122.0, false), (60.0, false), (700.0, true)], id: \.0) { left, paused in
+                StandingChip(text: TimeFormat.short(left), tint: TimerPill.warns(left: left, total: 1500, finished: false) ? AgentState.waiting.color : nil,
                              progress: TimerPill.fraction(left: left, total: 1500), muted: paused) {
                     Image(systemName: paused ? "pause.fill" : "timer").font(.system(size: paused ? 9.5 : 11, weight: .semibold))
                 }
@@ -2109,6 +2113,22 @@ enum Snapshot {
         let id = center.permissions.first?.id
         if let id { center.decide(id, .allow) }
         let resumed = center.permissions.isEmpty && center.sessions["claude:t1"]?.state == .working
+        // Карточка приложения Claude «Начать в отдельной сессии?»: прав не просит, но ждёт клика.
+        _ = send("claude", ["hook_event_name": "PreToolUse", "session_id": "t1", "tool_name": "mcp__ccd_session__start_session",
+                            "tool_input": ["initiation": "offer", "title": "5 скинов"]])
+        let offered = center.summary.state == .waiting && center.offerSession?.offer == "5 скинов" && center.permissions.isEmpty
+        _ = send("claude", ["hook_event_name": "PostToolUse", "session_id": "t1", "tool_name": "mcp__ccd_session__start_session"])
+        let picked = center.offerSession == nil && center.sessions["claude:t1"]?.state == .working
+        // Запуск уже выбранной сессии карточки не показывает.
+        _ = send("claude", ["hook_event_name": "PreToolUse", "session_id": "t1", "tool_name": "mcp__ccd_session__start_session",
+                            "tool_input": ["proposal_id": "task_1", "prompt": "x"]])
+        let launched = center.offerSession == nil && center.sessions["claude:t1"]?.state == .working
+        // Карточку бросили (новый запрос пользователя): она гаснет.
+        _ = send("claude", ["hook_event_name": "PreToolUse", "session_id": "t1", "tool_name": "mcp__ccd_session__start_session",
+                            "tool_input": ["initiation": "offer", "title": "ещё"]])
+        _ = send("claude", ["hook_event_name": "UserPromptSubmit", "session_id": "t1"])
+        let dropped = center.offerSession == nil && center.sessions["claude:t1"]?.state == .working
+        let offerOK = offered && picked && launched && dropped
         _ = send("claude", ["hook_event_name": "Stop", "session_id": "t1"])
         let done = center.summary.state == .done && center.focusSession != nil
         // «Готово» гаснет через 2 минуты, а сессия остаётся в списке.
@@ -2128,7 +2148,8 @@ enum Snapshot {
         let deny = AgentCenter.hookOutput(for: probe, decision: .deny) ?? ""
         let format = allow.contains("\"behavior\":\"allow\"") && allow.contains("PermissionRequest")
             && deny.contains("\"behavior\":\"deny\"")
-        return idleAfterStart && working && waiting && resumed && done && faded && waitStays && gone && format
+        if !offerOK { print("agent flow: offer=\(offered) picked=\(picked) launched=\(launched) dropped=\(dropped)") }
+        return idleAfterStart && working && waiting && resumed && offerOK && done && faded && waitStays && gone && format
     }
 
     /// Меняем настройки в одной модели и читаем их из новой на том же хранилище.
@@ -2242,6 +2263,16 @@ enum Snapshot {
         var planAsk = AgentPermission(sessionKey: "s", agent: .claude, tool: "ExitPlanMode", summary: "ExitPlanMode", suggestions: nil, reply: HookReply(fd: -1))
         planAsk.plan = planInput["plan"] as? String
         save(PlanCard(permission: planAsk, plan: planAsk.plan ?? "", more: 0).frame(width: 560).padding(14), to: "\(directory)/agent-plan.png")
+        // Карточка приложения Claude «Начать в отдельной сессии?»: только start_session с initiation "offer".
+        let offerTool = "mcp__ccd_session__start_session"
+        expect("карточка новой сессии", AgentCenter.sessionOffer(tool: offerTool, input: ["initiation": "offer", "title": "5 скинов Capy"]) == "5 скинов Capy"
+               && AgentCenter.sessionOffer(tool: offerTool, input: ["proposal_id": "task_1", "prompt": "x"]) == nil
+               && AgentCenter.sessionOffer(tool: offerTool, input: ["initiation": "user_asked", "title": "x"]) == nil
+               && AgentCenter.sessionOffer(tool: "Bash", input: ["initiation": "offer", "title": "x"]) == nil
+               && AgentCenter.sessionOffer(tool: offerTool, input: ["initiation": "offer"]) != nil)
+        var offered = AgentSession(id: "claude:o", agent: .claude, cwd: "/Users/demo/claude", state: .waiting, tool: nil, updated: Date(), workingSince: nil)
+        offered.offer = "5 скинов Capy для Daily Shop"
+        save(OfferCard(session: offered).frame(width: 560).padding(14), to: "\(directory)/agent-offer.png")
 
         // 3. Переход в терминал: программа с окном ищется вверх по родителям процесса агента.
         let parents: [Int32: Int32] = [900: 800, 800: 700, 700: 600, 600: 1, 50: 40, 40: 1]

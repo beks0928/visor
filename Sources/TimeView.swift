@@ -140,7 +140,7 @@ struct CountdownPanel: View {
             // Время вышло: круг мигает раз в полсекунды.
             let blink = finished && Int(context.date.timeIntervalSinceReferenceDate / 0.5) % 2 == 1
             VStack(spacing: 10) {
-                RingGauge(remaining: left, total: countdown.total, warn: !finished && left < TimeStore.warnBefore,
+                RingGauge(remaining: left, total: countdown.total, warn: TimerPill.warns(left: left, total: countdown.total, finished: finished),
                           alarm: finished, dimmed: blink, size: Self.ringSize, lap: lapText(countdown))
                     .matchedGeometryEffect(id: "ring", in: ring)
                 HStack(spacing: 6) {
@@ -715,12 +715,13 @@ struct TimerPill: View {
         return min(1, max(0, left / total))
     }
 
-    static func warns(left: TimeInterval, finished: Bool) -> Bool {
-        left < TimeStore.warnBefore && !finished
+    /// Янтарный хвост: последние 5% отсчёта, у таймеров от часа — последние 1,5%.
+    static func warns(left: TimeInterval, total: TimeInterval, finished: Bool) -> Bool {
+        !finished && left < TimeStore.warnBefore(total: total)
     }
 
     var body: some View {
-        let warn = Self.warns(left: left, finished: finished)
+        let warn = Self.warns(left: left, total: total, finished: finished)
         let red = AgentState.error.color
         let tint = finished ? red : (warn ? AgentState.waiting.color : Color.white)
         let fraction = finished ? 1 : Self.fraction(left: left, total: total)

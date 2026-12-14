@@ -23,7 +23,7 @@ enum LyricWindow {
     }
 }
 
-/// Окно песни на весь экран. Esc выходит, пробел ставит на паузу, стрелки переключают песни.
+/// Окно песни на весь экран. Esc выходит, пробел ставит на паузу, стрелки перематывают на 10 секунд.
 final class FullscreenPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -34,8 +34,8 @@ final class FullscreenPanel: NSPanel {
             switch event.keyCode {
             case 53: FullscreenPlayer.shared.hide()
             case 49: Task { await player.send(.playPause) }
-            case 123: Task { await player.send(.previous) }
-            case 124: Task { await player.send(.next) }
+            case 123: FullscreenPlayer.skip(by: -10)
+            case 124: FullscreenPlayer.skip(by: 10)
             default: break
             }
         }
@@ -47,6 +47,16 @@ final class FullscreenPanel: NSPanel {
 @MainActor
 final class FullscreenPlayer {
     static let shared = FullscreenPlayer()
+
+    /// Стрелки: на 10 секунд назад или вперёд. Где перематывать нельзя, они по-прежнему переключают песни.
+    static func skip(by delta: Double) {
+        let player = PlayerController.shared
+        guard let track = player.nowPlaying, track.canSeek, let duration = track.duration else {
+            Task { await player.send(delta < 0 ? .previous : .next) }
+            return
+        }
+        player.seek(to: min(duration, max(0, track.position(at: Date()) + delta)))
+    }
     private var panel: FullscreenPanel?
 
     var isShown: Bool { panel != nil }
@@ -121,6 +131,8 @@ struct FullscreenPlayerView: View {
     let onClose: () -> Void
     /// Снимки самопроверки: текст уже подставлен, сеть не трогаем.
     var fetchLyrics = true
+    /// Куда тянут полосу песни: пока палец на ней, полоса и время идут за курсором.
+    @State private var scrub: Double?
 
     var body: some View {
         GeometryReader { geometry in
@@ -250,9 +262,10 @@ struct FullscreenPlayerView: View {
         .animation(.easeInOut(duration: 0.5), value: player.nowPlaying?.trackKey)
     }
 
+    /// Полоса песни. Её можно тянуть или нажать в нужное место, если источник умеет перематывать.
     private func progress(_ track: NowPlaying, duration: Double) -> some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
-            let position = track.position(at: context.date)
+            let position = scrub ?? track.position(at: context.date)
             VStack(spacing: 7) {
                 GeometryReader { bar in
                     ZStack(alignment: .leading) {
@@ -260,6 +273,20 @@ struct FullscreenPlayerView: View {
                         Capsule().fill(Color.white.opacity(0.9))
                             .frame(width: bar.size.width * CGFloat(min(1, max(0, position / duration))))
                     }
+                    // Полоса тонкая, а ловит курсор на 8 точек выше и ниже: попасть в неё легко.
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { scrub = SeekBar.seconds(at: $0.location.x, width: bar.size.width, duration: duration) }
+                            .onEnded { drag in
+                                // Сначала новая позиция уходит плееру, потом полоса отпускается: без кадра со старым временем.
+                                player.seek(to: SeekBar.seconds(at: drag.location.x, width: bar.size.width, duration: duration))
+                                scrub = nil
+                            }
+                    )
+                    .allowsHitTesting(track.canSeek)
+                    .padding(.vertical, -8)
                 }
                 .frame(height: 4)
                 HStack {
@@ -275,9 +302,9 @@ struct FullscreenPlayerView: View {
 
     private func controls(_ track: NowPlaying) -> some View {
         HStack(spacing: 26) {
-            controlButton("backward.fill", size: 20) { Task { await player.send(.previous) } }
+            controlButton("backward.fill", size: 20) { FullscreenPlayer.skip(by: -10) }
             controlButton(track.isPlaying == true ? "pause.fill" : "play.fill", size: 28) { Task { await player.send(.playPause) } }
-            controlButton("forward.fill", size: 20) { Task { await player.send(.next) } }
+            controlButton("forward.fill", size: 20) { FullscreenPlayer.skip(by: 10) }
         }
         .padding(.horizontal, 26)
         .frame(maxWidth: .infinity)

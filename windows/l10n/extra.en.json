@@ -448,5 +448,7 @@
  "Потяните цифры или покрутите колёсиком. Нажмите на минуты или секунды и наберите число, нажмите на круг — время целиком: 1-3-0 — это 1:30.": "Drag the digits or turn the wheel. Click minutes or seconds and type a number, click the ring to type the whole time: 1-3-0 is 1:30.",
  "И при закрытой крышке": "Also with the lid closed",
  "Пока режим включён, закрытие крышки ничего не делает. Потом Windows снова поступает как раньше": "While this is on, closing the lid does nothing. Afterwards Windows behaves as before",
- "Удобно, пока агент работает или идёт загрузка. С переключателем «И при закрытой крышке» ноутбук не уснёт и с закрытой крышкой. Закроете и снова откроете крышку — режим выключится.": "Handy while an agent works or a download runs. With “Also with the lid closed” the laptop stays awake with the lid closed too. Close and reopen the lid and the mode turns off."
+ "Удобно, пока агент работает или идёт загрузка. С переключателем «И при закрытой крышке» ноутбук не уснёт и с закрытой крышкой. Закроете и снова откроете крышку — режим выключится.": "Handy while an agent works or a download runs. With “Also with the lid closed” the laptop stays awake with the lid closed too. Close and reopen the lid and the mode turns off.",
+ "Назад на 10 секунд (←)": "Back 10 seconds (←)",
+ "Вперёд на 10 секунд (→)": "Forward 10 seconds (→)"
 }
