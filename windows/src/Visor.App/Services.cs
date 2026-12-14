@@ -106,6 +106,8 @@ internal static class S
         var supportExisted = Directory.Exists(dir) && File.Exists(Path.Combine(dir, "settings.json"));
         Directory.CreateDirectory(dir);
         Defaults = new Defaults(Path.Combine(dir, "settings.json"));
+        // Visor закрылся, не вернув действие при закрытии крышки: возвращаем его сейчас.
+        if (live) LidAwake.Restore();
         var keysBefore = Defaults.Keys;
         // Язык выбирается до первой переведённой строки. В режиме снимков его задаёт сам Snapshot.
         if (live) L.Configure(Defaults, System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);

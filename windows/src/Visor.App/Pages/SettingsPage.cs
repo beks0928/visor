@@ -474,13 +474,20 @@ internal sealed class SettingsPage(IslandWindow window) : Page
         return Section(
             U.Card(U.V(8,
                 U.T(!a.Active ? L.T("Компьютер засыпает как обычно") : a.Until is { } u ? L.F("Компьютер не засыпает до {0}", u.ToLocalTime().ToString("HH:mm")) : L.T("Компьютер не засыпает, пока не выключите"), 14, weight: FontWeights.SemiBold),
-                U.Muted("Удобно, пока агент работает или идёт загрузка. При закрытой крышке ноутбук всё равно может уснуть: это решает схема питания Windows («Действие при закрытии крышки»).", 11.5, wrap: true),
+                U.Muted("Удобно, пока агент работает или идёт загрузка. С переключателем «И при закрытой крышке» ноутбук не уснёт и с закрытой крышкой.", 11.5, wrap: true),
                 a.Active ? U.Btn("Выключить", a.Disable, "Primary").Also(b => b.HorizontalAlignment = HorizontalAlignment.Left) : buttons), 14),
             U.SettingRow("Не гасить экран", "Экран тоже остаётся включённым", U.Switch(AwakeOptions.Display, v =>
             {
                 S.Defaults.Set("awake.display", v);
                 if (a.Active) a.Enable(a.Until is { } until ? Math.Max(1, (int)(until - DateTimeOffset.UtcNow).TotalSeconds) : 0, v);
             }, "Не гасить экран")),
+            U.SettingRow("И при закрытой крышке", "Пока режим включён, закрытие крышки ничего не делает. Потом Windows снова поступает как раньше",
+                U.Switch(LidAwake.Wanted, v =>
+                {
+                    LidAwake.Wanted = v;
+                    if (!a.Active) return;
+                    if (v) LidAwake.Hold(); else LidAwake.Restore();
+                }, "И при закрытой крышке")),
             U.SettingRow("Схема питания Windows", null, U.Btn("Открыть", () => U.Open("ms-settings:powersleep"), tip: "Параметры Windows: питание и спящий режим.")));
     }
 

@@ -759,6 +759,8 @@ internal sealed class KeepAwake
         KeepDisplay = display;
         Until = seconds > 0 ? DateTimeOffset.UtcNow.AddSeconds(seconds) : null;
         SetThreadExecutionState(Continuous | SystemRequired | (display ? DisplayRequired : 0));
+        // При закрытой крышке (как на Mac): пока режим включён, закрытие крышки ничего не делает.
+        if (LidAwake.Wanted) LidAwake.Hold(); else LidAwake.Restore();
         Changed?.Invoke();
     }
 
@@ -767,6 +769,7 @@ internal sealed class KeepAwake
         Active = false;
         Until = null;
         SetThreadExecutionState(Continuous);
+        LidAwake.Restore();
         Changed?.Invoke();
     }
 
@@ -774,6 +777,83 @@ internal sealed class KeepAwake
     {
         if (Active && Until is { } until && until <= DateTimeOffset.UtcNow) Disable();
     }
+}
+
+/// <summary>Не засыпать при закрытой крышке (LidAwake на Mac). На время режима «Не засыпать» действие при закрытии крышки
+/// в текущей схеме питания становится «Ничего не делать» (от сети и от батареи), прежние значения запоминаются и
+/// возвращаются, когда режим выключили, его срок вышел или Visor закрыли. Права администратора не нужны: меняется
+/// своя схема питания, как в «Параметрах Windows».</summary>
+internal static class LidAwake
+{
+    private const string WantedKey = "awake.lid";
+    private const string SavedKey = "awake.lid.saved";
+    private static Guid _buttons = new("4f971e89-eebd-4455-a8de-9e59040e7347");
+    private static Guid _lidAction = new("5ca83367-6e45-459f-a27b-476b1d01c936");
+
+    /// <summary>Включено в «Настройки → Не засыпать».</summary>
+    public static bool Wanted
+    {
+        get => S.Defaults.Bool(WantedKey) ?? false;
+        set => S.Defaults.Set(WantedKey, value);
+    }
+
+    /// <summary>Сейчас закрытие крышки ничего не делает по воле Visor.</summary>
+    public static bool Holding => S.Defaults.String(SavedKey) != null;
+
+    public static void Hold()
+    {
+        if (Holding || !ActiveScheme(out var scheme)) return;
+        try
+        {
+            if (PowerReadACValueIndex(0, ref scheme, ref _buttons, ref _lidAction, out var ac) != 0
+                || PowerReadDCValueIndex(0, ref scheme, ref _buttons, ref _lidAction, out var dc) != 0) return;
+            S.Defaults.Set(SavedKey, $"{scheme}|{ac}|{dc}");
+            Write(scheme, 0, 0);
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { CrashLog.Write("lid", e); }
+    }
+
+    /// <summary>Вернуть прежнее действие при закрытии крышки. Вызывается и при запуске: если Visor закрылся,
+    /// не успев вернуть его, это происходит при следующем запуске.</summary>
+    public static void Restore()
+    {
+        if (S.Defaults.String(SavedKey) is not { } saved) return;
+        var parts = saved.Split('|');
+        if (parts.Length == 3 && Guid.TryParse(parts[0], out var scheme) && uint.TryParse(parts[1], out var ac) && uint.TryParse(parts[2], out var dc))
+        {
+            try { Write(scheme, ac, dc); }
+            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { CrashLog.Write("lid", e); }
+        }
+        S.Defaults.Set(SavedKey, null);
+    }
+
+    private static void Write(Guid scheme, uint ac, uint dc)
+    {
+        PowerWriteACValueIndex(0, ref scheme, ref _buttons, ref _lidAction, ac);
+        PowerWriteDCValueIndex(0, ref scheme, ref _buttons, ref _lidAction, dc);
+        PowerSetActiveScheme(0, ref scheme);
+    }
+
+    private static bool ActiveScheme(out Guid scheme)
+    {
+        scheme = Guid.Empty;
+        try
+        {
+            if (PowerGetActiveScheme(0, out var pointer) != 0) return false;
+            scheme = Marshal.PtrToStructure<Guid>(pointer);
+            LocalFree(pointer);
+            return true;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return false; }
+    }
+
+    [DllImport("powrprof.dll")] private static extern uint PowerGetActiveScheme(nint root, out nint scheme);
+    [DllImport("powrprof.dll")] private static extern uint PowerSetActiveScheme(nint root, ref Guid scheme);
+    [DllImport("powrprof.dll")] private static extern uint PowerReadACValueIndex(nint root, ref Guid scheme, ref Guid sub, ref Guid setting, out uint value);
+    [DllImport("powrprof.dll")] private static extern uint PowerReadDCValueIndex(nint root, ref Guid scheme, ref Guid sub, ref Guid setting, out uint value);
+    [DllImport("powrprof.dll")] private static extern uint PowerWriteACValueIndex(nint root, ref Guid scheme, ref Guid sub, ref Guid setting, uint value);
+    [DllImport("powrprof.dll")] private static extern uint PowerWriteDCValueIndex(nint root, ref Guid scheme, ref Guid sub, ref Guid setting, uint value);
+    [DllImport("kernel32.dll")] private static extern nint LocalFree(nint memory);
 }
 
 /// <summary>Автозапуск при входе: строка в HKCU\...\Run.</summary>
