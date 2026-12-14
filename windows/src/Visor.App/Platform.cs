@@ -793,8 +793,29 @@ internal static class Autostart
     public static void Set(bool on)
     {
         using var key = Registry.CurrentUser.CreateSubKey(Key);
-        if (on) key.SetValue("Visor", $"\"{Environment.ProcessPath}\"");
-        else key.DeleteValue("Visor", false);
+        if (on && Environment.ProcessPath is { } exe)
+        {
+            key.SetValue("Visor", InstallRules.RunValue(exe));
+            // Скачанный из интернета файл помечен Windows: при входе в систему он мог не запуститься или спросить
+            // «Открыть файл?». Метка снимается, как в install.ps1 (Unblock-File).
+            Install.Unblock(exe);
+        }
+        else if (!on) key.DeleteValue("Visor", false);
+    }
+
+    /// <summary>Автозапуск включён, но ведёт на другой файл (Visor переехал или раньше запускался из архива): поправить.</summary>
+    public static void Repair()
+    {
+        try
+        {
+            if (Environment.ProcessPath is not { } exe || !Install.IsInstalled) return;
+            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            if (InstallRules.NeedsRepair(key?.GetValue("Visor") as string, exe)) Set(true);
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            CrashLog.Write("autostart", e);
+        }
     }
 
     /// <summary>То же, но отказ Windows (политика, права) не роняет Visor, а показывается строкой в острове.</summary>

@@ -440,5 +440,6 @@
  "там, куда вы её поставили": "where you put it",
  "Играть или пауза (пробел)": "Play or pause (Space)",
  "Песня на весь экран: обложка и текст песни. Выйти: Esc.": "Song on full screen: cover art and lyrics. Esc to exit.",
- "Диктовка, звонок, голосовое: музыка медленно стихает и потом играет дальше": "Dictation, calls, voice messages: music fades out slowly and then keeps playing"
+ "Диктовка, звонок, голосовое: музыка медленно стихает и потом играет дальше": "Dictation, calls, voice messages: music fades out slowly and then keeps playing",
+ "Visor не запустился: {0}\n\nПодробности записаны в {1}": "Visor failed to start: {0}\n\nDetails are saved in {1}"
 }

@@ -1,4 +1,5 @@
 using System.Windows;
+using Visor.Core;
 
 namespace Visor.App;
 
@@ -40,10 +41,43 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        S.Start();
-        Updater.Start();
-        MainWindow = new IslandWindow();
-        MainWindow.Show();
+        // Ошибка в одной кнопке или службе не роняет остров: она пишется в crash.log, Visor работает дальше.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            CrashLog.Write("ui", args.Exception);
+            args.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception error) CrashLog.Write("fatal", error);
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            CrashLog.Write("task", args.Exception);
+            args.SetObserved();
+        };
+        try
+        {
+            // Скачанный Visor.exe из «Загрузок» или архива сначала переезжает в свою папку и запускается оттуда.
+            if (Install.MoveIfTransient())
+            {
+                Shutdown();
+                return;
+            }
+            S.Start();
+            Updater.Start();
+            MainWindow = new IslandWindow();
+            MainWindow.Show();
+            Autostart.Repair();
+        }
+        catch (Exception error)
+        {
+            // Прежде здесь Visor молча закрывался, и было непонятно, почему он «не открывается».
+            CrashLog.Write("start", error);
+            MessageBox.Show(L.T($"Visor не запустился: {error.Message}\n\nПодробности записаны в {CrashLog.FilePath}"),
+                "Visor", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

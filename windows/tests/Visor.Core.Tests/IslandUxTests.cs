@@ -138,13 +138,41 @@ public sealed class IslandUxTests
     }
 
     [Fact]
-    public void AutostartIsAskedOnce()
+    public void AutostartTurnsOnOnceAfterInstall()
     {
         var defaults = Defaults.InMemory();
-        Assert.True(FirstRun.ShouldAskAutostart(defaults, enabled: false));
-        Assert.False(FirstRun.ShouldAskAutostart(defaults, enabled: true));
+        // Из архива или «Загрузок» не включается: там файл временный.
+        Assert.False(FirstRun.ShouldEnableAutostart(defaults, enabled: false, installed: false));
+        Assert.True(FirstRun.ShouldEnableAutostart(defaults, enabled: false, installed: true));
+        Assert.False(FirstRun.ShouldEnableAutostart(defaults, enabled: true, installed: true));
         FirstRun.MarkAutostartAsked(defaults);
-        Assert.False(FirstRun.ShouldAskAutostart(defaults, enabled: false));
+        // Выключили вручную — так и остаётся.
+        Assert.False(FirstRun.ShouldEnableAutostart(defaults, enabled: false, installed: true));
+    }
+
+    [Fact]
+    public void DownloadedVisorMovesToItsFolder()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "visor-install-test");
+        var install = InstallRules.Dir(Path.Combine(root, "Local"));
+        var downloads = Path.Combine(root, "Downloads");
+        var temp = Path.Combine(root, "Temp");
+        string[] transient = [temp, downloads, ""];
+        Assert.Equal(Path.Combine(root, "Local", "Programs", "Visor"), install);
+        Assert.True(InstallRules.ShouldMove(Path.Combine(downloads, "Visor.exe"), install, transient));
+        // Прямо из архива: Проводник распаковывает во временную папку.
+        Assert.True(InstallRules.ShouldMove(Path.Combine(temp, "Temp1_Visor-Windows-x64.zip", "Visor.exe"), install, transient));
+        Assert.False(InstallRules.ShouldMove(Path.Combine(install, "Visor.exe"), install, transient));
+        // Переносная установка и сборка разработчика остаются на месте.
+        Assert.False(InstallRules.ShouldMove(Path.Combine(root, "Apps", "Visor.exe"), install, transient));
+        // Папка с похожим началом имени — не та же папка.
+        Assert.False(InstallRules.IsInside(Path.Combine(root, "Downloads2", "Visor.exe"), downloads));
+
+        var exe = Path.Combine(install, "Visor.exe");
+        Assert.Equal($"\"{exe}\"", InstallRules.RunValue(exe));
+        Assert.False(InstallRules.NeedsRepair(InstallRules.RunValue(exe), exe));
+        Assert.False(InstallRules.NeedsRepair(null, exe));
+        Assert.True(InstallRules.NeedsRepair($"\"{Path.Combine(downloads, "Visor.exe")}\"", exe));
     }
 
     // Подсказки

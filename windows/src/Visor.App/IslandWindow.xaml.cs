@@ -34,7 +34,6 @@ public partial class IslandWindow : Window
 
     /// <summary>Остров раскрылся сам, чтобы показать вопрос: не сворачивается, пока на него не навели курсор.</summary>
     private bool _holdOpen;
-    private bool _askAutostart;
     /// <summary>Перестройка отложена: мышь занята (тянут ползунок или вкладку, открыт выпадающий список).</summary>
     private bool _refreshPending;
     private string _lookKey = "";
@@ -346,22 +345,16 @@ public partial class IslandWindow : Window
         Refresh();
     }
 
-    /// <summary>При первом запуске один раз спросить в острове про запуск при входе в Windows.</summary>
+    /// <summary>При первом запуске из своей папки автозапуск включается сам, один раз (как на Mac).
+    /// Вопрос в острове легко было пропустить, и Visor не появлялся после перезагрузки.</summary>
     private void AskAutostartOnce()
     {
         bool enabled;
         try { enabled = Autostart.Enabled; }
         catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException) { return; }
-        if (!FirstRun.ShouldAskAutostart(S.Defaults, enabled)) return;
-        var wait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-        wait.Tick += (_, _) =>
-        {
-            wait.Stop();
-            FirstRun.MarkAutostartAsked(S.Defaults);
-            _askAutostart = true;
-            ExpandForQuestion();
-        };
-        wait.Start();
+        if (!FirstRun.ShouldEnableAutostart(S.Defaults, enabled, Install.IsInstalled)) return;
+        FirstRun.MarkAutostartAsked(S.Defaults);
+        Autostart.TrySet(true);
     }
 
     private SettingsPage Settings() => _settings ??= new SettingsPage(this);
@@ -552,12 +545,11 @@ public partial class IslandWindow : Window
 
     private void BuildBanners()
     {
-        var key = $"{Updater.PromptVisible}|{Updater.Installing}|{(int)(Updater.Progress * 100)}|{Updater.Latest}|{Updater.Error}|{_askAutostart}|{S.Message}";
+        var key = $"{Updater.PromptVisible}|{Updater.Installing}|{(int)(Updater.Progress * 100)}|{Updater.Latest}|{Updater.Error}|{S.Message}";
         if (key == _bannerKey) return;
         _bannerKey = key;
         Banners.Children.Clear();
         if (Updater.PromptVisible) Banners.Children.Add(Banner(UpdateRow()));
-        if (_askAutostart) Banners.Children.Add(Banner(AutostartRow()));
         if (S.Message is { } message) Banners.Children.Add(Banner(MessageRow(message)));
     }
 
@@ -590,19 +582,6 @@ public partial class IslandWindow : Window
         return U.Row(U.H(10, icon, U.T(L.T($"Вышла версия {Updater.Latest}. Обновить?"), 12.5, weight: FontWeights.Medium), U.Muted(L.T($"у вас {Updater.Current}"), 11.5)),
             news, later,
             U.Btn("Обновить", Updater.Install, "Primary", "Visor сам скачает новую версию, сверит контрольную сумму и перезапустится."));
-    }
-
-    private UIElement AutostartRow() => U.Row(
-        U.H(10, U.Icon("", 14, U.Res("Muted")), U.T("Запускать Visor при входе в Windows?", 12.5, weight: FontWeights.Medium),
-            U.Muted("потом это меняется в настройках", 11.5)),
-        U.Btn("Не сейчас", () => AnswerAutostart(false), tip: "Visor не будет запускаться сам. Включить можно в «Настройки → Основные»."),
-        U.Btn("Да", () => AnswerAutostart(true), "Primary", "Visor будет запускаться при входе в Windows."));
-
-    private void AnswerAutostart(bool yes)
-    {
-        _askAutostart = false;
-        if (yes) Autostart.TrySet(true);
-        Refresh();
     }
 
     private static UIElement MessageRow(string message) => U.Row(
@@ -951,9 +930,8 @@ public partial class IslandWindow : Window
         Refresh();
     }
 
-    internal void SnapshotOpen(IslandTab tab, IslandPageKind page = IslandPageKind.None, SettingsTab settings = SettingsTab.General, bool askAutostart = false)
+    internal void SnapshotOpen(IslandTab tab, IslandPageKind page = IslandPageKind.None, SettingsTab settings = SettingsTab.General)
     {
-        _askAutostart = askAutostart;
         _page = page;
         if (page == IslandPageKind.Settings) Settings().Select(settings);
         S.Prefs.Select(tab);

@@ -53,3 +53,55 @@ jobs:
           name: visor-windows-snapshots
           path: snapshots
           if-no-files-found: warn
+
+  # Запуск как у пользователя: сжатый Visor.exe из релизной сборки кладётся в «Загрузки» и открывается обычным образом.
+  # Он должен переехать в %LOCALAPPDATA%\Programs\Visor, включить автозапуск на новое место и остаться в работе.
+  # Если Visor упал, crash.log и снимок экрана лежат в артефакте.
+  launch:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Сборка как в релизе
+        run: dotnet publish windows/src/Visor.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o publish --nologo
+
+      - name: Запуск из «Загрузок»
+        shell: pwsh
+        run: |
+          $downloads = Join-Path $env:USERPROFILE 'Downloads'
+          New-Item -ItemType Directory -Force -Path $downloads, launch | Out-Null
+          Copy-Item publish/Visor.exe (Join-Path $downloads 'Visor.exe')
+          Start-Process (Join-Path $downloads 'Visor.exe')
+          Start-Sleep -Seconds 25
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Visor\Visor.exe'
+          $running = Get-Process Visor -ErrorAction SilentlyContinue | Select-Object Id, Path, MainWindowHandle
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Visor
+          $crash = Join-Path $env:APPDATA 'Visor\crash.log'
+          "процессы: $($running | Out-String)"
+          "установлен: $(Test-Path $installed)"
+          "автозапуск: $run"
+          if (Test-Path $crash) { Copy-Item $crash launch/; '--- crash.log ---'; Get-Content $crash }
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -in '.NET Runtime', 'Application Error' } | Select-Object -First 3 | Format-List TimeCreated, Message
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $shot.Save("$PWD\launch\screen.png")
+          if (-not $running) { throw 'Visor не работает через 25 секунд после запуска' }
+          if (-not ($running | Where-Object { $_.Path -eq $installed })) { throw 'Visor не переехал в свою папку' }
+          if ($run -ne "`"$installed`"") { throw "Автозапуск ведёт не туда: $run" }
+          if (Test-Path $crash) { throw 'Есть записи в crash.log' }
+
+      - name: Снимок и журнал артефактом
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visor-windows-launch
+          path: launch
+          if-no-files-found: warn

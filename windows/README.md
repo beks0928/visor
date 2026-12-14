@@ -10,7 +10,9 @@ PowerShell одной командой (ставит в `%LOCALAPPDATA%\Programs
 irm https://raw.githubusercontent.com/beks0928/visor/main/windows/scripts/install.ps1 | iex
 ```
 
-Или скачайте [Visor-Windows-x64.zip](../../../releases/latest/download/Visor-Windows-x64.zip) (на ARM-ноутбуках [arm64](../../../releases/latest/download/Visor-Windows-arm64.zip)), распакуйте и запустите `Visor.exe`. Windows SmartScreen может предупредить о неподписанной программе: «Подробнее» → «Выполнить в любом случае».
+Или скачайте [Visor-Windows-x64.exe](../../../releases/latest/download/Visor-Windows-x64.exe) (на ARM-ноутбуках [arm64](../../../releases/latest/download/Visor-Windows-arm64.exe)) и запустите. Распаковывать ничего не нужно: при первом запуске Visor сам переезжает в `%LOCALAPPDATA%\Programs\Visor`, добавляет ярлык в «Пуск» и включает запуск при входе в Windows (выключается в настройках). Windows SmartScreen может предупредить о неподписанной программе: «Подробнее» → «Выполнить в любом случае».
+
+Если Visor не открылся, причина записана в `%APPDATA%\Visor\crash.log`.
 
 Обновления: через 5 секунд после каждого запуска и потом раз в сутки Visor проверяет релиз на GitHub. Вышла версия новее — остров раскрывается со строкой «Вышла версия X. Обновить?» и кнопками «Что нового», «Позже» (до следующего запуска), «Обновить». По «Обновить» Visor сам скачивает архив для вашего компьютера, сверяет SHA-256 с `SHA256SUMS-windows`, заменяет `Visor.exe` (прежний остаётся рядом как `Visor.exe.old` до следующего запуска) и перезапускается. Окно PowerShell не открывается, без нажатия ничего не скачивается, при несовпадении суммы ничего не ставится.
 

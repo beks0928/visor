@@ -11,8 +11,8 @@ An island in your MacBook notch. It shows what your AI coding agents are doing, 
 | Device | File | One command |
 |---|---|---|
 | Mac (macOS 15+) | [Visor.dmg](../../releases/latest/download/Visor.dmg) | `curl -fsSL https://raw.githubusercontent.com/beks0928/visor/main/scripts/install.sh \| bash` in Terminal |
-| Windows 10/11, regular laptop or PC | [Visor-Windows-x64.zip](../../releases/latest/download/Visor-Windows-x64.zip) | `irm https://raw.githubusercontent.com/beks0928/visor/main/windows/scripts/install.ps1 \| iex` in PowerShell |
-| Windows on ARM (Snapdragon) | [Visor-Windows-arm64.zip](../../releases/latest/download/Visor-Windows-arm64.zip) | same command, it detects the architecture |
+| Windows 10/11, regular laptop or PC | [Visor-Windows-x64.exe](../../releases/latest/download/Visor-Windows-x64.exe) | `irm https://raw.githubusercontent.com/beks0928/visor/main/windows/scripts/install.ps1 \| iex` in PowerShell |
+| Windows on ARM (Snapdragon) | [Visor-Windows-arm64.exe](../../releases/latest/download/Visor-Windows-arm64.exe) | same command, it detects the architecture |
 
 Both versions live in this repo: Mac at the root (`Sources`, SwiftUI), Windows in [`windows`](windows) (.NET 10 + WPF). Windows laptops have no notch, so the eye and the pill sit at the top center of the screen instead: see [windows/README.md](windows/README.md). The rest of this file is about the Mac.
 

@@ -163,8 +163,45 @@ public static class FirstRun
 {
     public const string AutostartAskedKey = "autostart.asked";
 
-    /// <summary>Один раз спросить про запуск при входе в Windows: если ещё не спрашивали и автозапуск не включён.</summary>
-    public static bool ShouldAskAutostart(Defaults defaults, bool enabled) => !enabled && defaults.Bool(AutostartAskedKey) != true;
+    /// <summary>Один раз после установки автозапуск включается сам, как на Mac: без него Visor не появляется после
+    /// перезагрузки, а вопрос в острове легко пропустить. Только у Visor из своей папки (не из архива или «Загрузок»)
+    /// и только если раньше не решали. Выключенный вручную потом остаётся выключенным.</summary>
+    public static bool ShouldEnableAutostart(Defaults defaults, bool enabled, bool installed) =>
+        installed && !enabled && defaults.Bool(AutostartAskedKey) != true;
 
     public static void MarkAutostartAsked(Defaults defaults) => defaults.Set(AutostartAskedKey, true);
+}
+
+/// <summary>Где живёт Visor. Скачанный Visor.exe, запущенный из «Загрузок», с Рабочего стола или прямо из архива,
+/// переезжает в свою папку (как после install.ps1): иначе автозапуск указывал бы на файл, который потом удаляют,
+/// и после перезагрузки Visor не появлялся.</summary>
+public static class InstallRules
+{
+    public const string ExeName = "Visor.exe";
+
+    /// <summary>%LOCALAPPDATA%\Programs\Visor, туда же ставит install.ps1.</summary>
+    public static string Dir(string localAppData) => Path.Combine(localAppData, "Programs", "Visor");
+
+    private static string Norm(string path) =>
+        Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    public static bool IsInside(string path, string dir)
+    {
+        var full = Norm(path);
+        var root = Norm(dir);
+        return full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(full, root, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Запущен из временного места: переехать. Из своей папки и из любой другой (переносная установка,
+    /// сборка разработчика) не переезжает.</summary>
+    public static bool ShouldMove(string exe, string installDir, IEnumerable<string> transientDirs) =>
+        !IsInside(exe, installDir) && transientDirs.Any(d => !string.IsNullOrEmpty(d) && IsInside(exe, d));
+
+    /// <summary>Значение в автозапуске для этого файла.</summary>
+    public static string RunValue(string exe) => $"\"{exe}\"";
+
+    /// <summary>Автозапуск включён, но ведёт не на этот Visor (его переместили или запускали из архива): поправить.</summary>
+    public static bool NeedsRepair(string? runValue, string exe) =>
+        runValue != null && !string.Equals(runValue.Trim().Trim('"'), exe, StringComparison.OrdinalIgnoreCase);
 }

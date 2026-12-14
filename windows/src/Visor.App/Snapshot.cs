@@ -66,7 +66,6 @@ internal static class Snapshot
                 window.SnapshotOpen(IslandTab.Media);
             });
             Updater.Preview(null);
-            Shot(window, folder, "51-autostart-question", () => window.SnapshotOpen(IslandTab.Time, askAutostart: true));
             // Оформление: синий акцент, свой фон, 70 %, крупный размер, плашка снизу (скругление сверху).
             S.Look.SetAccent("#70B0FF");
             S.Look.SetCustomBackground("#1B2A3D");
