@@ -137,7 +137,10 @@ internal static class Snapshot
             Thread.Sleep(600);
             S.Timer.Lap();
             Shot(window, folder, "12-time-running", () => window.SnapshotOpen(IslandTab.Time));
+            // Часы в таблетке на время снимка скрыты: первой идёт таблетка таймера.
+            S.Prefs.SetCapsuleHidden("clock", true);
             Shot(window, folder, "03-pill-timer", window.SnapshotClosed);
+            S.Prefs.SetCapsuleHidden("clock", false);
             S.Timer.Pause();
             Shot(window, folder, "12-time-paused", () => window.SnapshotOpen(IslandTab.Time));
             S.Timer.Start(0.2, "Таймер", TimeSub.Timer);

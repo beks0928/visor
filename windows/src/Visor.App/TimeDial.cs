@@ -153,7 +153,9 @@ internal sealed class TimeDial : Grid
                 _list.Children.Add(_cells[i]);
             }
             _list.RenderTransform = _shift;
-            var clip = new Grid { Height = Row * 3, Width = 72, ClipToBounds = true, Background = Brushes.Transparent };
+            _list.Width = 72;
+            // Холст, а не сетка: сетка обрезала бы список по своей высоте ещё до сдвига, и нижняя строка пропадала.
+            var clip = new Canvas { Height = Row * 3, Width = 72, ClipToBounds = true, Background = Brushes.Transparent };
             clip.Children.Add(_list);
             View = new Border { Child = clip, CornerRadius = new CornerRadius(14), Cursor = Cursors.SizeNS, Background = Brushes.Transparent };
             AutomationProperties(View, minutes ? L.T("Минуты") : L.T("Секунды"));
