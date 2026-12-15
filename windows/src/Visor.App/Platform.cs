@@ -190,7 +190,9 @@ internal sealed class MediaSession
 
     public async Task Refresh()
     {
-        if (_busy) return;
+        // В режиме снимков песню задаёт сам снимок: опрос Windows (там музыки нет) сбросил бы её в «программа закрыта»,
+        // и играющий плеер с кнопками и полосой времени в снимки не попадал.
+        if (_busy || S.Snapshot) return;
         _busy = true;
         var found = new List<TrackInfo>();
         string? current = null;
