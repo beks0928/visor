@@ -27,7 +27,8 @@ internal sealed class FullscreenPlayer : Window
     private readonly Border _progressFill = new() { Background = U.Hex("#E6FFFFFF"), CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _elapsed = Small();
     private readonly TextBlock _remaining = Small();
-    private readonly TextBlock _playGlyph = new() { FontSize = 26 };
+    private readonly Grid _playIcon = new() { Width = 30, Height = 30 };
+    private bool? _playShown;
     private string _trackKey = "";
     private List<LyricLine>? _lines;
     private bool _loading;
@@ -215,7 +216,7 @@ internal sealed class FullscreenPlayer : Window
         // Полоса и время переезжают в новую колонку: сначала их надо отцепить от прежней.
         foreach (var reused in new FrameworkElement[] { _progressFill, _elapsed, _remaining })
             (reused.Parent as Panel)?.Children.Remove(reused);
-        if (track.Duration is > 0)
+        if (track is { Duration: > 0, Position: not null })
         {
             var bar = new Grid { Height = 4, VerticalAlignment = VerticalAlignment.Center };
             bar.Children.Add(new Border { Background = U.Hex("#2EFFFFFF"), CornerRadius = new CornerRadius(2) });
@@ -231,10 +232,10 @@ internal sealed class FullscreenPlayer : Window
         if (track.Live)
         {
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => _ = S.Media.Previous(), L.T("Предыдущая песня")));
-            _playGlyph.Text = track.IsPlaying == true ? "" : "";
-            buttons.Children.Add(Control(_playGlyph, () => _ = S.Media.TogglePlay(), L.T("Играть или пауза (пробел)")).Margin(26, 0, 26, 0));
-            buttons.Children.Add(Control(new TextBlock { Text = "", FontSize = 20 }, () => _ = S.Media.Next(), L.T("Следующая песня")));
+            buttons.Children.Add(Control(Vec.Icon("backward", 26, Brushes.White), () => _ = S.Media.Previous(), L.T("Предыдущая песня")));
+            ShowPlay(track.IsPlaying == true);
+            buttons.Children.Add(Control(_playIcon, () => _ = S.Media.TogglePlay(), L.T("Играть или пауза (пробел)")).Margin(26, 0, 26, 0));
+            buttons.Children.Add(Control(Vec.Icon("forward", 26, Brushes.White), () => _ = S.Media.Next(), L.T("Следующая песня")));
             stack.Children.Add(Glass(buttons, 29, new Thickness(26, 7, 26, 7)).Margin(0, 22, 0, 0));
         }
         _left.Children.Add(stack);
@@ -289,11 +290,18 @@ internal sealed class FullscreenPlayer : Window
         else _ = S.Media.Next();
     }
 
-    private static Button Control(TextBlock glyph, Action click, string name)
+    /// <summary>«Играть» или «пауза» на средней кнопке: те же нарисованные значки, что на Mac.</summary>
+    private void ShowPlay(bool playing)
+    {
+        if (_playShown == playing) return;
+        _playShown = playing;
+        _playIcon.Children.Clear();
+        _playIcon.Children.Add(Vec.Icon(playing ? "pause" : "play", 30, Brushes.White));
+    }
+
+    private static Button Control(FrameworkElement glyph, Action click, string name)
     {
         if (glyph.Parent is ContentControl old) old.Content = null;
-        glyph.FontFamily = U.Font("IconFont");
-        glyph.Foreground = Brushes.White;
         glyph.HorizontalAlignment = HorizontalAlignment.Center;
         glyph.VerticalAlignment = VerticalAlignment.Center;
         var b = new Button { Content = glyph, Width = 44, Height = 44, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Style = U.Style("RoundButton"), Tag = "Flat" };
@@ -319,7 +327,8 @@ internal sealed class FullscreenPlayer : Window
     /// lines — готовый текст (снимки самопроверки); без него текст загружается с lrclib.net.</summary>
     internal void Render(TrackInfo? track, BitmapImage? cover, DateTimeOffset now, List<LyricLine>? lines = null)
     {
-        var key = (track?.Key ?? "") + "|" + (cover != null);
+        // Длина песни и своя позиция могут появиться позже самой песни (из каталога): левая колонка перестраивается и тогда.
+        var key = (track?.Key ?? "") + "|" + (cover != null) + "|" + (track is { Duration: > 0, Position: not null });
         if (key != _trackKey)
         {
             var songChanged = !_trackKey.StartsWith((track?.Key ?? "") + "|", StringComparison.Ordinal) || _trackKey.Length == 0;
@@ -335,12 +344,12 @@ internal sealed class FullscreenPlayer : Window
             }
         }
         if (track == null) return;
-        _playGlyph.Text = track.IsPlaying == true ? "" : "";
+        ShowPlay(track.IsPlaying == true);
         var position = track.PositionAt(now);
         // Пока полосу тянут, она и время идут за курсором; текст песни — за тем, что звучит.
         DrawProgress(track, _scrub ?? position);
         // Строка по тому, что слышно: поправка на Bluetooth и сдвиг текста этой песни (в снимках их нет).
-        UpdateLyrics(S.LyricsSync is { } sync ? sync.Position(track.Key, position) : position);
+        UpdateLyrics(track, S.LyricsSync is { } sync ? sync.Position(track.Key, position) : position);
     }
 
     private void LoadLyrics(TrackInfo track)
@@ -366,27 +375,77 @@ internal sealed class FullscreenPlayer : Window
         _rows.Clear();
     }
 
-    private void UpdateLyrics(double position)
+    private void ShowNote(string note)
     {
-        if (_lines is not { Count: > 0 } lines || lines[0].Time < 0)
+        if (_lyrics.Children.Count == 1 && _lyrics.Children[0] is TextBlock { Tag: "note" } shown && shown.Text == L.T(note)) return;
+        ClearRows();
+        _lyrics.Height = LineGap * 4;
+        _lyrics.Children.Add(new TextBlock
         {
-            var note = _loading ? "Ищу текст…" : _failed ? "Не получилось загрузить текст. Проверьте интернет."
-                : _lines is { Count: > 0 } ? "У этой песни в каталоге нет разметки по времени: текст показан целиком, строки не подсвечиваются и не перематывают."
-                : "Текста этой песни нет в каталоге.";
-            if (_lyrics.Children.Count == 1 && _lyrics.Children[0] is TextBlock { Tag: "note" } shown && shown.Text == L.T(note)) return;
-            ClearRows();
-            _lyrics.Children.Add(new TextBlock
+            Text = L.T(note), Tag = "note", FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = U.Hex("#8CFFFFFF"),
+            TextWrapping = TextWrapping.Wrap, MaxWidth = _width, VerticalAlignment = VerticalAlignment.Center,
+        });
+    }
+
+    /// <summary>Текст целиком, с прокруткой: у песни нет разметки по времени или Visor не знает, где она сейчас
+    /// (программа не сообщает позицию, а песню он застал уже идущей). Во втором случае нажатие на звучащую строку
+    /// запускает текст от неё.</summary>
+    private void ShowList(List<LyricLine> lines, bool synced, TrackInfo track)
+    {
+        var key = track.Key + "|" + synced;
+        if (_lyrics.Children.Count == 1 && _lyrics.Children[0] is ScrollViewer { Tag: string shown } && shown == key) return;
+        ClearRows();
+        _active = int.MinValue;
+        var text = new StackPanel { Width = _width, HorizontalAlignment = HorizontalAlignment.Left };
+        text.Children.Add(new TextBlock
+        {
+            Text = synced
+                ? L.F("{0} не сообщает, где сейчас песня. Нажмите на строку, которая звучит, и текст пойдёт за песней. Следующая песня пойдёт сама.", L.Exact(track.Source.Name))
+                : L.T("У этой песни в каталоге нет разметки по времени: текст показан целиком, строки не подсвечиваются и не перематывают."),
+            FontSize = 13, Foreground = U.Hex("#80FFFFFF"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14),
+        });
+        foreach (var line in lines)
+        {
+            var row = new TextBlock
             {
-                Text = L.T(note), Tag = "note", FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = U.Hex("#8CFFFFFF"),
-                TextWrapping = TextWrapping.Wrap, MaxWidth = _width, VerticalAlignment = VerticalAlignment.Center,
-            });
+                Text = line.Text.Trim().Length == 0 ? (synced ? "♪" : " ") : line.Text.Trim(), FontSize = 26, FontWeight = FontWeights.SemiBold,
+                Foreground = U.Hex("#D9FFFFFF"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
+            };
+            if (synced)
+            {
+                var at = line.Time;
+                row.Cursor = Cursors.Hand;
+                row.MouseLeftButtonUp += (_, _) => S.Media.Anchor(at);
+            }
+            text.Children.Add(row);
+        }
+        _lyrics.Height = Math.Min(640, ActualHeight > 0 ? ActualHeight * 0.7 : 640);
+        _lyrics.Children.Add(new ScrollViewer
+        {
+            Content = text, Tag = key, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalAlignment = HorizontalAlignment.Left, Focusable = false,
+        });
+    }
+
+    private void UpdateLyrics(TrackInfo track, double position)
+    {
+        if (_lines is not { Count: > 0 } lines)
+        {
+            ShowNote(_loading ? "Ищу текст…" : _failed ? "Не получилось загрузить текст. Проверьте интернет." : "Текста этой песни нет в каталоге.");
+            return;
+        }
+        var synced = lines[0].Time >= 0;
+        if (!synced || track.Position == null)
+        {
+            ShowList(lines, synced, track);
             return;
         }
         var active = Lyrics.ActiveIndex(lines, position);
         if (active == _active) return;
         var first = _active == int.MinValue;
         _active = active;
-        if (_lyrics.Children.Count > 0 && _lyrics.Children[0] is TextBlock { Tag: "note" }) ClearRows();
+        if (_lyrics.Children.Count > 0 && _lyrics.Children[0] is TextBlock { Tag: "note" } or ScrollViewer) ClearRows();
+        _lyrics.Height = LineGap * 4;
         var wanted = Lyrics.Window(lines, active);
         var keep = wanted.Select(r => r.Index).ToHashSet();
         foreach (var gone in _rows.Keys.Where(i => !keep.Contains(i)).ToList())
@@ -400,6 +459,17 @@ internal sealed class FullscreenPlayer : Window
             if (!_rows.TryGetValue(r.Index, out var row))
             {
                 row = NewRow(r.Text);
+                if (r.Index >= 0)
+                {
+                    // Нажатие на строку: программа перематывает песню к ней; если позицию считает Visor, текст идёт от неё.
+                    var at = lines[r.Index].Time;
+                    row.Cursor = Cursors.Hand;
+                    row.MouseLeftButtonUp += (_, _) =>
+                    {
+                        if (S.Media.Track is { CanSeek: true }) _ = S.Media.Seek(at);
+                        else S.Media.Anchor(at);
+                    };
+                }
                 _rows[r.Index] = row;
                 _lyrics.Children.Add(row);
                 Place(row, first ? r.Offset : 3);
@@ -408,12 +478,24 @@ internal sealed class FullscreenPlayer : Window
         }
     }
 
+    /// <summary>Сколько строк займёт текст при таком размере шрифта в колонке текста.</summary>
+    private int LineCount(string text, double size)
+    {
+        var face = new Typeface(FontFamily, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+        var measured = new FormattedText(text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, Brushes.White,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip) { MaxTextWidth = Math.Max(1, _width) };
+        return Math.Max(1, (int)Math.Round(measured.Height / (FontFamily.LineSpacing * size)));
+    }
+
     private TextBlock NewRow(string text)
     {
+        // Длинная строка уменьшается, пока не уместится в две строки, а не обрезается многоточием (как на Mac).
+        // Прежние 120 точек высоты вмещали одну строку: вторая всегда срезалась.
+        var size = Lyrics.FitSize(s => LineCount(text, s));
         var row = new TextBlock
         {
-            Text = text, FontSize = 46, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
-            MaxHeight = 120, TextTrimming = TextTrimming.WordEllipsis, Width = _width, VerticalAlignment = VerticalAlignment.Center,
+            Text = text, FontSize = size, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
+            MaxHeight = FontFamily.LineSpacing * size * (size < 46 * 0.6 + 1 ? 3 : 2) + 4, TextTrimming = TextTrimming.WordEllipsis, Width = _width, VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left, RenderTransformOrigin = new Point(0, 0.5), Effect = new BlurEffect { Radius = 0 },
         };
         var transforms = new TransformGroup();

@@ -36,7 +36,7 @@ internal sealed class OnboardingPage(IslandWindow window) : Page
             BorderThickness = new Thickness(selected ? 0 : 1.2), BorderBrush = U.Res("Muted"),
             Background = selected ? U.Res("Accent") : Brushes.Transparent,
         };
-        var title = U.Row(U.H(8, U.Icon(tab.Glyph(), 15), U.T(card.Title, 13, weight: FontWeights.SemiBold)), ring);
+        var title = U.Row(U.H(8, Vec.Icon(tab.Icon(), 16, U.Res("Text"), tab.Glyph()), U.T(card.Title, 13, weight: FontWeights.SemiBold)), ring);
         var detail = U.Muted(card.Locked ? L.F("{0}. Есть всегда.", L.T(card.Detail)) : card.Detail, 11, wrap: true);
         detail.MaxHeight = 32;
         var body = new Border

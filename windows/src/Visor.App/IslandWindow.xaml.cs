@@ -462,12 +462,12 @@ public partial class IslandWindow : Window
         {
             var tab = tabs[i];
             var selected = _page == IslandPageKind.None && tab == S.Prefs.Tab;
-            var button = HeaderIcon(tab.Glyph(), tab.Title(), selected, true, L.T(tab.Detail()) + " " + L.T("Значок можно перетащить."), i < 9 ? (i + 1).ToString() : null, () => SelectTab(tab));
+            var button = HeaderIcon(tab.Glyph(), tab.Title(), selected, true, tab.Icon(), L.T(tab.Detail()) + " " + L.T("Значок можно перетащить."), i < 9 ? (i + 1).ToString() : null, () => SelectTab(tab));
             WireReorder(button, tab);
             _tabButtons[tab] = button;
             TabRail.Children.Add(button);
         }
-        TabRail.Children.Add(HeaderIcon("", "Вкладки и модули", _page == IslandPageKind.Add, false,
+        TabRail.Children.Add(HeaderIcon("", "Вкладки и модули", _page == IslandPageKind.Add, false, "plus",
             "Какие вкладки видны и какие модули включены: порты, GitHub, Vercel.", "=", () => TogglePage(IslandPageKind.Add)));
         RightRail.Children.Clear();
         RightRail.Children.Add(HeaderIcon("", "Настройки", _page == IslandPageKind.Settings, false,
@@ -477,10 +477,15 @@ public partial class IslandWindow : Window
         RightRail.Children.Add(HeaderIcon("", "Свернуть", false, false, "Остров уходит обратно к краю экрана.", "Esc", Collapse));
     }
 
-    private static Button HeaderIcon(string glyph, string title, bool selected, bool showsTitle, string detail, string? key, Action action)
+    private static Button HeaderIcon(string glyph, string title, bool selected, bool showsTitle, string detail, string? key, Action action) =>
+        HeaderIcon(glyph, title, selected, showsTitle, null, detail, key, action);
+
+    /// <summary>icon — нарисованный значок (IconShapes), как на Mac; без него значок шрифта Windows.</summary>
+    private static Button HeaderIcon(string glyph, string title, bool selected, bool showsTitle, string? icon, string detail, string? key, Action action)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        content.Children.Add(U.Icon(glyph, 15, selected ? U.Res("Text") : U.Res("Muted")));
+        var brush = selected ? U.Res("Text") : U.Res("Muted");
+        content.Children.Add(icon != null ? Vec.Icon(icon, 17, brush, glyph) : U.Icon(glyph, 15, brush));
         if (selected && showsTitle) content.Children.Add(U.T(title, 12.5, weight: FontWeights.Medium).Margin(7, 0, 0, 0));
         var b = new Button
         {

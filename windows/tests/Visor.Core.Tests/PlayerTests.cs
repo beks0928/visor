@@ -93,6 +93,91 @@ public sealed class PlayerTests : IDisposable
         Assert.Equal("Б", model.NowPlaying!.Title);
     }
 
+    private TrackInfo Silent(string title, bool playing) =>
+        new(MediaSourceInfo.Yandex, title, "Артист", "", null, null, _now, playing);
+
+    [Fact]
+    public void ClockCountsPositionForAppsWithoutTimeline()
+    {
+        // Приложение Яндекс Музыки не сообщает Windows позицию: её считает Visor, иначе текст песни стоит на первой строке.
+        var model = new PlayerModel(null, new ListeningHistory(null));
+        // Visor застал песню уже идущей: где она, неизвестно.
+        model.Update([Silent("А", true)], null, _now);
+        Assert.True(model.NowPlaying!.Estimated);
+        Assert.Null(model.NowPlaying.Position);
+        Assert.False(model.NowPlaying.CanSeek);
+        // Песня сменилась на глазах: началась сейчас, дальше время идёт само.
+        _now = _now.AddSeconds(40);
+        model.Update([Silent("Б", true)], null, _now);
+        Assert.Equal(0, model.NowPlaying!.Position);
+        _now = _now.AddSeconds(30);
+        model.Update([Silent("Б", true)], null, _now);
+        Assert.Equal(30, model.NowPlaying!.Position!.Value, 6);
+        Assert.Equal(35, model.NowPlaying.PositionAt(_now.AddSeconds(5)), 6);
+        // На паузе время стоит.
+        model.Update([Silent("Б", false)], null, _now);
+        _now = _now.AddSeconds(60);
+        model.Update([Silent("Б", false)], null, _now);
+        Assert.Equal(30, model.NowPlaying!.Position!.Value, 6);
+        model.Update([Silent("Б", true)], null, _now);
+        _now = _now.AddSeconds(10);
+        model.Update([Silent("Б", true)], null, _now);
+        Assert.Equal(40, model.NowPlaying!.Position!.Value, 6);
+        // Длина из каталога даёт полосу времени, но не перемотку.
+        model.SetDuration(model.NowPlaying.Key, 200);
+        model.Update([Silent("Б", true)], null, _now);
+        Assert.Equal(200, model.NowPlaying!.Duration);
+        Assert.False(model.NowPlaying.CanSeek);
+        // Нажали на строку текста: часы идут от неё.
+        Assert.True(model.Anchor(95, _now));
+        Assert.Equal(95, model.NowPlaying!.Position);
+        _now = _now.AddSeconds(5);
+        model.Update([Silent("Б", true)], null, _now);
+        Assert.Equal(100, model.NowPlaying!.Position!.Value, 6);
+        // Та же песня пошла заново (повтор): часы начинают с начала.
+        _now = _now.AddSeconds(110);
+        model.Update([Silent("Б", true)], null, _now);
+        Assert.Equal(10, model.NowPlaying!.Position!.Value, 6);
+    }
+
+    [Fact]
+    public void ClockLeavesAppsWithTimelineAloneAndStartsNewAppFromZero()
+    {
+        var model = new PlayerModel(null, new ListeningHistory(null));
+        model.Update([Track("Spotify.exe", "А", true)], null, _now);
+        Assert.False(model.NowPlaying!.Estimated);
+        Assert.True(model.NowPlaying.CanSeek);
+        Assert.False(model.Anchor(10, _now));
+        // Программа без позиции открылась при работающем Visor: её песня только начинается.
+        _now = _now.AddSeconds(5);
+        model.Update([Track("Spotify.exe", "А", false), Silent("В", true)], null, _now);
+        Assert.Equal("В", model.NowPlaying!.Title);
+        Assert.Equal(0, model.NowPlaying.Position);
+        Assert.Equal(120.0, Deezer.ParseTrackDuration("""{"data":[{"title":"x","duration":120,"album":{"cover_big":"u"}}]}"""));
+        Assert.Null(Deezer.ParseTrackDuration("""{"data":[]}"""));
+        Assert.Null(Deezer.ParseTrackDuration("мусор"));
+    }
+
+    [Fact]
+    public void ServiceOpensInstalledProgramNotSite()
+    {
+        // Программа сервиса находится по ярлыку в «Пуске», где бы она ни стояла: иначе Visor открывал сайт при установленном приложении.
+        string[] shortcuts =
+        [
+            @"C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Удалить Яндекс Музыка.lnk",
+            @"C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Яндекс Музыка.lnk",
+            @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Spotify Installer.lnk",
+            @"C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Chrome Apps\YouTube Music.lnk",
+            @"C:\Users\u\Desktop\SoundCloud (1).lnk",
+        ];
+        MusicApp App(string id) => MusicApp.All.First(a => a.Id == id);
+        Assert.EndsWith(@"Programs\Яндекс Музыка.lnk", App("yandex").FindShortcut(shortcuts));
+        Assert.EndsWith("YouTube Music.lnk", App("ytmusic").FindShortcut(shortcuts));
+        Assert.EndsWith("SoundCloud (1).lnk", App("soundcloud").FindShortcut(shortcuts));
+        Assert.Null(App("spotify").FindShortcut(shortcuts));
+        Assert.Null(App("music").FindShortcut(shortcuts));
+    }
+
     [Fact]
     public void ChosenServiceWaitsInsteadOfPausedOther()
     {

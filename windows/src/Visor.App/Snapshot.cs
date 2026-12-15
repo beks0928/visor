@@ -53,13 +53,31 @@ internal static class Snapshot
             TimerShots(window, folder);
             AgentShots(window, folder);
             Shot(window, folder, "20-hint", () => window.SnapshotOpen(IslandTab.Agents), window.SnapshotHint);
-            FullscreenShot(folder);
+            var sample = "[02:20.00]Yeah, I been on my way\n[02:26.00]Tell me what did I miss\n[02:31.50]All of the things that I said\n[02:36.00]I would never forget";
+            FullscreenShot(folder, "19-media-fullscreen",
+                new TrackInfo(MediaSourceInfo.Spotify, "What Did I Miss?", "Drake", "ICEMAN", 194.3, 151, DateTimeOffset.UtcNow, true), sample);
+            // Длинная строка уменьшается и встаёт в две строки, а не обрезается многоточием. Позицию считает Visor: полоса есть.
+            FullscreenShot(folder, "19b-media-fullscreen-long",
+                new TrackInfo(MediaSourceInfo.Yandex, "Длинные строки", "Образец", "", 200, 151, DateTimeOffset.UtcNow, true, Estimated: true),
+                "[02:20.00]Короткая строка перед длинной\n[02:26.00]Это очень длинная строка песни, которая раньше обрезалась многоточием, а теперь помещается целиком\n[02:31.50]И следующая за ней тоже совсем не короткая строка, чтобы проверить соседние\n[02:36.00]Конец");
+            // Программа не сообщает позицию, а песню Visor застал уже идущей: текст целиком, нажатие на строку запускает его.
+            FullscreenShot(folder, "19c-media-fullscreen-unknown",
+                new TrackInfo(MediaSourceInfo.Yandex, "Песня без позиции", "Образец", "", null, null, DateTimeOffset.UtcNow, true, Estimated: true), sample);
             // Плеер с играющей песней: круглые кнопки и обложка. Без песни этот вид в снимки не попадал, и падение
             // при первом показе плеера (шаблон круглой кнопки) нашлось только у пользователя.
             Shot(window, folder, "18-tab-media-playing", () =>
             {
                 S.Media.Model.Update([new TrackInfo(MediaSourceInfo.Spotify, "What Did I Miss?", "Drake", "ICEMAN", 194.3, 151, DateTimeOffset.UtcNow, true)],
                     MediaSourceInfo.Spotify.Id, DateTimeOffset.UtcNow);
+                window.SnapshotOpen(IslandTab.Media);
+            });
+            // Приложение Яндекс Музыки не сообщает Windows позицию: её считает Visor, длина берётся из каталога, полосу тянуть нельзя.
+            Shot(window, folder, "18b-tab-media-own-clock", () =>
+            {
+                var silent = new TrackInfo(MediaSourceInfo.Yandex, "Песня без таймлайна", "Образец", "Альбом", null, null, DateTimeOffset.UtcNow, true);
+                S.Media.Model.SetDuration(silent.Key, 200);
+                S.Media.Model.Update([silent], MediaSourceInfo.Yandex.Id, DateTimeOffset.UtcNow);
+                S.Media.Model.Anchor(72, DateTimeOffset.UtcNow);
                 window.SnapshotOpen(IslandTab.Media);
             });
             // Шаблоны кнопок, собранные из XAML-строк, разбираются сразу: ошибка в них видна здесь, а не у пользователя.
@@ -105,17 +123,15 @@ internal static class Snapshot
     }
 
     /// <summary>Песня на весь экран: образец песни и текста, строка 151 с звучит.</summary>
-    private static void FullscreenShot(string folder)
+    private static void FullscreenShot(string folder, string name, TrackInfo track, string lyrics)
     {
-        const string name = "19-media-fullscreen";
         try
         {
             var full = new FullscreenPlayer(snapshot: true);
             var root = (FrameworkElement)full.Content;
             root.Width = 1512;
             root.Height = 982;
-            var track = new TrackInfo(MediaSourceInfo.Spotify, "What Did I Miss?", "Drake", "ICEMAN", 194.3, 151, DateTimeOffset.UtcNow, true);
-            var lines = Lyrics.Parse("[02:20.00]Yeah, I been on my way\n[02:26.00]Tell me what did I miss\n[02:31.50]All of the things that I said\n[02:36.00]I would never forget");
+            var lines = Lyrics.Parse(lyrics);
             Layout(root);
             full.Render(track, null, DateTimeOffset.UtcNow, lines);
             Layout(root);

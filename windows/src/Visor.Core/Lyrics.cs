@@ -49,6 +49,17 @@ public static class Lyrics
         return rows;
     }
 
+    /// <summary>Размер шрифта строки на весь экран: самый крупный, при котором она занимает не больше двух строк.
+    /// Длинная строка уменьшается (не мельче minScale от обычного), а не обрезается многоточием (как на Mac).
+    /// lineCount — сколько строк займёт текст при таком размере.</summary>
+    public static double FitSize(Func<double, int> lineCount, double max = 46, double minScale = 0.6, double step = 2)
+    {
+        var min = max * minScale;
+        for (var size = max; size > min; size -= step)
+            if (lineCount(size) <= 2) return size;
+        return min;
+    }
+
     /// <summary>На сколько раньше строка загорается: полшага обновления экрана. Прежние 0,25 с давали заметное
     /// опережение, особенно в Bluetooth-наушниках, где звук доходит ещё позже (как на Mac).</summary>
     public const double Lead = 0.05;

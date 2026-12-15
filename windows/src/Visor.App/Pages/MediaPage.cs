@@ -22,6 +22,9 @@ internal sealed class MediaPage : Page
     private string _lyricsKey = "";
     private bool _lyricsLoading;
     private bool _lyricsFailed;
+    private bool _lyricsUnknown;
+    /// <summary>Сколько пояснений стоит в списке текста перед строками песни.</summary>
+    private int _lyricsHead;
     private readonly ScrollViewer _lyricsScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false };
     private readonly StackPanel _lyricsPanel = new();
     private int? _active = -1;
@@ -143,7 +146,7 @@ internal sealed class MediaPage : Page
             case IslandCommand.PreviousTrack when playing: _ = S.Media.Previous(); return true;
             case IslandCommand.SeekForward or IslandCommand.SeekBack when playing:
                 // Shift со стрелками перематывает на 10 секунд, если программа отдаёт позицию.
-                if (Model.NowPlaying is { Live: true, Duration: { } duration, Position: not null } track)
+                if (Model.NowPlaying is { CanSeek: true, Duration: { } duration, Position: not null } track)
                     _ = S.Media.Seek(Math.Clamp(track.PositionAt(DateTimeOffset.UtcNow) + (command == IslandCommand.SeekForward ? 10 : -10), 0, duration));
                 return true;
             case IslandCommand.PrompterToggle: S.Teleprompter.Toggle(); Refresh(); return true;
@@ -374,13 +377,15 @@ internal sealed class MediaPage : Page
         right.Children.Add(top);
 
         var bottom = new StackPanel();
-        if (track.CanSeek)
+        // Полоса времени есть и у песни, чью позицию считает Visor (программа её не сообщает): её видно, но тянуть нельзя.
+        var timed = track.CanSeek || track is { Live: true, Estimated: true, Duration: > 0, Position: not null };
+        if (timed)
         {
             _seek = SeekBar(track);
             bottom.Children.Add(_seek);
         }
         var controls = Controls(track);
-        controls.Margin = new Thickness(0, track.CanSeek ? 6 : 0, 0, 0);
+        controls.Margin = new Thickness(0, timed ? 6 : 0, 0, 0);
         bottom.Children.Add(controls);
         if (S.Media.Failure != null && track.Live) bottom.Children.Add(U.T(S.Media.Failure, 11, U.Res("Waiting"), wrap: true).Margin(0, 6, 0, 0));
         DockPanel.SetDock(bottom, Dock.Bottom);
@@ -426,7 +431,13 @@ internal sealed class MediaPage : Page
     /// <summary>Таймлайн: тянется за любую точку полосы, позиция идёт сама между опросами плеера.</summary>
     private Grid SeekBar(TrackInfo track)
     {
-        var g = new Grid { Height = 40, Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        var g = new Grid { Height = 40, Background = Brushes.Transparent, Cursor = track.CanSeek ? Cursors.Hand : Cursors.Arrow };
+        if (!track.CanSeek)
+        {
+            g.Hint(L.F("{0} не сообщает время песни", L.Exact(track.Source.Name)), "Время считает Visor с начала песни. Перемотать отсюда нельзя; если текст разошёлся с песней, нажмите в нём на строку, которая звучит.");
+            DrawSeek(g, track, track.PositionAt(DateTimeOffset.UtcNow));
+            return g;
+        }
         U.AutomationName(g, "Перемотка");
         g.MouseLeftButtonDown += (_, e) =>
         {
@@ -474,15 +485,18 @@ internal sealed class MediaPage : Page
         g.Children.Add(times);
     }
 
-    private static Button Round(string glyph, double size, Action click, string tip, bool filled = false, Brush? fill = null, Brush? fore = null)
+    /// <summary>icon — нарисованный значок (IconShapes), как на кнопках плеера Mac; без него значок шрифта Windows.</summary>
+    private static Button Round(string glyph, double size, Action click, string tip, bool filled = false, Brush? fill = null, Brush? fore = null, string? icon = null)
     {
+        var ink = filled ? fore ?? Brushes.Black : Brushes.White;
         var b = new Button
         {
             Width = size, Height = size, Cursor = Cursors.Hand, FocusVisualStyle = null,
             Template = RoundTemplate(),
             Background = filled ? fill ?? Brushes.White : U.Res("Hover"),
             Foreground = filled ? fore ?? Brushes.Black : Brushes.White,
-            Content = U.Icon(glyph, size * 0.36).Also(t => { t.Foreground = filled ? fore ?? Brushes.Black : Brushes.White; t.HorizontalAlignment = HorizontalAlignment.Center; }),
+            Content = icon != null ? Vec.Icon(icon, size * 0.46, ink, glyph)
+                : U.Icon(glyph, size * 0.36).Also(t => { t.Foreground = ink; t.HorizontalAlignment = HorizontalAlignment.Center; }),
         };
         U.AutomationName(b, tip);
         // «Пауза (пробел)» → название «Пауза» и клавиша «Пробел» в подсказке.
@@ -535,17 +549,17 @@ internal sealed class MediaPage : Page
         void Add(UIElement e) => row.Children.Add(((FrameworkElement)e).Margin(row.Children.Count == 0 ? 0 : 16, 0, 0, 0));
         if (track.Live)
         {
-            Add(Round("", 38, () => _ = S.Media.Previous(), "Предыдущая песня (P)"));
-            Add(Round(track.IsPlaying == true ? "" : "", 52, () => _ = S.Media.TogglePlay(), track.IsPlaying == true ? "Пауза (пробел)" : "Играть (пробел)", true, tint, glyph));
-            Add(Round("", 38, () => _ = S.Media.Next(), "Следующая песня (N)"));
+            Add(Round("", 38, () => _ = S.Media.Previous(), "Предыдущая песня (P)", icon: "backward"));
+            Add(Round(track.IsPlaying == true ? "" : "", 52, () => _ = S.Media.TogglePlay(), track.IsPlaying == true ? "Пауза (пробел)" : "Играть (пробел)", true, tint, glyph, track.IsPlaying == true ? "pause" : "play"));
+            Add(Round("", 38, () => _ = S.Media.Next(), "Следующая песня (N)", icon: "forward"));
         }
-        else Add(Round("", 52, () => _ = S.Media.TogglePlay(), "Открыть программу и играть", true, tint, glyph));
+        else Add(Round("", 52, () => _ = S.Media.TogglePlay(), "Открыть программу и играть", true, tint, glyph, "play"));
         Add(Round("", 38, () =>
         {
             _showLyrics = !_showLyrics;
             Refresh();
-        }, _showLyrics ? "Скрыть текст песни" : "Текст песни: строка, которая звучит сейчас, подсвечивается.", _showLyrics, U.Res("Selected"), Brushes.White));
-        Add(Round("\uE740", 38, FullscreenPlayer.Open, "Песня на весь экран: обложка и текст песни. Выйти: Esc."));
+        }, _showLyrics ? "Скрыть текст песни" : "Текст песни: строка, которая звучит сейчас, подсвечивается.", _showLyrics, U.Res("Selected"), Brushes.White, "lyrics"));
+        Add(Round("\uE740", 38, FullscreenPlayer.Open, "Песня на весь экран: обложка и текст песни. Выйти: Esc.", icon: "fullscreen"));
         return row;
     }
 
@@ -611,7 +625,7 @@ internal sealed class MediaPage : Page
         else if (_lyrics is not { Count: > 0 }) body = Note("Текста этой песни нет в каталоге.");
         else
         {
-            BuildLyrics(_lyrics);
+            BuildLyrics(_lyrics, track);
             body = U.Reuse(_lyricsScroll);
             HighlightLyrics(track, force: true);
         }
@@ -640,13 +654,23 @@ internal sealed class MediaPage : Page
         }, Visor.Core.Ui.Scheduler());
     }
 
-    private void BuildLyrics(List<LyricLine> lines)
+    private void BuildLyrics(List<LyricLine> lines, TrackInfo track)
     {
-        if (ReferenceEquals(_lyricsPanel.Tag, lines)) return;
+        var synced = lines.Count > 0 && lines[0].Time >= 0;
+        // Программа не сообщает позицию, а песню Visor застал уже идущей: строки не подсвечены, пока не нажмут на звучащую.
+        var unknown = synced && track.Position == null;
+        if (ReferenceEquals(_lyricsPanel.Tag, lines) && _lyricsUnknown == unknown) return;
         _lyricsPanel.Tag = lines;
+        _lyricsUnknown = unknown;
+        _lyricsHead = 0;
         _lyricsPanel.Children.Clear();
         _lyricsPanel.Margin = new Thickness(0, 40, 0, 40);
-        var synced = lines.Count > 0 && lines[0].Time >= 0;
+        if (unknown)
+        {
+            _lyricsHead = 1;
+            _lyricsPanel.Children.Add(U.Muted(L.F("{0} не сообщает, где сейчас песня. Нажмите на строку, которая звучит, и текст пойдёт за песней. Следующая песня пойдёт сама.", L.Exact(track.Source.Name)), 10.5, wrap: true)
+                .Also(t => { t.TextAlignment = TextAlignment.Center; t.Margin = new Thickness(0, 0, 0, 6); }));
+        }
         if (!synced)
             _lyricsPanel.Children.Add(U.Muted("У этой песни в каталоге нет разметки по времени: текст показан целиком, строки не подсвечиваются и не перематывают.", 10.5, wrap: true)
                 .Also(t => { t.TextAlignment = TextAlignment.Center; t.Margin = new Thickness(0, 0, 0, 6); }));
@@ -659,7 +683,8 @@ internal sealed class MediaPage : Page
             if (synced)
             {
                 var at = line.Time;
-                t.OnClick(() => { if (Model.NowPlaying is { CanSeek: true }) _ = S.Media.Seek(at); });
+                // Программа перематывает песню к строке; если позицию считает Visor, текст идёт от этой строки.
+                t.OnClick(() => { if (Model.NowPlaying is { CanSeek: true }) _ = S.Media.Seek(at); else S.Media.Anchor(at); });
             }
             _lyricsPanel.Children.Add(t);
         }
@@ -669,19 +694,21 @@ internal sealed class MediaPage : Page
     private void HighlightLyrics(TrackInfo track, bool force = false)
     {
         if (_lyrics is not { Count: > 0 } lines || lines[0].Time < 0) return;
-        var active = Lyrics.ActiveIndex(lines, S.LyricsSync.Position(track.Key, track.PositionAt(DateTimeOffset.UtcNow)));
+        var active = track.Position == null ? null : Lyrics.ActiveIndex(lines, S.LyricsSync.Position(track.Key, track.PositionAt(DateTimeOffset.UtcNow)));
         if (active == _active && !force) return;
         _active = active;
-        for (var i = 0; i < _lyricsPanel.Children.Count && i < lines.Count; i++)
+        // Перед строками может стоять пояснение (_lyricsHead): строки идут после него.
+        for (var i = 0; i + _lyricsHead < _lyricsPanel.Children.Count && i < lines.Count; i++)
         {
-            if (_lyricsPanel.Children[i] is not TextBlock t) continue;
+            if (_lyricsPanel.Children[i + _lyricsHead] is not TextBlock t) continue;
             t.FontWeight = i == active ? FontWeights.SemiBold : FontWeights.Normal;
             t.Foreground = i == active ? U.Res("Text") : U.Hex("#B3A3A3A3");
         }
-        if (active is { } index && index < _lyricsPanel.Children.Count)
+        if (active is { } found && found + _lyricsHead < _lyricsPanel.Children.Count)
             _lyricsScroll.Dispatcher.BeginInvoke(() =>
             {
-                if (_lyricsPanel.Children[index] is FrameworkElement line && line.IsVisible)
+                var index = found + _lyricsHead;
+                if (index < _lyricsPanel.Children.Count && _lyricsPanel.Children[index] is FrameworkElement line && line.IsVisible)
                 {
                     var y = line.TranslatePoint(new Point(0, 0), _lyricsPanel).Y + _lyricsPanel.Margin.Top;
                     _lyricsScroll.ScrollToVerticalOffset(Math.Max(0, y - _lyricsScroll.ViewportHeight / 2 + line.ActualHeight / 2));

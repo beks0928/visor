@@ -196,7 +196,14 @@ internal sealed class MediaSession
         string? current = null;
         try
         {
-            _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            if (_manager == null)
+            {
+                _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+                // Смена песни и пауза приходят событием, а не через две секунды опроса: кнопки и текст песни не отстают,
+                // а своим часам позиции (PositionClock) важно знать начало песни точно.
+                _manager.SessionsChanged += (_, _) => { lock (_watched) _watched.Clear(); Poke(); };
+                _manager.CurrentSessionChanged += (_, _) => Poke();
+            }
             _sessions.Clear();
             current = _manager.GetCurrentSession() is { } cur ? MediaSourceInfo.Detect(cur.SourceAppUserModelId ?? "").Id : null;
             foreach (var session in _manager.GetSessions())
@@ -213,6 +220,8 @@ internal sealed class MediaSession
                     found.Add(new TrackInfo(source, properties.Title, properties.Artist ?? "", properties.AlbumTitle ?? "",
                         duration > 0 ? duration : null, duration > 0 ? timeline.Position.TotalSeconds : null, at, playing));
                     _sessions[source.Id] = session;
+                    MusicLauncher.Remember(source.Id, session.SourceAppUserModelId);
+                    Watch(session);
                 }
                 catch (Exception) { }
             }
@@ -230,13 +239,54 @@ internal sealed class MediaSession
         }
         await LoadArt();
         var t = Track;
-        var state = $"{t?.Key}|{t?.Source.Id}|{t?.IsPlaying}|{t?.Live}|{t?.Duration:F0}|{Cover != null}|{Avatar != null}|{Model.SourcesVisible}|{Failure}";
+        // Программа не сообщает длину песни: она берётся из каталога, и у песни появляется полоса времени.
+        if (t is { Live: true, Estimated: true, Duration: null, Artist.Length: > 0 } && !Model.KnowsDuration(t.Key) && _durationAsked.Add(t.Key))
+            _ = LookUpDuration(t);
+        var state = $"{t?.Key}|{t?.Source.Id}|{t?.IsPlaying}|{t?.Live}|{t?.Duration:F0}|{t?.Position != null}|{Cover != null}|{Avatar != null}|{Model.SourcesVisible}|{Failure}";
         var paused = t is { IsPlaying: not true };
         if (state != _state || paused && t?.Position != null)
         {
             _state = state;
             Changed?.Invoke();
         }
+    }
+
+    private readonly HashSet<string> _watched = new();
+    private readonly HashSet<string> _durationAsked = new();
+
+    /// <summary>Событие Windows приходит не в потоке окна: опрос запускается в нём.</summary>
+    private void Poke() => Application.Current?.Dispatcher.BeginInvoke(() => { _ = Refresh(); });
+
+    private void Watch(GlobalSystemMediaTransportControlsSession session)
+    {
+        var id = session.SourceAppUserModelId ?? "";
+        lock (_watched)
+        {
+            if (!_watched.Add(id)) return;
+        }
+        try
+        {
+            session.MediaPropertiesChanged += (_, _) => Poke();
+            session.PlaybackInfoChanged += (_, _) => Poke();
+        }
+        catch (Exception) { }
+    }
+
+    private async Task LookUpDuration(TrackInfo track)
+    {
+        if (_durationAsked.Count > 300) _durationAsked.Clear();
+        try
+        {
+            if (Deezer.ParseTrackDuration(await S.Http.GetStringAsync(Deezer.TrackUrl(track.Title, Deezer.PrimaryArtist(track.Artist)))) is { } seconds)
+                Model.SetDuration(track.Key, seconds);
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>Нажали на строку текста у песни, чью позицию считает Visor: текст идёт от этой строки.</summary>
+    public void Anchor(double position)
+    {
+        if (Model.Anchor(position, DateTimeOffset.UtcNow)) Changed?.Invoke();
     }
 
     /// <summary>Обложка из сессии Windows, без неё — из Deezer. Последняя хранится на диске и остаётся, когда программа закрыта.</summary>
@@ -490,34 +540,129 @@ internal static class MusicLauncher
         catch (Exception) { return null; }
     }
 
-    public static bool IsInstalled(MusicApp app) => app.Id switch
+    /// <summary>Ярлыки «Пуска» (свои и общие) и рабочего стола: по ним находится программа, куда бы её ни поставили.</summary>
+    private static (List<string> Paths, DateTime At) _shortcuts = ([], DateTime.MinValue);
+
+    private static List<string> Shortcuts()
     {
-        "spotify" => Protocol("spotify") || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify", "Spotify.exe")),
-        "music" => Package("AppleInc.AppleMusicWin_") != null,
-        "yandex" => YandexExe() != null,
-        _ => false,
-    };
+        // Пять плиток сервисов спрашивают подряд: папки читаются один раз на всех.
+        if ((DateTime.UtcNow - _shortcuts.At).TotalSeconds < 20) return _shortcuts.Paths;
+        var found = new List<string>();
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 4 };
+        foreach (var folder in new[] { Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonStartMenu, Environment.SpecialFolder.DesktopDirectory })
+        {
+            try
+            {
+                var root = Environment.GetFolderPath(folder);
+                if (root.Length > 0 && Directory.Exists(root)) found.AddRange(Directory.EnumerateFiles(root, "*.lnk", options));
+            }
+            catch (Exception) { }
+        }
+        _shortcuts = (found, DateTime.UtcNow);
+        return found;
+    }
+
+    /// <summary>Открытая сейчас программа сервиса: путь к её файлу.</summary>
+    private static string? RunningExe(MusicApp app)
+    {
+        foreach (var source in app.SourceIds)
+        foreach (var name in PlaybackRules.ProcessNames(source))
+        {
+            try
+            {
+                foreach (var process in Process.GetProcessesByName(name))
+                    using (process)
+                    {
+                        try { if (process.MainModule?.FileName is { Length: > 0 } path && File.Exists(path)) return path; }
+                        catch (Exception) { }
+                    }
+            }
+            catch (Exception) { }
+        }
+        return null;
+    }
+
+    private static readonly Dictionary<string, string> Remembered = new();
+
+    /// <summary>Имя программы в Windows (AppUserModelId) из её медиа-сессии: по нему программа открывается, даже если
+    /// стоит не там, где Visor её ищет. Запоминается, как только программа хоть раз что-то сыграла.</summary>
+    public static void Remember(string sourceId, string? appId)
+    {
+        if (string.IsNullOrWhiteSpace(appId) || MusicApp.ForSource(sourceId) == null) return;
+        lock (Remembered)
+        {
+            if (Remembered.GetValueOrDefault(sourceId) == appId) return;
+            Remembered[sourceId] = appId;
+        }
+        if (S.Defaults.String("music.appid." + sourceId) != appId)
+        {
+            S.Defaults.Set("music.appid." + sourceId, appId);
+            lock (Ways) Ways.Clear();
+        }
+    }
+
+    private static readonly Dictionary<string, (Action? Open, DateTime At)> Ways = new();
+
+    /// <summary>Как открыть программу сервиса; null — её нет, остаётся сайт. Поиск идёт по диску, поэтому ответ живёт 20 секунд.</summary>
+    private static Action? Way(MusicApp app)
+    {
+        lock (Ways)
+        {
+            if (Ways.TryGetValue(app.Id, out var cached) && (DateTime.UtcNow - cached.At).TotalSeconds < 20) return cached.Open;
+        }
+        Action? open = null;
+        try { open = FindWay(app); }
+        catch (Exception) { }
+        lock (Ways) Ways[app.Id] = (open, DateTime.UtcNow);
+        return open;
+    }
+
+    private static Action? FindWay(MusicApp app)
+    {
+        switch (app.Id)
+        {
+            case "spotify" when Protocol("spotify"):
+                return () => U.Open("spotify:");
+            case "spotify" when Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Spotify", "Spotify.exe") is var exe && File.Exists(exe):
+                return () => U.Open(exe);
+            case "yandex" when YandexExe() is { } exe:
+                return () => U.Open(exe);
+        }
+        // Программа из Microsoft Store: её папка данных названа семейством пакета.
+        string[] packages = app.Id switch
+        {
+            "spotify" => ["SpotifyAB.SpotifyMusic_"],
+            "music" => ["AppleInc.AppleMusicWin_", "AppleInc.iTunes_"],
+            "yandex" => ["A025C540.Yandex.Music_"],
+            _ => [],
+        };
+        foreach (var prefix in packages)
+            if (Package(prefix) is { } family)
+                return () => Process.Start("explorer.exe", $"shell:AppsFolder\\{family}!{(app.Id == "spotify" ? "Spotify" : "App")}");
+        if (app.FindShortcut(Shortcuts()) is { } shortcut) return () => U.Open(shortcut);
+        if (RunningExe(app) is { } running) return () => U.Open(running);
+        foreach (var source in app.SourceIds)
+        {
+            if (S.Defaults.String("music.appid." + source) is not { Length: > 0 } id) continue;
+            if (File.Exists(id)) return () => U.Open(id);
+            // Имя вида «ru.yandex.desktop.music» или «Семейство!App»: Windows открывает такую программу из папки приложений.
+            if (id.Contains('!') || (id.Contains('.') && !id.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+                return () => Process.Start("explorer.exe", $"shell:AppsFolder\\{id}");
+        }
+        return null;
+    }
+
+    public static bool IsInstalled(MusicApp app) => Way(app) != null;
 
     public static void Open(MusicApp app)
     {
-        if (!IsInstalled(app))
+        if (Way(app) is not { } open)
         {
             U.Open(app.Site);
             return;
         }
-        switch (app.Id)
-        {
-            case "spotify":
-                U.Open("spotify:");
-                break;
-            case "music":
-                if (Package("AppleInc.AppleMusicWin_") is { } family)
-                    Process.Start("explorer.exe", $"shell:AppsFolder\\{family.Split('_')[0]}_{family.Split('_').Last()}!App");
-                break;
-            case "yandex":
-                if (YandexExe() is { } exe) U.Open(exe);
-                break;
-        }
+        try { open(); }
+        catch (Exception) { U.Open(app.Site); }
     }
 
     /// <summary>Поиск песни в сервисе: у Spotify в приложении, у остальных на сайте.</summary>

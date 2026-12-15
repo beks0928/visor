@@ -41,10 +41,11 @@ public sealed record MediaSourceInfo(string Id, string Name, string Tint, bool D
 /// <summary>Песня в плеере. Live = есть живая сессия Windows, которой можно управлять; иначе это запомненная последняя песня.</summary>
 public sealed record TrackInfo(
     MediaSourceInfo Source, string Title, string Artist, string Album,
-    double? Duration, double? Position, DateTimeOffset FetchedAt, bool? IsPlaying, bool Live = true)
+    double? Duration, double? Position, DateTimeOffset FetchedAt, bool? IsPlaying, bool Live = true, bool Estimated = false)
 {
     public string Key => Title + "|" + Artist;
-    public bool CanSeek => Live && Duration is > 0;
+    /// <summary>Estimated: программа не сообщает Windows позицию песни, её считает сам Visor (PositionClock). Перематывать нельзя.</summary>
+    public bool CanSeek => Live && Duration is > 0 && !Estimated;
 
     /// <summary>Позиция в момент now: между опросами она идёт сама, пока песня играет.</summary>
     public double PositionAt(DateTimeOffset now)
@@ -75,6 +76,37 @@ public sealed record MusicApp(string Id, string Name, string Tint, string Site, 
     ];
 
     public static MusicApp? ForSource(string sourceId) => All.FirstOrDefault(a => a.SourceIds.Contains(sourceId));
+
+    /// <summary>Как программа сервиса называется в Windows: по этим именам ищется её ярлык в «Пуске» и на рабочем столе.
+    /// У YouTube Music и SoundCloud своих программ нет, но сайт можно установить как приложение из браузера: ярлык тот же.</summary>
+    public string[] ShortcutNames => Id switch
+    {
+        "spotify" => ["Spotify"],
+        "music" => ["Apple Music", "iTunes"],
+        "yandex" => ["Яндекс Музыка", "Yandex Music", "YandexMusic", "Яндекс.Музыка"],
+        "ytmusic" => ["YouTube Music"],
+        "soundcloud" => ["SoundCloud"],
+        _ => [],
+    };
+
+    /// <summary>Ярлык программы сервиса среди ярлыков Windows: имя файла совпадает с именем сервиса (точное совпадение важнее
+    /// начала имени). Ярлыки удаления и установки не подходят. null — программы нет, откроется сайт.</summary>
+    public string? FindShortcut(IEnumerable<string> shortcuts)
+    {
+        string? loose = null;
+        foreach (var path in shortcuts)
+        {
+            var name = Path.GetFileNameWithoutExtension(path.Replace('\\', '/'));
+            var lower = name.ToLowerInvariant();
+            if (lower.Contains("uninstall") || lower.Contains("удал") || lower.Contains("install") || lower.Contains("установ")) continue;
+            foreach (var wanted in ShortcutNames)
+            {
+                if (name.Equals(wanted, StringComparison.OrdinalIgnoreCase)) return path;
+                if (loose == null && name.StartsWith(wanted + " ", StringComparison.OrdinalIgnoreCase)) loose = path;
+            }
+        }
+        return loose;
+    }
 
     /// <summary>Страница поиска песни в этом сервисе.</summary>
     public string SearchUrl(string query)
@@ -339,6 +371,93 @@ public static class Deezer
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
     }
+
+    /// <summary>Длина песни в секундах из того же ответа поиска: для программ, которые не сообщают её Windows.</summary>
+    public static double? ParseTrackDuration(string json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json)?["data"] is not JsonArray { Count: > 0 } data || data[0]?["duration"] is not JsonValue value) return null;
+            return value.TryGetValue<double>(out var seconds) && seconds > 0 ? seconds : null;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
+    }
+}
+
+/// <summary>Своя позиция песни для программ, которые не сообщают её Windows (приложение Яндекс Музыки): без неё текст песни
+/// стоял бы на первой строке. Песня сменилась на глазах у Visor, значит, она началась сейчас; дальше время идёт, пока
+/// программа играет, и стоит на паузе. Песню, которую Visor застал уже идущей, он не знает, где искать: позиции нет,
+/// пока человек не нажмёт на строку, которая звучит (Anchor).</summary>
+public sealed class PositionClock
+{
+    private sealed class Entry
+    {
+        public string Key = "";
+        public double? Position;
+        public DateTimeOffset At;
+        public bool Playing;
+        public int Missed;
+    }
+
+    private readonly Dictionary<string, Entry> _entries = new();
+    private bool _primed;
+
+    /// <summary>Песня с позицией Visor. duration — длина из каталога, если программа не сообщила и её.</summary>
+    public TrackInfo Apply(TrackInfo track, DateTimeOffset now, double? duration = null)
+    {
+        var id = track.Source.Id;
+        if (track.Position != null)
+        {
+            // Программа сама сообщает позицию: свои часы ей не нужны.
+            _entries.Remove(id);
+            return track;
+        }
+        var playing = track.IsPlaying == true;
+        if (!_entries.TryGetValue(id, out var entry))
+        {
+            // Программа появилась при работающем Visor: её песня только начинается. На первом опросе после запуска
+            // Visor песня могла идти давно: позиция неизвестна.
+            entry = _entries[id] = new Entry { Key = track.Key, Position = _primed ? 0 : null, At = now, Playing = playing };
+        }
+        else if (entry.Key != track.Key)
+        {
+            entry.Key = track.Key;
+            entry.Position = 0;
+            entry.At = now;
+            entry.Playing = playing;
+        }
+        else
+        {
+            if (entry.Position is { } before && entry.Playing) entry.Position = before + Math.Max(0, (now - entry.At).TotalSeconds);
+            entry.At = now;
+            entry.Playing = playing;
+        }
+        entry.Missed = 0;
+        var length = track.Duration ?? duration;
+        // Та же песня пошла заново (повтор одной песни): часы начинают с начала.
+        if (entry.Position is { } position && length is > 0 && position > length + 1) entry.Position = position % length.Value;
+        return track with { Position = entry.Position, Duration = length, FetchedAt = now, Estimated = true };
+    }
+
+    /// <summary>Конец опроса: программа, которой нет три опроса подряд, забывается, и её следующая песня начнётся с нуля.</summary>
+    public void Sweep(IReadOnlySet<string> present)
+    {
+        foreach (var id in _entries.Keys.ToList())
+        {
+            if (present.Contains(id)) continue;
+            if (++_entries[id].Missed >= SourceArbiter.ForgetAfter) _entries.Remove(id);
+        }
+        _primed = true;
+    }
+
+    /// <summary>Человек показал, где сейчас песня (нажал на звучащую строку): часы идут от этого места.</summary>
+    public bool Anchor(string sourceId, string key, double position, DateTimeOffset now)
+    {
+        if (!_entries.TryGetValue(sourceId, out var entry) || entry.Key != key) return false;
+        entry.Position = Math.Max(0, position);
+        entry.At = now;
+        return true;
+    }
 }
 
 /// <summary>Состояние плеера: что показывать. Сессии Windows пропадают, когда программа молчит или закрыта,
@@ -348,6 +467,9 @@ public sealed class PlayerModel
     private readonly string? _lastPath;
     private readonly ListeningHistory _history;
     private readonly SourceArbiter _arbiter = new();
+    private readonly PositionClock _clock = new();
+    /// <summary>Длины песен из каталога для программ, которые не сообщают их Windows.</summary>
+    private readonly Dictionary<string, double> _durations = new();
 
     public PlayerModel(string? directory, ListeningHistory history)
     {
@@ -378,7 +500,10 @@ public sealed class PlayerModel
     /// <summary>Свежий опрос сессий Windows. current — сессия, которую Windows считает текущей.</summary>
     public void Update(IReadOnlyList<TrackInfo> sessions, string? current, DateTimeOffset now)
     {
-        var live = sessions.Where(s => s.Title.Trim().Length > 0).ToList();
+        // Программам без своей позиции её считает Visor: иначе текст песни стоит на месте.
+        var live = sessions.Where(s => s.Title.Trim().Length > 0)
+            .Select(s => _clock.Apply(s, now, _durations.TryGetValue(s.Key, out var known) ? known : null)).ToList();
+        _clock.Sweep(live.Select(s => s.Source.Id).ToHashSet());
         _arbiter.Update(live, now);
         TrackInfo? chosen = null;
         if (PreferredApp != null && MusicApp.All.FirstOrDefault(a => a.Id == PreferredApp) is { } app)
@@ -405,6 +530,24 @@ public sealed class PlayerModel
         }
         // Сессий нет: программа закрыта или долго молчит. Последняя песня остаётся, но уже без живого управления.
         NowPlaying = Last == null ? null : Last with { Live = false, IsPlaying = false };
+    }
+
+    /// <summary>Длина песни нашлась в каталоге: со следующего опроса у песни без своей позиции появится полоса времени.</summary>
+    public void SetDuration(string key, double seconds)
+    {
+        if (seconds <= 0) return;
+        if (_durations.Count > 200) _durations.Clear();
+        _durations[key] = seconds;
+    }
+
+    public bool KnowsDuration(string key) => _durations.ContainsKey(key);
+
+    /// <summary>Нажали на строку текста у песни, чью позицию считает Visor: текст идёт от этой строки.</summary>
+    public bool Anchor(double position, DateTimeOffset now)
+    {
+        if (NowPlaying is not { Live: true, Estimated: true } track || !_clock.Anchor(track.Source.Id, track.Key, position, now)) return false;
+        NowPlaying = track with { Position = Math.Max(0, position), FetchedAt = now };
+        return true;
     }
 
     private void Remember(TrackInfo track)

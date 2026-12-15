@@ -455,4 +455,21 @@ public sealed class IslandUxTests
         Assert.Equal("512,3", RateChartMath.Value(512.34));
         Assert.Equal("0,00212", RateChartMath.Value(0.00212));
     }
+
+    [Fact]
+    public void IslandIconsAreDrawnLikeOnMac()
+    {
+        // У каждой вкладки свой нарисованный значок, и все пути записаны так, что WPF их разберёт.
+        foreach (var tab in IslandTabs.All) Assert.True(IconShapes.Has(tab.Icon()), tab.ToString());
+        Assert.Equal(["house", "bubble", "clock", "checklist", "clipboard", "plusminus", "tray", "code", "note"], IslandTabs.All.Select(t => t.Icon()));
+        foreach (var name in new[] { "plus", "backward", "forward", "play", "pause", "lyrics", "fullscreen" }) Assert.True(IconShapes.Has(name), name);
+        foreach (var (name, layers) in IconShapes.All)
+        {
+            Assert.NotEmpty(layers);
+            foreach (var layer in layers) Assert.True(IconShapes.IsStrict(layer.Data), name + ": " + layer.Data);
+        }
+        Assert.False(IconShapes.IsStrict("M 1 2 L 3"));
+        Assert.False(IconShapes.IsStrict("M 1 2 A 1 1 0 01 3 4"));
+        Assert.False(IconShapes.IsStrict("L 1 2"));
+    }
 }

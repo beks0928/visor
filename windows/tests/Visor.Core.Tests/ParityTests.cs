@@ -270,6 +270,22 @@ public sealed class ParityStoresTests
         // Вплотную к краю прилипает к нему, у верха по центру возвращается на место по умолчанию.
         Assert.Equal(new IslandDock(DockEdge.Left, DockAlign.Center), Placement.Drop(screen, 105, 520, 200, 36));
         Assert.Equal(IslandDock.Default, Placement.Drop(screen, 970, 30, 200, 36));
+        // Вдоль края плашка стоит там, где её отпустили, а не в одном из трёх мест (как на Mac); у середины края — по центру.
+        var alongTop = Placement.Drop(screen, 1400, 18, 200, 36);
+        Assert.Equal(DockEdge.Top, alongTop.Edge);
+        Assert.Equal(1400 / 1920.0, alongTop.Along!.Value, 6);
+        Assert.Equal((1300.0, 0.0), Placement.Position(alongTop, screen, 200, 36));
+        // Раскрытый остров открывается от того же места и не выходит за экран.
+        Assert.Equal((970.0, 0.0), Placement.Position(alongTop, screen, 860, 380, open: true, barHeight: 36));
+        Assert.Equal((1060.0, 0.0), Placement.Position(IslandDock.At(DockEdge.Top, 0.95), screen, 860, 380, open: true, barHeight: 36));
+        Assert.Equal(alongTop.Key, IslandDock.Parse(alongTop.Key).Key);
+        Assert.Equal("Top@0.7292", alongTop.Key);
+        Assert.Equal(new IslandDock(DockEdge.Bottom, DockAlign.Center), Placement.Drop(screen, 975, 1022, 200, 36));
+        var alongRight = Placement.Drop(screen, 1815, 300, 200, 36);
+        Assert.Equal(DockEdge.Right, alongRight.Edge);
+        Assert.Equal((1720.0, 282.0), Placement.Position(alongRight, screen, 200, 36));
+        Assert.Equal(IslandDock.Default, IslandDock.Parse("Free@0.5"));
+        Assert.Equal(IslandDock.Default, IslandDock.Parse("Top@abc"));
         // За край экрана свободная плашка не выходит.
         Assert.Equal((1720.0, 1004.0), Placement.Position(IslandDock.Floating(1, 1), screen, 200, 36));
         Assert.Equal((12.0, 12.0, 12.0, 12.0), Placement.Corners(DockEdge.Free, 12));

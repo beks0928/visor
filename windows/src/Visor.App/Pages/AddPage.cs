@@ -54,7 +54,7 @@ internal sealed class TabList
         foreach (var tab in p.TabOrder)
         {
             var t = tab;
-            var row = SwitchRow(tab.Glyph(), tab.Title(), tab == IslandTab.Agents ? "всегда включена" : null, p.EnabledTabs.Contains(tab),
+            var row = SwitchRow(tab.Icon(), tab.Title(), tab == IslandTab.Agents ? "всегда включена" : null, p.EnabledTabs.Contains(tab),
                 v => p.SetTab(t, v), tab == IslandTab.Agents, offset => p.MoveTab(t, offset));
             Wire(row, tab);
             _rows[tab] = row;
@@ -68,7 +68,10 @@ internal sealed class TabList
     {
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (move != null) left.Children.Add(U.Icon("", 11, U.Hex("#73FFFFFF")).Width(18).Hint("Потяните, чтобы переставить"));
-        if (glyph != null) left.Children.Add(U.Icon(glyph, 13, U.Res("Muted")).Width(24));
+        if (glyph != null)
+            left.Children.Add(IconShapes.Has(glyph)
+                ? new Border { Width = 24, Child = Vec.Icon(glyph, 15, U.Res("Muted")).Also(v => v.HorizontalAlignment = HorizontalAlignment.Left) }
+                : U.Icon(glyph, 13, U.Res("Muted")).Width(24));
         left.Children.Add(U.T(title, 13));
         if (subtitle != null) left.Children.Add(U.Muted(subtitle, 11).Margin(8, 0, 0, 0));
         var toggle = U.Switch(on, set, title);
