@@ -361,7 +361,9 @@ internal sealed class MediaPage : Page
             Refresh();
         });
 
-        var right = new DockPanel { Width = 360, Height = 200, LastChildFill = false };
+        // Высота не меньше обложки, но не ровно 200: с альбомом, полосой времени и кнопками колонка выше обложки,
+        // и при жёсткой высоте кнопки под полосой обрезались наполовину. Тогда колонка выступает за обложку, как на Mac.
+        var right = new DockPanel { Width = 360, MinHeight = 200, LastChildFill = false, VerticalAlignment = VerticalAlignment.Center };
         var top = new StackPanel();
         top.Children.Add(SourceLabel(track));
         var title = U.T(track.Title, 24, weight: FontWeights.SemiBold, wrap: true);
