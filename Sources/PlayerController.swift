@@ -161,6 +161,8 @@ final class PlayerController {
     @ObservationIgnored private var preferredAt = Date.distantPast
     @ObservationIgnored private var arbiter = SourceArbiter()
     @ObservationIgnored private var pollTick = 0
+    /// Когда «Сейчас играет» последний раз читалось отдельным процессом. Между такими чтениями опрос берёт строку слежения.
+    @ObservationIgnored private var systemReadAt = Date.distantPast
     @ObservationIgnored private var lastWeb: [NowPlaying] = []
     /// Последняя песня приложения Яндекс Музыки из «Сейчас играет».
     @ObservationIgnored private var lastYandexApp: NowPlaying?
@@ -233,7 +235,11 @@ final class PlayerController {
             if refreshAgain { refreshAgain = false; Task { await refresh(includeWeb: false, event: true) } }
         }
         // «Сейчас играет» macOS читается параллельно с опросом приложений.
-        let known = event && SystemWatcher.shared.isRunning ? lastEvent : nil
+        // Слежение уже присылает каждую перемену. Отдельный процесс perl запускается не чаще раза в 30 секунд, для сверки,
+        // а не каждые 5 секунд: так Visor почти не тратит процессор, пока остров свёрнут.
+        let watched = SystemWatcher.shared.isRunning && lastEvent != nil
+        let known = watched && (event || Date().timeIntervalSince(systemReadAt) < 30) ? lastEvent : nil
+        if known == nil { systemReadAt = Date() }
         async let systemRead = Self.readSystem(known)
         let t0 = Date()
         var timing: [String] = []
@@ -652,7 +658,9 @@ final class PlayerController {
                 // Вкладки браузера опрашиваются через раз (раз в 10 секунд): так плеер замечает музыку на сайтах и с закрытым островом.
                 self.pollTick += 1
                 let browsers = Self.browsers.contains { Self.isRunning($0.bundleID) }
-                if browsers, self.pollTick % 2 == 0 {
+                // Слежение видит и вкладки браузера: тогда osascript к браузерам нужен лишь раз в минуту.
+                let webEvery = SystemWatcher.shared.isRunning ? 12 : 2
+                if browsers, self.pollTick % webEvery == 0 {
                     await self.refresh(includeWeb: true, background: true)
                 } else if [MediaSource.spotify, MediaSource.appleMusic].contains(where: { Self.isRunning($0.bundleID) }) || WebPlayer.shared.started
                     || SpotifyConnect.shared.signedIn || browsers || SystemNowPlaying.helperPath != nil {
