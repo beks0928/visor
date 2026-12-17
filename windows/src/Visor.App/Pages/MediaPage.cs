@@ -617,6 +617,8 @@ internal sealed class MediaPage : Page
                 U.Muted("3. Settings: скопируйте Client ID и вставьте ниже. Client Secret не нужен.", 11, wrap: true)));
             rows.Add(U.Btn("Открыть developer.spotify.com", () => U.Open("https://developer.spotify.com/dashboard"), "Flat").Also(b => b.HorizontalAlignment = HorizontalAlignment.Left));
             _spotifyId.Width = 340;
+            _spotifyId.MinHeight = _spotifyId.Height = 30;
+            _spotifyId.Padding = new Thickness(10, 0, 10, 0);
             rows.Add(U.H(8, U.Reuse(_spotifyId), U.Btn("Сохранить", () =>
             {
                 if (c.SetClientId(_spotifyId.Text)) _spotifyId.Text = "";
