@@ -80,7 +80,9 @@ public static class SafeJsonFile
     }
 }
 
-public sealed record HookEvent(string Name, int Timeout, int Wait, string? Status = null, string? Matcher = null);
+/// <param name="DesktopWait">Сколько ждать ответа, если Claude запущен в приложении Claude: там вопрос виден и в самом
+/// приложении, поэтому ответ из острова можно ждать дольше. null: как Wait.</param>
+public sealed record HookEvent(string Name, int Timeout, int Wait, string? Status = null, string? Matcher = null, int? DesktopWait = null);
 
 public enum AgentTarget { Claude, Codex, Gemini, Qwen }
 
@@ -134,7 +136,9 @@ public static class AgentTargets
         AgentTarget.Claude =>
         [
             new("SessionStart", 10, 3), new("SessionEnd", 10, 3), new("UserPromptSubmit", 10, 3), new("PreToolUse", 10, 3),
-            new("PostToolUse", 10, 3), new("PermissionRequest", 120, 118), new("Notification", 10, 3), new("Stop", 10, 3), new("StopFailure", 10, 3),
+            // Тайм-аут хука час: в терминале ретранслятор всё равно ждёт 118 секунд, а в приложении Claude вопрос можно
+            // ответить из острова, пока он не отвечен в самом приложении. Раньше карточка пропадала через 110 секунд.
+            new("PostToolUse", 10, 3), new("PermissionRequest", 3600, 118, DesktopWait: 3590), new("Notification", 10, 3), new("Stop", 10, 3), new("StopFailure", 10, 3),
         ],
         _ =>
         [
@@ -161,8 +165,10 @@ public sealed record InstallPlan(AgentTarget Target, bool Install, byte[]? Origi
 public static class HookRelay
 {
     public static string Script(string pipe) => $$"""
-        # Visor: ретранслятор хуков. Аргументы: агент (claude, codex…) и сколько секунд ждать ответа.
-        param([string]$Agent = 'claude', [int]$Wait = 3)
+        # Visor: ретранслятор хуков. Аргументы: агент (claude, codex…), сколько секунд ждать ответа и, для вопросов
+        # и разрешений, сколько ждать, если агент запущен в приложении Claude (там вопрос виден и в приложении).
+        param([string]$Agent = 'claude', [int]$Wait = 3, [int]$DesktopWait = 0)
+        if ($DesktopWait -gt 0 -and $env:CLAUDE_CODE_ENTRYPOINT -eq 'claude-desktop') { $Wait = $DesktopWait }
         $ErrorActionPreference = 'SilentlyContinue'
         [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -172,7 +178,7 @@ public static class HookRelay
         $utf8 = [Text.UTF8Encoding]::new($false)
         $writer = [IO.StreamWriter]::new($pipe, $utf8)
         $writer.AutoFlush = $true
-        $writer.Write('{"visor_agent":"' + $Agent + '"}' + "`n" + $body + "`n")
+        $writer.Write('{"visor_agent":"' + $Agent + '","wait":' + $Wait + '}' + "`n" + $body + "`n")
         $reader = [IO.StreamReader]::new($pipe, $utf8)
         $line = $reader.ReadLineAsync()
         if ($line.Wait($Wait * 1000) -and $line.Result) { [Console]::Out.Write($line.Result) }
@@ -279,21 +285,42 @@ public static class AgentInstaller
         {
             foreach (var ev in target.Events())
             {
-                JsonArray groups;
-                if (hooks[ev.Name] == null) groups = new JsonArray();
-                else if (hooks[ev.Name] is JsonArray existing) groups = RemovingOurs(existing);
+                JsonArray existing;
+                if (hooks[ev.Name] == null) existing = new JsonArray();
+                else if (hooks[ev.Name] is JsonArray found) existing = found;
                 else throw SafeJsonFile.Unexpected(name);
+                string[] args = ev.DesktopWait is { } desktop ? [target.Kind().Key(), ev.Wait.ToString(), desktop.ToString()] : [target.Kind().Key(), ev.Wait.ToString()];
                 var entry = new JsonObject
                 {
                     ["type"] = "command",
-                    ["command"] = HookRelay.Command(VisorPaths.RelayPath, target.Kind().Key(), ev.Wait.ToString()),
+                    ["command"] = HookRelay.Command(VisorPaths.RelayPath, args),
                     ["timeout"] = ev.Timeout * target.TimeoutScale(),
                 };
                 if (ev.Status != null) entry["statusMessage"] = ev.Status;
                 var group = new JsonObject();
                 if (ev.Matcher != null) group["matcher"] = ev.Matcher;
                 group["hooks"] = new JsonArray(entry);
-                groups.Add(group);
+                // Наша запись обновляется на своём месте: чужие хуки, добавленные после неё, не сдвигаются,
+                // и при обновлении меняются только строки Visor.
+                var ours = -1;
+                for (var i = 0; i < existing.Count && ours < 0; i++)
+                    if (existing[i] is JsonObject g && g["hooks"] is JsonArray inner && inner.Count > 0 && inner.All(h => h is JsonObject o && IsOurs(o["command"])))
+                        ours = i;
+                JsonArray groups;
+                if (ours >= 0)
+                {
+                    groups = new JsonArray();
+                    for (var i = 0; i < existing.Count; i++)
+                    {
+                        if (i == ours) groups.Add(group);
+                        else foreach (var kept in RemovingOurs(new JsonArray(existing[i]?.DeepClone()))) groups.Add(kept?.DeepClone());
+                    }
+                }
+                else
+                {
+                    groups = RemovingOurs(existing);
+                    groups.Add(group);
+                }
                 hooks[ev.Name] = groups;
             }
         }
@@ -359,6 +386,32 @@ public static class AgentInstaller
     }
 
     /// <summary>Записывает рассчитанные правки. Возвращает путь резервной копии.</summary>
+    /// <summary>Обновляет уже подключённые хуки Visor до нынешних (например, после смены тайм-аута) с резервной копией.
+    /// Только если меняются одни наши записи: строки с ретранслятором Visor и их тайм-ауты. Иначе ничего не пишет:
+    /// хуки можно переподключить в настройках, увидев правки.</summary>
+    public static bool UpgradeInstalled(AgentTarget target)
+    {
+        if (UpgradePlan(target) is not { } plan) return false;
+        try { Apply(plan); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SafeJsonFile.Failure) { return false; }
+    }
+
+    /// <summary>Что запишет UpgradeInstalled, ничего не записывая. null: обновлять нечего или правки не только наши.</summary>
+    public static InstallPlan? UpgradePlan(AgentTarget target)
+    {
+        if (!IsInstalled(target)) return null;
+        InstallPlan plan;
+        try { plan = Plan(target, install: true); }
+        catch (SafeJsonFile.Failure) { return null; }
+        if (plan.IsNoop) return null;
+        var ours = plan.Diff.All(d =>
+        {
+            var text = d.Text.Trim();
+            return text.Replace("\\", "/").Replace('\\', '/').Contains(Marker, StringComparison.OrdinalIgnoreCase) || text.StartsWith("\"timeout\":", StringComparison.Ordinal);
+        });
+        return ours ? plan : null;
+    }
+
     public static string? Apply(InstallPlan plan)
     {
         var wrotePrevious = false;

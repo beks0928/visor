@@ -101,6 +101,8 @@ struct HookEvent {
     /// Сколько секунд ретранслятор ждёт ответа приложения.
     let wait: Int
     let status: String?
+    /// Сколько ждать, если Claude запущен в приложении Claude (там вопрос виден и в приложении). nil: как `wait`.
+    var desktopWait: Int? = nil
 }
 
 enum AgentTarget: String, CaseIterable, Identifiable, Hashable, Sendable {
@@ -162,7 +164,9 @@ enum AgentTarget: String, CaseIterable, Identifiable, Hashable, Sendable {
              HookEvent(name: "UserPromptSubmit", timeout: 10, wait: 3, status: nil),
              HookEvent(name: "PreToolUse", timeout: 10, wait: 3, status: nil),
              HookEvent(name: "PostToolUse", timeout: 10, wait: 3, status: nil),
-             HookEvent(name: "PermissionRequest", timeout: 120, wait: 118, status: nil),
+             // Тайм-аут хука час: в терминале ретранслятор всё равно ждёт только 118 секунд, а в приложении Claude
+             // вопрос и разрешение можно спокойно ответить из острова, пока они не отвечены в самом приложении.
+             HookEvent(name: "PermissionRequest", timeout: 3600, wait: 118, status: nil, desktopWait: 3590),
              HookEvent(name: "Notification", timeout: 10, wait: 3, status: nil),
              HookEvent(name: "Stop", timeout: 10, wait: 3, status: nil),
              HookEvent(name: "StopFailure", timeout: 10, wait: 3, status: nil)]
@@ -263,17 +267,26 @@ enum AgentInstaller {
                 var groups: [[String: Any]] = []
                 if let raw = hooks[event.name] {
                     guard let existing = raw as? [[String: Any]] else { throw SafeJSONFile.Failure.unexpected(name) }
-                    groups = removingOurs(from: existing)
+                    groups = existing
                 }
                 var entry: [String: Any] = [
                     "type": "command",
-                    "command": "/bin/sh \"\(relay)\" \(target.kind.rawValue) \(event.wait)",
+                    "command": "/bin/sh \"\(relay)\" \(target.kind.rawValue) \(event.wait)" + (event.desktopWait.map { " \($0)" } ?? ""),
                     "timeout": event.timeout * target.timeoutScale,
                 ]
                 if let status = event.status { entry["statusMessage"] = status }
                 var group: [String: Any] = ["hooks": [entry]]
                 if let matcher = event.matcher { group["matcher"] = matcher }
-                groups.append(group)
+                // Наша запись обновляется на своём месте: чужие хуки, добавленные после неё, не сдвигаются,
+                // и при обновлении меняются только строки Visor.
+                let ours = groups.firstIndex { ($0["hooks"] as? [[String: Any]])?.contains { isOurs($0["command"]) } == true }
+                if let ours, (groups[ours]["hooks"] as? [[String: Any]])?.allSatisfy({ isOurs($0["command"]) }) == true {
+                    groups = groups.enumerated().compactMap { index, existing in
+                        index == ours ? group : removingOurs(from: [existing]).first
+                    }
+                } else {
+                    groups = removingOurs(from: groups) + [group]
+                }
                 hooks[event.name] = groups
             }
         } else {
@@ -332,6 +345,26 @@ enum AgentInstaller {
         return InstallPlan(target: target, install: install, original: snapshot.bytes, after: after,
                            diff: diffLines(old: before, new: after), feature: .limits,
                            previousStatusLine: previous, restoresPrevious: restores)
+    }
+
+    /// Обновляет уже подключённые хуки Visor до нынешних (например, после смены тайм-аута) с резервной копией.
+    /// Только если меняются одни наши записи: строки с ретранслятором Visor и их тайм-ауты. Иначе (файл правили руками,
+    /// наши записи стоят среди чужих) ничего не пишет: хуки можно переподключить в настройках, увидев правки.
+    @discardableResult
+    static func upgradeInstalled(_ target: AgentTarget) -> Bool {
+        guard let plan = upgradePlan(target), (try? apply(plan)) != nil else { return false }
+        NSLog("Visor: хуки %@ обновлены", target.displayPath)
+        return true
+    }
+
+    /// Что запишет `upgradeInstalled`, ничего не записывая. nil: обновлять нечего или правки не только наши.
+    static func upgradePlan(_ target: AgentTarget) -> InstallPlan? {
+        guard isInstalled(target), let plan = try? plan(target, install: true), !plan.isNoop else { return nil }
+        let ours = plan.diff.allSatisfy { line in
+            let text = line.text.trimmingCharacters(in: .whitespaces)
+            return text.contains(marker) || text.hasPrefix("\"timeout\" : ")
+        }
+        return ours ? plan : nil
     }
 
     /// Записывает рассчитанные правки. Возвращает адрес резервной копии.

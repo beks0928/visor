@@ -125,7 +125,8 @@ public sealed class NoReply : IHookReply
     public void Send(string? line) { }
 }
 
-public sealed record HookRequest(string Agent, string Body, IHookReply Reply);
+/// <param name="Wait">Сколько секунд ретранслятор ждёт ответа. null: старый ретранслятор, который этого не сообщал.</param>
+public sealed record HookRequest(string Agent, string Body, IHookReply Reply, int? Wait = null);
 
 public sealed class AgentPermission
 {
@@ -138,6 +139,8 @@ public sealed class AgentPermission
     public JsonNode? Suggestions { get; init; }
     public required IHookReply Reply { get; init; }
     public DateTimeOffset Created { get; init; }
+    /// <summary>Сколько карточка ждёт ответа в острове; потом хук отвечает пусто и спрашивает сам агент.</summary>
+    public TimeSpan WaitLimit { get; init; } = TimeSpan.FromSeconds(110);
     /// <summary>Вопросы агента с вариантами (AskUserQuestion). Пусто у обычного разрешения.</summary>
     public List<AgentQuestion> Questions { get; init; } = [];
     /// <summary>План, который агент просит принять (ExitPlanMode).</summary>
@@ -455,7 +458,7 @@ public sealed class AgentCenter
         var permission = new AgentPermission
         {
             SessionKey = key, Agent = agent, Tool = tool, Summary = Describe(tool, input),
-            Suggestions = obj["permission_suggestions"]?.DeepClone(), Reply = request.Reply, Created = _clock(),
+            Suggestions = obj["permission_suggestions"]?.DeepClone(), Reply = request.Reply, Created = _clock(), WaitLimit = WaitLimitFor(request.Wait),
             Questions = questions, Plan = plan, Input = asksUser ? input.DeepClone() as JsonObject : null,
         };
         _permissions.Add(permission);
@@ -513,10 +516,15 @@ public sealed class AgentCenter
         Changed?.Invoke();
     }
 
-    /// <summary>Не дождались ответа за 110 с: агент сам спросит в терминале.</summary>
+    /// <summary>Сколько карточка ждёт ответа: на 8 секунд меньше, чем ждёт ретранслятор, чтобы пустой ответ успел дойти.
+    /// В приложении Claude ретранслятор ждёт до часа: раньше там карточка пропадала через 110 секунд, на середине ответа,
+    /// и ответ из острова уже не доходил. Старый ретранслятор ждёт не больше 118 секунд: 110.</summary>
+    public static TimeSpan WaitLimitFor(int? relayWait) => TimeSpan.FromSeconds(relayWait is { } w ? Math.Max(10, w - 8) : 110);
+
+    /// <summary>Не дождались ответа: агент сам спросит в терминале или в приложении.</summary>
     public void ExpireOld()
     {
-        foreach (var p in _permissions.Where(p => _clock() - p.Created > TimeSpan.FromSeconds(110)).ToList()) Expire(p.Id);
+        foreach (var p in _permissions.Where(p => _clock() - p.Created > p.WaitLimit).ToList()) Expire(p.Id);
     }
 
     private bool HasPermission(string key) => _permissions.Any(p => p.SessionKey == key);

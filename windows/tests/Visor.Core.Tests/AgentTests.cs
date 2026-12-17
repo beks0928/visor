@@ -240,7 +240,10 @@ public sealed class AgentTests : IDisposable
         Assert.Equal(2, stop.Count);
         Assert.Equal("say done", stop[0]!["hooks"]![0]!["command"]!.GetValue<string>());
         Assert.Contains("claude 3", stop[1]!["hooks"]![0]!["command"]!.GetValue<string>());
-        Assert.Equal(120, root["hooks"]!["PermissionRequest"]![0]!["hooks"]![0]!["timeout"]!.GetValue<int>());
+        // Вопросы и разрешения: хук живёт час, в терминале ретранслятор ждёт 118 с, в приложении Claude 3590 с.
+        var permission = root["hooks"]!["PermissionRequest"]![0]!["hooks"]![0]!;
+        Assert.Equal(3600, permission["timeout"]!.GetValue<int>());
+        Assert.EndsWith("claude 118 3590", permission["command"]!.GetValue<string>());
 
         // Повторная установка ничего не меняет.
         Assert.True(AgentInstaller.Plan(AgentTarget.Claude, install: true).IsNoop);
@@ -251,6 +254,77 @@ public sealed class AgentTests : IDisposable
         root = JsonNode.Parse(File.ReadAllText(path))!;
         Assert.Equal("say done", root["hooks"]!["Stop"]![0]!["hooks"]![0]!["command"]!.GetValue<string>());
         Assert.Null(root["hooks"]!["PreToolUse"]);
+    }
+
+    [Fact]
+    public void QuestionFromClaudeAppWaitsAboutAnHourInTheIsland()
+    {
+        // 17.12: два вопроса в приложении Claude, карточка в острове пропала через 110 секунд на середине ответа,
+        // и ответ из острова до Claude не дошёл. Теперь ретранслятор сообщает, сколько ждёт, и карточка живёт столько же.
+        var center = new AgentCenter(() => _now);
+        const string ask = """{"hook_event_name":"PermissionRequest","session_id":"d","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Что менять?","header":"Что","multiSelect":true,"options":[{"label":"Постройки","description":""}]}]}}""";
+        var desktop = new Reply();
+        center.Handle(new HookRequest("claude", ask, desktop, Wait: 3590));
+        Assert.Equal(TimeSpan.FromSeconds(3582), center.Permissions.Single().WaitLimit);
+        _now = _now.AddMinutes(30);
+        center.ExpireOld();
+        Assert.Single(center.Permissions);
+        Assert.Empty(desktop.Sent);
+        _now = _now.AddMinutes(30);
+        center.ExpireOld();
+        Assert.Empty(center.Permissions);
+        Assert.Equal([null], desktop.Sent);
+
+        // Терминал и старый ретранслятор без «wait»: как раньше, 110 секунд.
+        Assert.Equal(TimeSpan.FromSeconds(110), AgentCenter.WaitLimitFor(118));
+        Assert.Equal(TimeSpan.FromSeconds(110), AgentCenter.WaitLimitFor(null));
+        Assert.Equal(TimeSpan.FromSeconds(10), AgentCenter.WaitLimitFor(3));
+    }
+
+    [Fact]
+    public void RelayWaitsLongerOnlyInTheClaudeApp()
+    {
+        var script = HookRelay.Script("visor-test");
+        Assert.Contains("[int]$DesktopWait = 0", script);
+        Assert.Contains("$env:CLAUDE_CODE_ENTRYPOINT -eq 'claude-desktop'", script);
+        Assert.Contains("'\",\"wait\":' + $Wait + '}'", script);
+    }
+
+    [Fact]
+    public void UpgradeTouchesOnlyVisorLinesAndKeepsHookOrder()
+    {
+        // Хуки, подключённые прежней версией (тайм-аут 120, без ожидания для приложения), а после них чужие.
+        var path = AgentTarget.Claude.FilePath();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var relay = HookRelay.Command(VisorPaths.RelayPath, "claude", "3");
+        var ask = HookRelay.Command(VisorPaths.RelayPath, "claude", "118");
+        var old = new JsonObject { ["hooks"] = new JsonObject() };
+        foreach (var ev in AgentTarget.Claude.Events())
+        {
+            var command = ev.Name == "PermissionRequest" ? ask : relay;
+            var groups = new JsonArray(new JsonObject { ["hooks"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = command, ["timeout"] = ev.Name == "PermissionRequest" ? 120 : 10 }) });
+            if (ev.Name is "Stop" or "PostToolUse") groups.Add(new JsonObject { ["hooks"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = "say done" }) });
+            old["hooks"]![ev.Name] = groups;
+        }
+        File.WriteAllText(path, old.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+
+        var plan = AgentInstaller.UpgradePlan(AgentTarget.Claude);
+        Assert.NotNull(plan);
+        Assert.Equal(4, plan!.Diff.Count);
+        Assert.True(AgentInstaller.UpgradeInstalled(AgentTarget.Claude));
+        var root = JsonNode.Parse(File.ReadAllText(path))!;
+        // Чужие хуки остались после наших, на своих местах.
+        Assert.Equal("say done", root["hooks"]!["Stop"]![1]!["hooks"]![0]!["command"]!.GetValue<string>());
+        Assert.Equal(3600, root["hooks"]!["PermissionRequest"]![0]!["hooks"]![0]!["timeout"]!.GetValue<int>());
+        Assert.Null(AgentInstaller.UpgradePlan(AgentTarget.Claude));
+
+        // Файл правили руками так, что меняются не только наши строки: не трогаем.
+        var edited = JsonNode.Parse(File.ReadAllText(path))!;
+        edited["hooks"]!["PermissionRequest"]![0]!["hooks"]![0]!["timeout"] = 120;
+        edited["hooks"]!["PermissionRequest"]![0]!["matcher"] = "Bash";
+        File.WriteAllText(path, edited.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        Assert.Null(AgentInstaller.UpgradePlan(AgentTarget.Claude));
+        Assert.False(AgentInstaller.UpgradeInstalled(AgentTarget.Claude));
     }
 
     [Fact]

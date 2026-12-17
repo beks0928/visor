@@ -23,10 +23,16 @@ enum VisorPaths {
 enum HookRelay {
     static let script = """
     #!/bin/sh
-    # Visor: ретранслятор хуков. Аргументы: агент (claude или codex) и сколько секунд ждать ответа.
+    # Visor: ретранслятор хуков. Аргументы: агент (claude или codex), сколько секунд ждать ответа и,
+    # для вопросов и разрешений, сколько ждать, если агент запущен в приложении Claude.
     SOCK="${VISOR_SOCK:-$HOME/Library/Application Support/Visor/visor.sock}"
     [ -S "$SOCK" ] || exit 0
-    { printf '{"visor_agent":"%s"}\\n' "${1:-claude}"; cat | tr -d '\\r\\n'; printf '\\n'; } | /usr/bin/nc -U -w "${2:-3}" "$SOCK" 2>/dev/null
+    WAIT="${2:-3}"
+    # В приложении Claude его карточка видна одновременно с островом и ответ можно дать в любом из них,
+    # поэтому ответа из острова ждём дольше. В терминале вопрос появится только после ответа хука.
+    if [ -n "$3" ] && [ "$CLAUDE_CODE_ENTRYPOINT" = "claude-desktop" ]; then WAIT="$3"; fi
+    case "$WAIT" in ''|*[!0-9]*) WAIT=3 ;; esac
+    { printf '{"visor_agent":"%s","wait":%s}\\n' "${1:-claude}" "$WAIT"; cat | tr -d '\\r\\n'; printf '\\n'; } | /usr/bin/nc -U -w "$WAIT" "$SOCK" 2>/dev/null
     exit 0
     """
 
@@ -92,6 +98,8 @@ struct HookRequest: Sendable {
     let agent: String
     let body: Data
     let reply: HookReply
+    /// Сколько секунд ретранслятор ждёт ответа. nil: старый ретранслятор, который этого не сообщал.
+    var wait: Int? = nil
 }
 
 /// Сервер на сокете Unix. Принимает по одному соединению на событие агента:
@@ -183,7 +191,8 @@ final class HookServer: @unchecked Sendable {
         }
         let header = data[..<first]
         let body = data[(first + 1)..<second]
-        let agent = ((try? JSONSerialization.jsonObject(with: header)) as? [String: Any])?["visor_agent"] as? String ?? "claude"
-        handler(HookRequest(agent: agent, body: Data(body), reply: HookReply(fd: client)))
+        let head = (try? JSONSerialization.jsonObject(with: header)) as? [String: Any]
+        let agent = head?["visor_agent"] as? String ?? "claude"
+        handler(HookRequest(agent: agent, body: Data(body), reply: HookReply(fd: client), wait: head?["wait"] as? Int))
     }
 }

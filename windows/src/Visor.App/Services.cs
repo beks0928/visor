@@ -205,6 +205,9 @@ internal static class S
         Microsoft.Win32.SystemEvents.SessionEnding += (_, _) => _ = Spotify.HandoffBeforeSleep(SpotifyPlaying);
 
         try { HookRelay.Install(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        // Хуки Claude, подключённые прежней версией, получают нынешние тайм-ауты: иначе вопрос в острове
+        // жил бы 110 секунд и в приложении Claude.
+        AgentInstaller.UpgradeInstalled(AgentTarget.Claude);
         RefreshInstalled();
         Hooks.Start(r =>
         {

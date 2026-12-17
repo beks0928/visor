@@ -111,6 +111,8 @@ struct AgentPermission: Identifiable {
     var plan: String?
     /// Исходные параметры инструмента: ответ на вопрос или план обязан вернуть их целиком.
     var input: Data?
+    /// Сколько секунд карточка ждёт ответа в острове. Потом хук отвечает пусто и спрашивает сам агент.
+    var waitLimit: TimeInterval = 110
 }
 
 enum PermissionDecision {
@@ -155,7 +157,15 @@ final class AgentCenter {
     @ObservationIgnored private var claudeTimer: Timer?
 
     private static let maxPending = 5
-    private static let answerTimeout: Duration = .seconds(110)
+    private nonisolated static let answerTimeout: TimeInterval = 110
+
+    /// Сколько карточка ждёт ответа: на 8 секунд меньше, чем ждёт ретранслятор, чтобы пустой ответ успел дойти.
+    /// В приложении Claude ретранслятор ждёт до часа: там вопрос виден и в самом приложении, и раньше карточка
+    /// пропадала через 110 секунд, на середине ответа, а ответ из острова уже не доходил.
+    nonisolated static func waitLimit(relayWait: Int?) -> TimeInterval {
+        guard let relayWait else { return answerTimeout }
+        return TimeInterval(max(10, relayWait - 8))
+    }
 
     private init() {}
 
@@ -528,6 +538,7 @@ final class AgentCenter {
             sessionKey: key, agent: agent, tool: tool, summary: Self.describe(tool: tool, input: input),
             suggestions: suggestions, reply: request.reply
         )
+        permission.waitLimit = Self.waitLimit(relayWait: request.wait)
         if asksUser {
             permission.questions = questions
             permission.plan = plan
@@ -539,8 +550,9 @@ final class AgentCenter {
         SoundEngine.shared.permissionHaptic()
 
         let id = permission.id
+        let limit = permission.waitLimit
         Task { [weak self] in
-            try? await Task.sleep(for: Self.answerTimeout)
+            try? await Task.sleep(for: .seconds(limit))
             self?.expire(id)
         }
     }

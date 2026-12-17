@@ -115,6 +115,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Ретранслятор хуков, сервер на сокете и состояние агентов.
     private func startAgents() {
         HookRelay.install()
+        // Хуки Claude, подключённые прежней версией, получают нынешние тайм-ауты: иначе вопрос в острове
+        // жил бы 110 секунд и в приложении Claude.
+        AgentInstaller.upgradeInstalled(.claude)
         AgentCenter.shared.start()
         startHookServer()
         // Если сокет пропал (его удалила другая копия Visor или очистка), сервер поднимается заново:

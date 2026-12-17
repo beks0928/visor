@@ -743,8 +743,15 @@ internal sealed class HookServer
                 return;
             }
             var agent = "claude";
-            try { agent = JsonNode.Parse(header)?["visor_agent"]?.GetValue<string>() ?? "claude"; } catch (Exception) { }
-            var request = new HookRequest(agent, body, new PipeReply(pipe));
+            int? wait = null;
+            try
+            {
+                var head = JsonNode.Parse(header);
+                agent = head?["visor_agent"]?.GetValue<string>() ?? "claude";
+                if (head?["wait"] is JsonValue w && w.TryGetValue<int>(out var seconds)) wait = seconds;
+            }
+            catch (Exception) { }
+            var request = new HookRequest(agent, body, new PipeReply(pipe), wait);
             await dispatcher.InvokeAsync(() => handle(request));
         }
         catch (Exception e) when (e is IOException or OperationCanceledException)

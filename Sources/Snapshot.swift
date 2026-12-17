@@ -125,6 +125,12 @@ enum Snapshot {
                  to: directory + "/plan-\(target.rawValue).png")
         }
 
+        // Обновление уже подключённых хуков при запуске: только расчёт, ничего не записывается.
+        if let upgrade = AgentInstaller.upgradePlan(.claude) {
+            print("upgrade claude: обновит \(upgrade.diff.count) строк(и): " + upgrade.diff.map { ($0.kind == .added ? "+" : "−") + $0.text.trimmingCharacters(in: .whitespaces) }.joined(separator: " | "))
+        } else {
+            print("upgrade claude: не нужно или правки не только наши")
+        }
         if let plan = try? AgentInstaller.plan(.claude, install: true, feature: .limits) {
             print("plan limits: +\(plan.diff.filter { $0.kind == .added }.count) −\(plan.diff.filter { $0.kind == .removed }.count), прежняя строка: \(plan.previousStatusLine ?? "нет")")
             save(PlanConfirm(plan: plan, onCancel: {}, onApply: {}).padding(14).frame(width: 860, height: 380).background(Color.black),
@@ -2100,11 +2106,14 @@ enum Snapshot {
             return false
         }
 
-        func spawn(_ agent: String, wait: Int, payload: String) -> (process: Process, out: Pipe) {
+        func spawn(_ agent: String, wait: Int, desktop: Int? = nil, entrypoint: String? = nil, payload: String) -> (process: Process, out: Pipe) {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = [VisorPaths.relayURL.path, agent, String(wait)]
-            process.environment = ProcessInfo.processInfo.environment.merging(["VISOR_SOCK": VisorPaths.socketPath]) { $1 }
+            process.arguments = [VisorPaths.relayURL.path, agent, String(wait)] + (desktop.map { [String($0)] } ?? [])
+            // Откуда запущен Claude, решает тест, а не окружение, в котором идёт самопроверка.
+            var environment = ProcessInfo.processInfo.environment.merging(["VISOR_SOCK": VisorPaths.socketPath]) { $1 }
+            environment["CLAUDE_CODE_ENTRYPOINT"] = entrypoint
+            process.environment = environment
             let input = Pipe(), output = Pipe()
             process.standardInput = input
             process.standardOutput = output
@@ -2136,6 +2145,25 @@ enum Snapshot {
         pump(until: 5) { !ask.process.isRunning }
         let askOut = String(data: (try? ask.out.fileHandleForReading.readToEnd()) ?? Data(), encoding: .utf8) ?? ""
         let askOK = held && !ask.process.isRunning && askOut.contains("\"behavior\":\"allow\"") && askOut.contains("PermissionRequest")
+
+        // 2б. Вопрос из приложения Claude: карточка ждёт почти час (ретранслятор 3590 с), ответ уходит с `answers`.
+        // Тот же хук в терминале ждёт, как раньше, 110 секунд. Прежде и в приложении было 110 секунд, и карточка
+        // пропадала на середине ответа на два вопроса: ответ из острова не доходил.
+        let question = #"{"hook_event_name":"PermissionRequest","session_id":"sock3","cwd":"/tmp/sock","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Что менять?","header":"Что","multiSelect":true,"options":[{"label":"Постройки","description":""},{"label":"Природа","description":""}]}]}}"#
+        let desktopAsk = spawn("claude", wait: 118, desktop: 3590, entrypoint: "claude-desktop", payload: question)
+        pump(until: 5) { !AgentCenter.shared.permissions.isEmpty }
+        let desktopLimit = AgentCenter.shared.permissions.first?.waitLimit
+        if let id = AgentCenter.shared.permissions.first?.id { AgentCenter.shared.answer(id, answers: ["Что менять?": "Постройки"]) }
+        pump(until: 5) { !desktopAsk.process.isRunning }
+        let desktopOut = String(data: (try? desktopAsk.out.fileHandleForReading.readToEnd()) ?? Data(), encoding: .utf8) ?? ""
+        let terminalAsk = spawn("claude", wait: 118, desktop: 3590, entrypoint: "cli", payload: question)
+        pump(until: 5) { !AgentCenter.shared.permissions.isEmpty }
+        let terminalLimit = AgentCenter.shared.permissions.first?.waitLimit
+        if let id = AgentCenter.shared.permissions.first?.id { AgentCenter.shared.answerInTerminal(id) }
+        pump(until: 5) { !terminalAsk.process.isRunning }
+        let longOK = desktopLimit == 3582 && terminalLimit == 110 && !desktopAsk.process.isRunning && !terminalAsk.process.isRunning
+            && desktopOut.contains("\"answers\":{\"Что менять?\":\"Постройки\"}") && desktopOut.contains("\"behavior\":\"allow\"")
+        if !longOK { print("socket long: desktop=\(desktopLimit.map { "\($0)" } ?? "нет") terminal=\(terminalLimit.map { "\($0)" } ?? "нет") out=\(desktopOut.prefix(160))") }
 
         // 4. Строка состояния Claude Code: лимиты доходят до приложения, прежняя строка продолжает печатать.
         let usageKey = "plan.usage.claude"
@@ -2179,8 +2207,8 @@ enum Snapshot {
         pump(until: 5) { !none.process.isRunning }
         let noneOK = !none.process.isRunning && none.process.terminationStatus == 0 && Date().timeIntervalSince(gone) < 2
 
-        print("socket: stop=\(stopOK) ask=\(askOK) status=\(statusOK) noServer=\(noneOK)")
-        return stopOK && askOK && statusOK && noneOK
+        print("socket: stop=\(stopOK) ask=\(askOK) long=\(longOK) status=\(statusOK) noServer=\(noneOK)")
+        return stopOK && askOK && longOK && statusOK && noneOK
     }
 
     /// Прогоняет события агента через AgentCenter без сокета.
