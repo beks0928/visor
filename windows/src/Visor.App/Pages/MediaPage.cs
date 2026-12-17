@@ -567,13 +567,16 @@ internal sealed class MediaPage : Page
             Add(Round(track.IsPlaying == true ? "" : "", 52, () => _ = S.Media.TogglePlay(), track.IsPlaying == true ? "Пауза (пробел)" : "Играть (пробел)", true, tint, glyph, track.IsPlaying == true ? "pause" : "play"));
             Add(Round("", 38, () => _ = S.Media.Next(), "Следующая песня (N)", icon: "forward"));
         }
+        else Add(Round("", 52, () => _ = S.Media.TogglePlay(), "Открыть программу и играть", true, tint, glyph, "play"));
+        // Кнопки Spotify стоят после «else»: в 0.1.27 они оказались между «if (track.Live)» и «else», и «else» относился к ним.
+        // У остальных сервисов тогда появлялась вторая большая кнопка «Играть», а у закрытого Spotify её не было вовсе.
         if (track.Source.Id == MediaSourceInfo.Spotify.Id)
+        {
             Add(Round("\uE90B", 38, OpenPlaylists, "Плейлисты", icon: "playlist")
                 .Hint("Плейлисты", "Включить плейлист или добавить в него играющую песню."));
-        if (track.Source.Id == MediaSourceInfo.Spotify.Id)
             Add(Round("\uE8EA", 38, OpenDevices, "Где играет", icon: "devices")
                 .Hint("Где играет", "Перенести Spotify на телефон, колонку или этот компьютер."));
-        else Add(Round("", 52, () => _ = S.Media.TogglePlay(), "Открыть программу и играть", true, tint, glyph, "play"));
+        }
         Add(Round("", 38, () =>
         {
             _showLyrics = !_showLyrics;

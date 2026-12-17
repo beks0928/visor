@@ -80,6 +80,14 @@ internal static class Snapshot
                 S.Media.Model.Anchor(72, DateTimeOffset.UtcNow);
                 window.SnapshotOpen(IslandTab.Media);
             });
+            // Программа Spotify закрыта (песня из истории): одна большая «Играть» и кнопки Spotify. В 0.1.27 её здесь не было,
+            // а у Яндекс Музыки рядом с паузой стояла вторая большая «Играть».
+            Shot(window, folder, "18g-media-spotify-closed", () =>
+            {
+                S.Media.Model.Update([new TrackInfo(MediaSourceInfo.Spotify, "What Did I Miss?", "Drake", "ICEMAN", 194.3, null, DateTimeOffset.UtcNow, false, Live: false)],
+                    MediaSourceInfo.Spotify.Id, DateTimeOffset.UtcNow);
+                window.SnapshotOpen(IslandTab.Media);
+            });
             // «Где играет»: без Client ID — как подключить Spotify; после входа — устройства, телефон первым.
             var spotify = new TrackInfo(MediaSourceInfo.Spotify, "What Did I Miss?", "Drake", "ICEMAN", 194.3, 151, DateTimeOffset.UtcNow, true);
             Shot(window, folder, "18c-media-devices-setup", () =>
