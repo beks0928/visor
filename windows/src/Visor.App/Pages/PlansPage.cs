@@ -173,7 +173,7 @@ internal sealed class PlansPage(IslandWindow window) : Page
             Refresh();
         }, by < 0 ? "Прошлый месяц" : "Следующий месяц", null);
         var title = first.ToString("MMMM yyyy", Ru);
-        var monthName = U.T(char.ToUpper(title[0], Ru) + title[1..], 13, weight: FontWeights.Medium);
+        var monthName = U.T(char.ToUpper(title[0], Ru) + title[1..], 13, weight: FontWeights.SemiBold);
         monthName.MinWidth = 130;
         monthName.TextAlignment = TextAlignment.Center;
         list.Children.Add(U.H(4, Nav("", -1), monthName, Nav("", 1)));

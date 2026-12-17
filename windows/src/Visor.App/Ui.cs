@@ -279,6 +279,41 @@ public static class U
         return box;
     }
 
+    /// <summary>Ряд вариантов в одной капсуле, как в настройках на Mac: все варианты видны сразу, выбранный подсвечен.
+    /// Для коротких списков (язык, секунды); длинные остаются выпадающим Choice.</summary>
+    public static Border Pick<T>(IEnumerable<T> items, T selected, Func<T, string> title, Action<T> choose, string? name = null, bool translate = true)
+    {
+        var p = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var item in items)
+        {
+            var on = EqualityComparer<T>.Default.Equals(item, selected);
+            var text = title(item);
+            var b = new Button
+            {
+                Content = translate ? L.Exact(text) : text, Style = Style("PillButton"), Tag = on ? "Selected" : "Flat",
+                Height = 24, Padding = new Thickness(11, 0, 11, 0), FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal,
+            };
+            b.Click += (_, _) =>
+            {
+                // Подсветка переезжает сразу: страница после выбора не всегда перерисовывается.
+                foreach (var other in p.Children.OfType<Button>())
+                {
+                    other.Tag = ReferenceEquals(other, b) ? "Selected" : "Flat";
+                    other.FontWeight = ReferenceEquals(other, b) ? FontWeights.SemiBold : FontWeights.Normal;
+                }
+                choose(item);
+            };
+            p.Children.Add(b);
+        }
+        var box = new Border
+        {
+            Child = p, Padding = new Thickness(2), CornerRadius = new CornerRadius(14), Background = Hex("#12FFFFFF"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (name != null) AutomationName(box, name);
+        return box;
+    }
+
     /// <summary>Две колонки: левая растягивается, правая фиксированной ширины.</summary>
     public static Grid Columns(UIElement left, UIElement right, double rightWidth, double gap = 12)
     {
@@ -308,7 +343,7 @@ public static class U
 
     public static Border Empty(string title, string? detail = null, UIElement? action = null)
     {
-        var head = T(title, 13, weight: FontWeights.Medium);
+        var head = T(title, 13, weight: FontWeights.SemiBold);
         head.HorizontalAlignment = HorizontalAlignment.Center;
         TextBlock? text = null;
         if (detail != null)

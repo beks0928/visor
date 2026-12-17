@@ -35,7 +35,7 @@ internal sealed class ClipboardPage : Page
             formats.Children.Add(b);
         }
         var picker = U.Btn("", () => ColorPicker.Pick(store.AddPicked)).Hint("Пипетка", "Щёлкните по любому месту экрана: цвет попадёт в историю и в буфер. Esc отменяет.");
-        picker.Content = U.H(5, U.Icon("", 11), U.T("Пипетка", 12.5, weight: FontWeights.Medium));
+        picker.Content = U.H(5, U.Icon("", 11), U.T("Пипетка", 12.5, weight: FontWeights.SemiBold));
         var head = U.Row(U.H(8, U.T("Буфер", 15, weight: FontWeights.SemiBold), store.Flash != null ? U.T(store.Flash, 12, U.Res("Done")) : null),
             U.Muted("Цвет копируется как", 11), formats, picker);
 

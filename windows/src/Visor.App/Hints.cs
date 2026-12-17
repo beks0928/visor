@@ -137,7 +137,7 @@ internal static class HintCenter
 
     public static Border KeyCap(string text) => new()
     {
-        Child = U.T(text, 10.5, weight: FontWeights.Medium).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center),
+        Child = U.T(text, 10.5, weight: FontWeights.SemiBold).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center),
         Padding = new Thickness(5, 0, 5, 0),
         MinWidth = 18,
         MinHeight = 18,

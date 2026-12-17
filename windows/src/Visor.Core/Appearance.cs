@@ -138,7 +138,9 @@ public sealed class Appearance
     {
         IslandBackground.Black => ("#000000", "#000000", "#0B0B0C"),
         IslandBackground.Custom => (Darker(CustomBackground, 0.45), Darker(CustomBackground, 0.75), CustomBackground),
-        _ => ("#000000", "#0D0F14", "#212633"),
+        // Нейтральный тёмный, как стекло острова на Mac поверх рабочего стола (там выходит #181716–#1F1F1E).
+        // Раньше здесь был сине-серый #212633 из заглушки для снимков, и остров на Windows выглядел синим.
+        _ => ("#000000", "#0B0B0B", "#1A1A1A"),
     };
 
     /// <summary>Цвет свёрнутой плашки.</summary>

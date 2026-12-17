@@ -14,7 +14,7 @@
         AllowDrop="True"
         FontFamily="{StaticResource UiFont}"
         Foreground="{StaticResource Text}"
-        TextOptions.TextFormattingMode="Display">
+        TextOptions.TextFormattingMode="Ideal">
     <!-- Размер «компактный / обычный / крупный» — масштаб всего содержимого (RootScale). Внешняя сетка без масштаба:
          её рисует режим снимков, и в снимок попадает уже увеличенный остров. -->
     <Grid x:Name="Root">

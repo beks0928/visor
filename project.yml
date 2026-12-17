@@ -74,3 +74,9 @@ targets:
         # Для нотаризации нужен усиленный режим выполнения: права из Visor.entitlements тогда становятся обязательными.
         Release:
           ENABLE_HARDENED_RUNTIME: YES
+          # Имена функций для отладчика в выпуск не кладутся: с ними программа весила 13 МБ вместо 6.
+          # Они остаются рядом в Visor.app.dSYM (папка build), в установленное приложение не попадают.
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: all

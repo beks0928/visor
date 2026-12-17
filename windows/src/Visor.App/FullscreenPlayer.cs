@@ -115,7 +115,7 @@ internal sealed class FullscreenPlayer : Window
 
     // Раскладка
 
-    private static TextBlock Small() => new() { FontSize = 12, Foreground = U.Hex("#99FFFFFF"), FontWeight = FontWeights.Medium };
+    private static TextBlock Small() => new() { FontSize = 12, Foreground = U.Hex("#99FFFFFF"), FontWeight = FontWeights.SemiBold };
 
     /// <summary>«Жидкое стекло»: полупрозрачная заливка и светлая кромка сверху, без теней.</summary>
     private static Border Glass(UIElement child, double radius, Thickness padding) => new()
@@ -201,7 +201,7 @@ internal sealed class FullscreenPlayer : Window
             MaxHeight = 92, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 22, 0, 0),
         });
         if (track.Artist.Length > 0)
-            stack.Children.Add(new TextBlock { Text = track.Artist, FontSize = 20, FontWeight = FontWeights.Medium, Foreground = U.Hex("#ADFFFFFF"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 0) });
+            stack.Children.Add(new TextBlock { Text = track.Artist, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = U.Hex("#ADFFFFFF"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 0) });
         var artBox = new Border
         {
             Width = art, Height = art, CornerRadius = new CornerRadius(22), Margin = new Thickness(0, 22, 0, 0),

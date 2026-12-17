@@ -55,7 +55,7 @@ internal sealed class ShelfPage : Page
         UIElement body;
         if (n == 0)
         {
-            var empty = U.V(6, U.T("Полка пуста", 13, weight: FontWeights.Medium).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center),
+            var empty = U.V(6, U.T("Полка пуста", 13, weight: FontWeights.SemiBold).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center),
                 U.Muted(S.Prefs.WatchScreenshots ? "Перетащите файл на остров или сделайте снимок экрана: он появится здесь." : "Перетащите файл на остров: он появится здесь.", 12).Also(t => t.HorizontalAlignment = HorizontalAlignment.Center));
             empty.VerticalAlignment = VerticalAlignment.Center;
             body = new Border { CornerRadius = new CornerRadius(16), Background = U.Res("Card"), Child = empty };

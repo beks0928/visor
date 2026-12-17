@@ -13,7 +13,7 @@ internal sealed class ToolsPage : Page
     private static readonly string[] Popular = ["KZT", "USD", "RUB", "EUR"];
     private static readonly string[] More = ["GBP", "CNY", "TRY", "UAH", "JPY", "KRW", "AED", "PLN", "CHF", "GEL", "UZS", "KGS", "CAD", "AUD", "INR"];
 
-    private readonly TextBox _input = U.Field(L.Russian ? "310$ в тенге · 15% от 84 000 · 5 миль в км · корень из 16" : "310$ to tenge · 84000 + 15% · 72 f to c · 12*(3+4)");
+    private readonly TextBox _input = U.Field("Сумма и валюта, единицы, проценты, выражение");
     private readonly TextBox _source = U.Field("Текст для перевода (Ctrl+Enter)", multiline: true);
     private readonly Border _result = new();
     private ToolsSub _sub = ToolsSub.Line;
@@ -64,7 +64,7 @@ internal sealed class ToolsPage : Page
         {
             _sub = s;
             Refresh();
-        });
+        }, center: false);
         Host.Content = U.TopFill(subs, U.ScrollFit(_sub == ToolsSub.Line ? Line() : TranslateView()), 12);
     }
 
@@ -72,13 +72,13 @@ internal sealed class ToolsPage : Page
 
     private UIElement Line()
     {
-        _input.FontSize = 15;
-        _input.MinHeight = 40;
+        _input.FontSize = 13;
+        _input.MinHeight = 36;
         DrawResult();
         var currency = new StackPanel { Orientation = Orientation.Horizontal };
         currency.Children.Add(U.Muted("Валюта по умолчанию").Margin(0, 0, 8, 0));
         foreach (var code in Popular)
-            currency.Children.Add(U.Btn(code, () => S.SetDefaultCurrency(code), S.DefaultCurrency == code ? "Selected" : "Flat").Margin(0, 0, 2, 0));
+            currency.Children.Add(Chip(code, () => S.SetDefaultCurrency(code), S.DefaultCurrency == code).Margin(0, 0, 6, 0));
         var more = new ComboBox { Width = 86 }.Hint("Другая валюта", "Валюта, в которую строка переводит по умолчанию.");
         U.AutomationName(more, "Другая валюта");
         foreach (var code in More) more.Items.Add(code);
@@ -89,7 +89,23 @@ internal sealed class ToolsPage : Page
         var stamp = U.Muted(rates.LastError ?? (rates.IsRefreshing ? "Обновляю курсы…" : L.F("Курс от {0}", rates.Table.Updated.ToLocalTime().ToString("d MMMM, HH:mm", L.Culture))), 11);
         var reload = U.IconBtn("", () => _ = rates.Refresh(), "Обновить курсы", size: 26, detail: "Курсы валют обновляются сами раз в час.");
         reload.IsEnabled = !rates.IsRefreshing;
-        return U.V(10, U.Reuse(_input), U.Reuse(_result), U.Row(currency, stamp, reload));
+        var info = U.H(8, stamp, reload);
+        info.HorizontalAlignment = HorizontalAlignment.Left;
+        return U.V(8, U.Reuse(_input), U.Reuse(_result), currency, info, U.Title("Попробуйте"), Examples());
+    }
+
+    /// <summary>Капсула с тонкой рамкой, как валюты и примеры на Mac. Выбранная: светлее и с белой рамкой.</summary>
+    private static Button Chip(string text, Action click, bool on = false, double size = 12, string? tip = null)
+    {
+        var b = U.Btn(text, click, null, tip);
+        b.Height = 26;
+        b.FontSize = size;
+        b.FontWeight = FontWeights.Normal;
+        b.Padding = new Thickness(11, 0, 11, 0);
+        b.Foreground = U.Res(on ? "Text" : "Muted");
+        b.Background = on ? U.Hex("#29FFFFFF") : U.Res("Card");
+        b.BorderBrush = U.Res(on ? "Accent" : "CardBorder");
+        return b;
     }
 
     private ToolResult? Current() => ToolsEngine.Evaluate(_input.Text, S.Rates.Table, S.DefaultCurrency);
@@ -121,7 +137,8 @@ internal sealed class ToolsPage : Page
         }
         if (result == null)
         {
-            _result.Child = string.IsNullOrWhiteSpace(_input.Text) ? Examples()
+            _result.Child = string.IsNullOrWhiteSpace(_input.Text)
+                ? U.Muted("Напишите, например: 310$ в тенге, 15% от 84 000, 5 миль в км или 12*(3+4).", 12, wrap: true)
                 : U.Muted("Не понял запрос. Примеры: «2,5к$ в рублях», «НДС 12% от 150 000», «72 f в c», «10 метров в секунду в км/ч».", 12, wrap: true);
             _result.Padding = new Thickness(4, 6, 4, 6);
             _result.Background = null;
@@ -216,24 +233,24 @@ internal sealed class ToolsPage : Page
     private static readonly string[] RussianSamples =
         ["310$ в тенге", "100 долларов", "5000 тг в евро", "€50 to usd", "2.5к фунтов в рубли", "15% от 84 000", "84000 + 15%", "12*(3+4)", "5 миль в км", "72 f в c", "180 см в футы", "перевод hello"];
 
-    /// <summary>Пустая строка: что она умеет и примеры, которые подставляются по нажатию (как на Mac).</summary>
+    /// <summary>Примеры, которые подставляются в строку по нажатию: сетка в четыре столбца, как на Mac.</summary>
     private UIElement Examples()
     {
-        var chips = new WrapPanel();
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
         foreach (var sample in Samples)
         {
-            var b = U.Btn(sample, () =>
+            var b = Chip(sample, () =>
             {
                 _input.Text = sample;
                 _input.CaretIndex = sample.Length;
                 _input.Focus();
-            }, "Flat", "Подставить этот пример в строку.");
-            b.Height = 26;
+            }, size: 11.5, tip: "Подставить этот пример в строку.");
             b.Padding = new Thickness(10, 0, 10, 0);
-            b.Margin = new Thickness(0, 0, 4, 4);
-            chips.Children.Add(b);
+            b.HorizontalAlignment = HorizontalAlignment.Left;
+            b.Margin = new Thickness(0, 0, 6, 6);
+            grid.Children.Add(b);
         }
-        return U.V(8, U.Muted("Сумма и валюта, единицы, проценты, выражение. Enter копирует ответ.", 12, wrap: true), chips);
+        return grid;
     }
 
     private static string KindTitle(ToolKind kind) => kind switch
@@ -299,7 +316,7 @@ internal sealed class ToolsPage : Page
         // Наведение: линия и точка на ближайшем дне, рядом дата и значение.
         var guide = new Line { Y1 = 0, Y2 = height, Stroke = U.Hex("#40FFFFFF"), StrokeThickness = 1, Visibility = Visibility.Collapsed };
         var dot = new Ellipse { Width = 8, Height = 8, Fill = trend, Stroke = U.Hex("#FF16181D"), StrokeThickness = 1.5, Visibility = Visibility.Collapsed };
-        var tipText = U.T("", 10.5, weight: FontWeights.Medium);
+        var tipText = U.T("", 10.5, weight: FontWeights.SemiBold);
         var tip = new Border
         {
             Child = tipText, Padding = new Thickness(6, 2, 6, 3), CornerRadius = new CornerRadius(6), Background = U.Hex("#F0242424"),

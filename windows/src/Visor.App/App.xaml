@@ -35,7 +35,8 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
             <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="Medium" />
+            <!-- На Mac здесь medium. У Segoe UI среднего начертания нет, Medium рисуется обычным и текст выходит тоньше, чем на Mac. -->
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Height" Value="28" />
             <Setter Property="Padding" Value="13,0" />
             <Setter Property="Cursor" Value="Hand" />

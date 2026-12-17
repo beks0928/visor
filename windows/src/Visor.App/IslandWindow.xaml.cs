@@ -486,7 +486,7 @@ public partial class IslandWindow : Window
         var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var brush = selected ? U.Res("Text") : U.Res("Muted");
         content.Children.Add(icon != null ? Vec.Icon(icon, 17, brush, glyph) : U.Icon(glyph, 15, brush));
-        if (selected && showsTitle) content.Children.Add(U.T(title, 12.5, weight: FontWeights.Medium).Margin(7, 0, 0, 0));
+        if (selected && showsTitle) content.Children.Add(U.T(title, 12.5, weight: FontWeights.SemiBold).Margin(7, 0, 0, 0));
         var b = new Button
         {
             Content = content, Style = U.Style("PillButton"), Tag = selected ? "Selected" : "Flat", Height = 34, MinWidth = 34,
@@ -583,7 +583,7 @@ public partial class IslandWindow : Window
     {
         var icon = U.Icon("", 15, U.Res("Done"));
         if (Updater.Installing)
-            return U.Row(U.H(10, icon, U.T(L.T($"Скачиваю и ставлю версию {Updater.Latest}. Visor перезапустится сам."), 12.5, weight: FontWeights.Medium)),
+            return U.Row(U.H(10, icon, U.T(L.T($"Скачиваю и ставлю версию {Updater.Latest}. Visor перезапустится сам."), 12.5, weight: FontWeights.SemiBold)),
                 U.Muted($"{(int)(Updater.Progress * 100)} %", 12).Margin(0, 0, 8, 0));
         var news = Updater.Page is { } page ? U.Btn("Что нового", () => U.Open(page), tip: "Открыть страницу версии на GitHub.") : null;
         var later = U.Btn("Позже", Updater.Postpone, tip: "Спрошу снова при следующем запуске Visor.");
@@ -598,7 +598,7 @@ public partial class IslandWindow : Window
             row.Children.Insert(0, icon);
             return row;
         }
-        return U.Row(U.H(10, icon, U.T(L.T($"Вышла версия {Updater.Latest}. Обновить?"), 12.5, weight: FontWeights.Medium), U.Muted(L.T($"у вас {Updater.Current}"), 11.5)),
+        return U.Row(U.H(10, icon, U.T(L.T($"Вышла версия {Updater.Latest}. Обновить?"), 12.5, weight: FontWeights.SemiBold), U.Muted(L.T($"у вас {Updater.Current}"), 11.5)),
             news, later,
             U.Btn("Обновить", Updater.Install, "Primary", "Visor сам скачает новую версию, сверит контрольную сумму и перезапустится."));
     }

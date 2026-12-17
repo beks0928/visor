@@ -209,14 +209,14 @@ internal sealed class TimePage : Page
         var red = U.Res("Error");
         var title = U.H(6, U.T(L.T(countdown.Label), 15, weight: FontWeights.SemiBold), U.Muted("·", 15),
             U.Muted(TimeFormat.Short(countdown.Total), 15),
-            finished ? U.T("время вышло", 13, red, FontWeights.Medium).Margin(4, 0, 0, 0)
+            finished ? U.T("время вышло", 13, red, FontWeights.SemiBold).Margin(4, 0, 0, 0)
             : store.IsPaused ? U.Muted("пауза", 13).Margin(4, 0, 0, 0) : null);
         title.HorizontalAlignment = HorizontalAlignment.Center;
 
         var ring = new Grid { Width = RingSize, Height = RingSize, HorizontalAlignment = HorizontalAlignment.Center };
         var gauge = new RingGauge { Thickness = 9 };
         _alarmRing = finished ? new Ellipse { Stroke = red, StrokeThickness = 9, Margin = new Thickness(0) } : null;
-        var time = U.T("", 28, weight: FontWeights.Medium);
+        var time = U.T("", 28, weight: FontWeights.SemiBold);
         System.Windows.Documents.Typography.SetNumeralAlignment(time, FontNumeralAlignment.Tabular);
         var lap = U.Muted("", 11);
         var center = U.V(2, time, lap);
@@ -262,7 +262,7 @@ internal sealed class TimePage : Page
     private UIElement StopwatchView()
     {
         var sw = S.Stopwatch;
-        var time = U.T(Stopwatch.Format(sw.Elapsed(DateTimeOffset.UtcNow)), 52, weight: FontWeights.Medium);
+        var time = U.T(Stopwatch.Format(sw.Elapsed(DateTimeOffset.UtcNow)), 52, weight: FontWeights.SemiBold);
         time.HorizontalAlignment = HorizontalAlignment.Center;
         _stopwatchText = time;
         var lapButton = U.Btn("Круг", sw.Lap, null, "Запомнить время круга, секундомер идёт дальше.", "L");
@@ -302,7 +302,7 @@ internal sealed class TimePage : Page
 
     private UIElement Clocks()
     {
-        var clock = U.T("", 40, weight: FontWeights.Medium);
+        var clock = U.T("", 40, weight: FontWeights.SemiBold);
         var date = U.Muted("", 12.5);
         Live(clock, c =>
         {
@@ -353,7 +353,7 @@ internal sealed class TimePage : Page
         }
         var remove = U.IconBtn("", () => S.Clocks.Remove(zone), "Убрать город", size: 22);
         remove.FontSize = 9;
-        var there = Live(U.T("", 20, weight: FontWeights.Medium), t => t.Text = TimeZoneInfo.ConvertTime(DateTime.Now, tz).ToString("HH:mm"));
+        var there = Live(U.T("", 20, weight: FontWeights.SemiBold), t => t.Text = TimeZoneInfo.ConvertTime(DateTime.Now, tz).ToString("HH:mm"));
         // «завтра» или «вчера», если в городе уже другая дата.
         var note = Live(U.Muted("", 11), t =>
         {
@@ -361,7 +361,7 @@ internal sealed class TimePage : Page
             t.Text = WorldClocks.Offset(zone, DateTime.UtcNow) + (days > 0 ? " · " + L.T("завтра") : days < 0 ? " · " + L.T("вчера") : "");
         });
         var tile = U.Card(U.V(2,
-            U.Row(U.T(WorldClocks.Name(zone), 12.5, weight: FontWeights.Medium), remove),
+            U.Row(U.T(WorldClocks.Name(zone), 12.5, weight: FontWeights.SemiBold), remove),
             U.Row(there, note),
             strip), 10, radius: 12);
         tile.Width = 202;

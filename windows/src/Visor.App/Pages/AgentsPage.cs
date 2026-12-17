@@ -183,7 +183,7 @@ internal sealed class AgentsPage(IslandWindow window) : Page
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (question.MultiSelect) left.Children.Add(U.Icon(on ? "" : "", 13, on ? U.Res("Accent") : U.Res("Muted")).Margin(0, 0, 8, 0));
         // Варианты ответа пишет агент: они не переводятся.
-        left.Children.Add(new TextBlock { Text = option.Label, FontSize = 12.5, FontWeight = FontWeights.Medium, Foreground = U.Res("Text"), VerticalAlignment = VerticalAlignment.Center });
+        left.Children.Add(new TextBlock { Text = option.Label, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = U.Res("Text"), VerticalAlignment = VerticalAlignment.Center });
         if (option.Detail.Length > 0)
             left.Children.Add(new TextBlock { Text = option.Detail, FontSize = 11.5, Foreground = U.Res("Muted"), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         var row = new Border
@@ -251,10 +251,10 @@ internal sealed class AgentsPage(IslandWindow window) : Page
         {
             Text = detail, FontSize = 11, Foreground = U.Res("Muted"), FontFamily = U.Font("MonoFont"), TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        var text = U.V(1, U.T(s.Project, 13, weight: FontWeights.Medium), detailText);
+        var text = U.V(1, U.T(s.Project, 13, weight: FontWeights.SemiBold), detailText);
         // Справа: сколько агент работает над текущим заданием, секунды идут сами.
         var time = s.State == SessionState.Working && s.WorkingSince is { } since
-            ? Live(U.T("", 12, weight: FontWeights.Medium), t => t.Text = AgentInfo.RunTime(since, DateTimeOffset.UtcNow)) : null;
+            ? Live(U.T("", 12, weight: FontWeights.SemiBold), t => t.Text = AgentInfo.RunTime(since, DateTimeOffset.UtcNow)) : null;
         var changes = s.State == SessionState.Done && s.Report != null
             ? U.IconBtn("", () => _ = OpenChanges(s.Cwd), "Открыть изменения", size: 26,
                 detail: "Все изменения в папке сессии одним файлом: что агент добавил и убрал.")
@@ -382,16 +382,16 @@ internal sealed class AgentsPage(IslandWindow window) : Page
     }
 
     private static DockPanel UsageRow(UsageLine line, bool bold) => U.Row(
-        U.T(line.Title, 11, weight: bold ? FontWeights.Medium : FontWeights.Normal),
+        U.T(line.Title, 11, weight: bold ? FontWeights.SemiBold : FontWeights.Normal),
         U.Muted(UsageStats.TokensText(line.Tokens), 10.5),
-        U.T(UsageStats.CostText(line.Cost), 11, weight: bold ? FontWeights.Medium : FontWeights.Normal));
+        U.T(UsageStats.CostText(line.Cost), 11, weight: bold ? FontWeights.SemiBold : FontWeights.Normal));
 
     private StackPanel LimitBlock(LimitRow row)
     {
         var agent = row.Agent;
         var block = new List<UIElement?>
         {
-            U.Row(U.H(6, U.Dot(agent.Color(), 7), U.T(agent.Name(), 12, weight: FontWeights.Medium)),
+            U.Row(U.H(6, U.Dot(agent.Color(), 7), U.T(agent.Name(), 12, weight: FontWeights.SemiBold)),
                 row.Usage is { } dated ? Live(U.Muted("", 10), t => t.Text = L.T(PlanStyle.Age(Current(agent, dated).Updated, DateTimeOffset.UtcNow) ?? "")) : null),
         };
         if (row.Usage is { } usage)

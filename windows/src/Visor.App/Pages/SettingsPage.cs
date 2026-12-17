@@ -38,19 +38,12 @@ internal sealed class SettingsPage(IslandWindow window) : Page
 
     public override void Refresh()
     {
-        var nav = new StackPanel();
-        foreach (var t in SettingsTabs.All)
+        // Разделы строкой сверху, как на Mac: раньше они стояли столбцом слева и съедали 150 точек ширины.
+        var nav = U.Segments(SettingsTabs.All, _tab, t => t.Title(), t =>
         {
-            var b = U.Btn(t.Title(), () =>
-            {
-                Select(t);
-                Refresh();
-            }, t == _tab ? "Selected" : "Flat");
-            b.HorizontalContentAlignment = HorizontalAlignment.Left;
-            b.HorizontalAlignment = HorizontalAlignment.Stretch;
-            b.Margin = new Thickness(0, 0, 0, 2);
-            nav.Children.Add(b);
-        }
+            Select(t);
+            Refresh();
+        }, center: false);
         UIElement content = _tab switch
         {
             SettingsTab.General => General(),
@@ -63,15 +56,7 @@ internal sealed class SettingsPage(IslandWindow window) : Page
             SettingsTab.Awake => Awake(),
             _ => Chat(),
         };
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        var scroll = U.Scroll(content);
-        Grid.SetColumn(scroll, 2);
-        grid.Children.Add(U.Scroll(nav));
-        grid.Children.Add(scroll);
-        Host.Content = grid;
+        Host.Content = U.TopFill(nav, U.Scroll(content), 10);
     }
 
     private static StackPanel Section(params UIElement?[] rows) => U.V(6, rows);
@@ -92,11 +77,11 @@ internal sealed class SettingsPage(IslandWindow window) : Page
         // Язык: как на Mac, смена действует после перезапуска, кнопка «Перезапустить» появляется сразу после выбора.
         var saved = L.Saved(S.Defaults);
         var language = U.SettingRow("Язык", saved == L.AtLaunch ? L.T("интерфейс Visor") : L.T("заработает после перезапуска"),
-            U.Choice(L.Languages, saved, l => l.Title(), l =>
+            U.Pick(L.Languages, saved, l => l.Title(), l =>
             {
                 L.Save(S.Defaults, l);
                 Refresh();
-            }, 150, "Язык", translate: false),
+            }, "Язык", translate: false),
             saved != L.AtLaunch ? U.Btn("Перезапустить", () => Relaunch.Now(window), "Primary", "Visor закроется и откроется снова на выбранном языке.") : null);
         var weekly = U.SettingRow("Карточка недели", _weeklySaved == null ? "картинка с итогами 7 дней для соцсетей" : "сохранена в «Изображения\\Visor»",
             U.Btn("Сделать картинку", () =>
@@ -118,9 +103,9 @@ internal sealed class SettingsPage(IslandWindow window) : Page
             U.Card(U.V(8, U.T("Что показывать у края экрана"), U.Muted("У Windows-ноутбуков нет чёлки, поэтому вместо острова — глазик, таблетка или оба. Плашку можно перетащить мышью к любому краю.", 11.5, wrap: true), looks), 12),
             U.SettingRow("Поменять стороны", "Таблетка слева, глазик справа", U.Switch(p.SwapSides, p.SetSwapSides, "Поменять стороны")),
             U.SettingRow("Сворачивать сам", "Через сколько секунд без курсора остров сворачивается",
-                U.Choice(IslandPrefs.AutoCloseOptions, p.AutoCloseSeconds, s => s == 0 ? "Никогда" : L.T($"{s} с"), p.SetAutoClose, 110, "Сворачивать сам")),
+                U.Pick(IslandPrefs.AutoCloseOptions, p.AutoCloseSeconds, s => s == 0 ? "Никогда" : L.T($"{s} с"), p.SetAutoClose, "Сворачивать сам")),
             U.SettingRow("Клик мимо сворачивает", "Сам клик не перехватывается: окно, на которое нажали, получает его", U.Switch(p.CloseOnOutsideClick, p.SetCloseOnOutsideClick, "Клик мимо сворачивает")),
-            U.SettingRow("Менять таблетку каждые", null, U.Choice(IslandPrefs.RotationOptions, p.RotationSeconds, s => L.T($"{s} с"), p.SetRotation, 80, "Менять таблетку каждые")),
+            U.SettingRow("Менять таблетку каждые", null, U.Pick(IslandPrefs.RotationOptions, p.RotationSeconds, s => L.T($"{s} с"), p.SetRotation, "Менять таблетку каждые")),
             U.SettingRow("Запускать при входе в Windows", null, U.Switch(Autostart.EnabledSafe, Autostart.TrySet, "Автозапуск")),
             U.SettingRow("Снимки экрана на полку", L.T($"Новые снимки из «{ScreenshotWatcher.Folder}» переезжают на полку"), U.Switch(p.WatchScreenshots, v =>
             {

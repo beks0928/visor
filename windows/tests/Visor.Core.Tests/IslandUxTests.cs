@@ -128,7 +128,10 @@ public sealed class IslandUxTests
         Assert.Equal("#081119", Appearance.Darker("#112233", 0.5));
 
         var look = new Appearance(Defaults.InMemory());
-        Assert.Equal(("#000000", "#0D0F14", "#212633"), look.PanelColors);
+        // Стекло нейтрально-тёмное, без синевы: как остров на Mac.
+        Assert.Equal(("#000000", "#0B0B0B", "#1A1A1A"), look.PanelColors);
+        var (r, g, b) = Appearance.Rgb(look.PanelColors.Base);
+        Assert.True(r == g && g == b);
         Assert.Equal("#000000", look.BarColor);
         look.SetBackground(IslandBackground.Black);
         Assert.Equal("#0B0B0C", look.PanelColors.Base);

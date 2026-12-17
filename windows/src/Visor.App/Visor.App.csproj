@@ -13,6 +13,8 @@
     <AssemblyName>Visor</AssemblyName>
     <RootNamespace>Visor.App</RootNamespace>
     <Version>0.2.0</Version>
+    <!-- Интерфейс Visor только на английском и русском: переводы .NET и WPF на остальные 11 языков в exe не кладутся (−3 МБ). -->
+    <SatelliteResourceLanguages>en;ru</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>

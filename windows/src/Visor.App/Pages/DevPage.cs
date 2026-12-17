@@ -194,7 +194,7 @@ internal sealed class DevPage : Page
             text.Text = label;
             U.SetBar(bar, pct, alarm || pct >= 90 ? U.Res("Error") : pct >= 70 ? U.Res("Waiting") : U.Hex("#FFFFFFFF"));
         });
-        return U.Card(U.V(6, U.Row(U.T(title, 12.5, weight: FontWeights.Medium), text), bar), 12);
+        return U.Card(U.V(6, U.Row(U.T(title, 12.5, weight: FontWeights.SemiBold), text), bar), 12);
     }
 
     private UIElement PortsView()

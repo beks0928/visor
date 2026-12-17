@@ -45,7 +45,7 @@ internal sealed class MediaPage : Page
     // Телесуфлёр и заметки
     private readonly TextBox _prompterText = U.Field("Вставьте текст выступления.", multiline: true);
     private readonly Canvas _viewport = new() { ClipToBounds = true, Height = 150 };
-    private readonly TextBlock _prompterView = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, FontWeight = FontWeights.Medium };
+    private readonly TextBlock _prompterView = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, FontWeight = FontWeights.SemiBold };
     private readonly TextBox _noteEditor = U.Field("", multiline: true);
     private Guid? _note;
     private bool _confirmDelete;
@@ -265,7 +265,7 @@ internal sealed class MediaPage : Page
     private UIElement AppTile(MusicApp app)
     {
         var installed = MusicLauncher.IsInstalled(app);
-        var name = U.T(app.Name, 11, weight: FontWeights.Medium);
+        var name = U.T(app.Name, 11, weight: FontWeights.SemiBold);
         name.HorizontalAlignment = HorizontalAlignment.Center;
         var sub = U.Muted(installed ? "Открыть" : "Открыть сайт", 10);
         sub.HorizontalAlignment = HorizontalAlignment.Center;
@@ -401,7 +401,10 @@ internal sealed class MediaPage : Page
 
     private UIElement SourceLabel(TrackInfo track)
     {
-        var dot = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), Background = U.Hex(track.Source.Tint) };
+        // Знак сервиса, как на Mac (там значок программы). У неизвестного источника, например браузера, квадрат его цвета.
+        FrameworkElement dot = MusicApp.ForSource(track.Source.Id) is { } service
+            ? new Viewbox { Width = 18, Height = 18, Child = ServiceLogo(service.Id, service.Tint) }
+            : new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), Background = U.Hex(track.Source.Tint) };
         var change = new Border
         {
             Height = 20, Padding = new Thickness(7, 0, 7, 0), CornerRadius = new CornerRadius(10), Background = U.Res("Hover"), Cursor = Cursors.Hand,
@@ -413,7 +416,7 @@ internal sealed class MediaPage : Page
             Model.ShowSources = true;
             Refresh();
         });
-        return U.H(7, dot, U.T(track.Source.Name, 12, U.Res("Muted"), FontWeights.Medium), change);
+        return U.H(7, dot, U.T(track.Source.Name, 12, U.Res("Muted"), FontWeights.SemiBold), change);
     }
 
     private static UIElement ArtistRow(TrackInfo track)
@@ -787,7 +790,7 @@ internal sealed class MediaPage : Page
             {
                 Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(8), Cursor = Cursors.Hand,
                 Background = i == _selected ? U.Res("Selected") : Brushes.Transparent,
-                Child = U.Row(U.H(10, thumb, U.V(1, U.T(hit.Title, 12.5, weight: FontWeights.Medium), U.Muted(string.Join(" · ", new[] { hit.Artist, hit.Album }.Where(x => x.Length > 0)), 11))), U.Muted(badge, 10)),
+                Child = U.Row(U.H(10, thumb, U.V(1, U.T(hit.Title, 12.5, weight: FontWeights.SemiBold), U.Muted(string.Join(" · ", new[] { hit.Artist, hit.Album }.Where(x => x.Length > 0)), 11))), U.Muted(badge, 10)),
             };
             var h = hit;
             row.MouseEnter += (_, _) => { if (row.Background == Brushes.Transparent) row.Background = U.Res("Hover"); };
