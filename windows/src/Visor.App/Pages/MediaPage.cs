@@ -580,6 +580,9 @@ internal sealed class MediaPage : Page
             Refresh();
         }, _showLyrics ? "Скрыть текст песни" : "Текст песни: строка, которая звучит сейчас, подсвечивается.", _showLyrics, U.Res("Selected"), Brushes.White, "lyrics"));
         Add(Round("\uE740", 38, FullscreenPlayer.Open, "Песня на весь экран: обложка и текст песни. Выйти: Esc.", icon: "fullscreen"));
+        // У Spotify семь кнопок (с плейлистами и «Где играет»): с промежутком 16 ряд шире колонки в 360 и обрезался по краям.
+        var gap = row.Children.Count > 5 ? 10 : 16;
+        for (var i = 1; i < row.Children.Count; i++) ((FrameworkElement)row.Children[i]).Margin = new Thickness(gap, 0, 0, 0);
         return row;
     }
 
