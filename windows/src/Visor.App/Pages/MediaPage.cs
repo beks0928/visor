@@ -295,7 +295,6 @@ internal sealed class MediaPage : Page
     {
         var color = U.Hex(tint);
         var g = new Grid { Width = 34, Height = 34 };
-        TextBlock Glyph(string glyph, double size, Brush brush) => U.Icon(glyph, size, brush).Also(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; });
         switch (id)
         {
             case "ytmusic":
@@ -305,7 +304,7 @@ internal sealed class MediaPage : Page
                 break;
             case "soundcloud":
                 g.Children.Add(new Border { Background = color, CornerRadius = new CornerRadius(8) });
-                g.Children.Add(Glyph("", 17, Brushes.White));
+                g.Children.Add(Vec.Icon("cloud", 20, Brushes.White));
                 break;
             case "spotify":
                 g.Children.Add(new Ellipse { Fill = color });
@@ -329,11 +328,11 @@ internal sealed class MediaPage : Page
                     CornerRadius = new CornerRadius(8),
                     Background = new LinearGradientBrush((Color)ColorConverter.ConvertFromString("#FFFA5C6E"), color.Color, 90),
                 });
-                g.Children.Add(Glyph("", 17, Brushes.White));
+                g.Children.Add(Vec.Icon("note", 19, Brushes.White));
                 break;
             default:
                 g.Children.Add(new Ellipse { Fill = color });
-                g.Children.Add(Glyph("", 16, Brushes.Black));
+                g.Children.Add(Vec.Icon("note", 18, Brushes.Black));
                 break;
         }
         return g;

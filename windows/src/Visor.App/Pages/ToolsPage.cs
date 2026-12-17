@@ -81,9 +81,12 @@ internal sealed class ToolsPage : Page
             currency.Children.Add(Chip(code, () => S.SetDefaultCurrency(code), S.DefaultCurrency == code).Margin(0, 0, 6, 0));
         var more = new ComboBox { Width = 86 }.Hint("Другая валюта", "Валюта, в которую строка переводит по умолчанию.");
         U.AutomationName(more, "Другая валюта");
+        // Пока выбрана одна из четырёх основных валют, список подписан «Ещё», как на Mac, а не стоит пустым.
+        var rest = L.T("Ещё");
+        more.Items.Add(rest);
         foreach (var code in More) more.Items.Add(code);
-        if (More.Contains(S.DefaultCurrency)) more.SelectedItem = S.DefaultCurrency;
-        more.SelectionChanged += (_, _) => { if (more.SelectedItem is string c) S.SetDefaultCurrency(c); };
+        more.SelectedItem = More.Contains(S.DefaultCurrency) ? S.DefaultCurrency : rest;
+        more.SelectionChanged += (_, _) => { if (more.SelectedItem is string c && c != rest) S.SetDefaultCurrency(c); };
         currency.Children.Add(more);
         var rates = S.Rates;
         var stamp = U.Muted(rates.LastError ?? (rates.IsRefreshing ? "Обновляю курсы…" : L.F("Курс от {0}", rates.Table.Updated.ToLocalTime().ToString("d MMMM, HH:mm", L.Culture))), 11);
@@ -140,7 +143,7 @@ internal sealed class ToolsPage : Page
             _result.Child = string.IsNullOrWhiteSpace(_input.Text)
                 ? U.Muted("Напишите, например: 310$ в тенге, 15% от 84 000, 5 миль в км или 12*(3+4).", 12, wrap: true)
                 : U.Muted("Не понял запрос. Примеры: «2,5к$ в рублях», «НДС 12% от 150 000», «72 f в c», «10 метров в секунду в км/ч».", 12, wrap: true);
-            _result.Padding = new Thickness(4, 6, 4, 6);
+            _result.Padding = new Thickness(0, 6, 0, 6);
             _result.Background = null;
             return;
         }
