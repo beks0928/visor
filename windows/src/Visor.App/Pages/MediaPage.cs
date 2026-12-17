@@ -16,6 +16,9 @@ internal sealed class MediaPage : Page
     private MediaSub _sub = Enum.TryParse<MediaSub>(S.Defaults.String("media.sub"), out var s) ? s : MediaSub.Player;
     private bool _showLyrics;
     private bool _showCover;
+    /// <summary>Экран «Где играет»: устройства Spotify.</summary>
+    private bool _showDevices;
+    private readonly TextBox _spotifyId = U.Field("Client ID");
 
     // Текст песни
     private List<LyricLine>? _lyrics;
@@ -126,7 +129,7 @@ internal sealed class MediaPage : Page
     public MediaSub Sub => _sub;
 
     /// <summary>Открыт текст песни или крупная обложка: Esc сначала закрывает их.</summary>
-    public bool LayerOpen => _sub == MediaSub.Player && (_showCover || _showLyrics);
+    public bool LayerOpen => _sub == MediaSub.Player && (_showCover || _showLyrics || _showDevices);
 
     public override bool Run(IslandCommand command)
     {
@@ -139,6 +142,7 @@ internal sealed class MediaPage : Page
             case IslandCommand.MediaBack:
                 _showCover = false;
                 _showLyrics = false;
+                _showDevices = false;
                 Refresh();
                 return true;
             case IslandCommand.PlayPause when playing: _ = S.Media.TogglePlay(); return true;
@@ -207,6 +211,7 @@ internal sealed class MediaPage : Page
     private UIElement Player()
     {
         _seek = null;
+        if (_showDevices) return DevicesScreen();
         if (Model.SourcesVisible || Model.NowPlaying is not { } track) return Sources();
         if (_showLyrics) return LyricsScreen(track);
         if (_showCover) return CoverScreen(track);
@@ -557,6 +562,9 @@ internal sealed class MediaPage : Page
             Add(Round(track.IsPlaying == true ? "" : "", 52, () => _ = S.Media.TogglePlay(), track.IsPlaying == true ? "Пауза (пробел)" : "Играть (пробел)", true, tint, glyph, track.IsPlaying == true ? "pause" : "play"));
             Add(Round("", 38, () => _ = S.Media.Next(), "Следующая песня (N)", icon: "forward"));
         }
+        if (track.Source.Id == MediaSourceInfo.Spotify.Id)
+            Add(Round("\uE8EA", 38, OpenDevices, "Где играет", icon: "devices")
+                .Hint("Где играет", "Перенести Spotify на телефон, колонку или этот компьютер."));
         else Add(Round("", 52, () => _ = S.Media.TogglePlay(), "Открыть программу и играть", true, tint, glyph, "play"));
         Add(Round("", 38, () =>
         {
@@ -564,6 +572,100 @@ internal sealed class MediaPage : Page
             Refresh();
         }, _showLyrics ? "Скрыть текст песни" : "Текст песни: строка, которая звучит сейчас, подсвечивается.", _showLyrics, U.Res("Selected"), Brushes.White, "lyrics"));
         Add(Round("\uE740", 38, FullscreenPlayer.Open, "Песня на весь экран: обложка и текст песни. Выйти: Esc.", icon: "fullscreen"));
+        return row;
+    }
+
+    // Где играет
+
+    /// <summary>Режим снимков: открыть или закрыть экран «Где играет».</summary>
+    internal void SnapshotDevices(bool on) => _showDevices = on;
+
+    private void OpenDevices()
+    {
+        _showDevices = true;
+        Refresh();
+        if (S.Spotify.SignedIn && !S.Snapshot) _ = S.Spotify.LoadDevices();
+    }
+
+    /// <summary>Устройства Spotify, как DevicesScreen на Mac: где играть, песня продолжится с того же места.</summary>
+    private UIElement DevicesScreen()
+    {
+        var c = S.Spotify;
+        var reload = U.Btn("Обновить", () => _ = c.LoadDevices(), "Flat", "Телефон появится, если на нём открыт Spotify с тем же аккаунтом.");
+        reload.IsEnabled = c.SignedIn && !c.Busy;
+        var close = U.IconBtn("\uE711", () =>
+        {
+            _showDevices = false;
+            Refresh();
+        }, "Назад к плееру", null, 28, null, "Esc");
+        var rows = new List<UIElement?> { U.Row(U.T("Играть на устройстве", 15, weight: FontWeights.SemiBold), reload, close) };
+        if (c.SignedIn)
+        {
+            var list = new StackPanel();
+            foreach (var device in c.Devices) list.Children.Add(DeviceRow(device).Margin(0, 0, 0, 4));
+            rows.Add(U.Scroll(list).Also(v => v.MaxHeight = 150));
+            rows.Add(U.H(8, U.Switch(c.AutoHandoff, c.SetAutoHandoff, "Переносить песню на телефон"),
+                U.T("Переносить песню на телефон, когда компьютер засыпает или выключается", 12)));
+        }
+        else if (c.ClientId == null)
+        {
+            // Тот же Client ID, что у поиска Spotify в Visor на Mac: если приложение уже есть, его и вставить.
+            rows.Add(U.V(4,
+                U.T("Чтобы переносить песню на телефон, подключите Spotify один раз:", 12, weight: FontWeights.SemiBold),
+                U.Muted("1. Откройте developer.spotify.com/dashboard и войдите в свой аккаунт Spotify.", 11, wrap: true),
+                U.Muted("2. Create app: любое название, а в Redirect URI впишите http://127.0.0.1:8888/callback. Если приложение уже есть (например, для Visor на Mac), откройте его.", 11, wrap: true),
+                U.Muted("3. Settings: скопируйте Client ID и вставьте ниже. Client Secret не нужен.", 11, wrap: true)));
+            rows.Add(U.Btn("Открыть developer.spotify.com", () => U.Open("https://developer.spotify.com/dashboard"), "Flat").Also(b => b.HorizontalAlignment = HorizontalAlignment.Left));
+            _spotifyId.Width = 340;
+            rows.Add(U.H(8, U.Reuse(_spotifyId), U.Btn("Сохранить", () =>
+            {
+                if (c.SetClientId(_spotifyId.Text)) _spotifyId.Text = "";
+            }, "Primary")));
+        }
+        else
+        {
+            rows.Add(Centered(U.Muted("Чтобы переносить песню на телефон, войдите в Spotify (нужен Premium). Пароль Visor не видит: вход идёт на сайте Spotify.", 12, wrap: true)
+                .Also(t => { t.TextAlignment = TextAlignment.Center; t.MaxWidth = 440; })));
+            var signIn = U.Btn(c.Busy ? "Жду входа…" : "Войти в Spotify", () => _ = c.SignIn(U.Open), "Primary");
+            signIn.IsEnabled = !c.Busy;
+            var other = U.Btn("Другой Client ID", c.ForgetClientId, "Flat", "Вставить Client ID другого приложения Spotify.");
+            rows.Add(Centered(U.H(6, signIn, other)));
+        }
+        if (c.Message is { } message)
+            rows.Add(Centered(U.T(message, 11.5, U.Res("Waiting"), wrap: true).Also(t => { t.TextAlignment = TextAlignment.Center; t.MaxWidth = 460; })));
+        rows.Add(Centered(U.Muted("Телефон появляется в списке, когда на нём открыт Spotify с этим же аккаунтом. Для Apple Music и Яндекс Музыки такого переноса нет: они не дают управлять собой снаружи.", 11, wrap: true)
+            .Also(t => { t.TextAlignment = TextAlignment.Center; t.MaxWidth = 460; })));
+        return U.V(10, rows.ToArray()).Margin(6, 0, 6, 0);
+    }
+
+    private static T Centered<T>(T element) where T : FrameworkElement
+    {
+        element.HorizontalAlignment = HorizontalAlignment.Center;
+        return element;
+    }
+
+    private static Border DeviceRow(SpotifyDevice device)
+    {
+        var green = U.Hex(MediaSourceInfo.Spotify.Tint);
+        var glyph = device.Type.ToLowerInvariant() switch
+        {
+            "smartphone" => "\uE8EA",
+            "computer" => "\uE7F8",
+            "tablet" => "\uE70A",
+            "tv" or "castvideo" => "\uE7F4",
+            _ => "\uE7F5",
+        };
+        var icon = U.Icon(glyph, 16).Also(t => { t.Width = 26; t.TextAlignment = TextAlignment.Center; });
+        var kind = U.T(device.IsActive ? "Сейчас играет здесь" : device.IsPhone ? "Телефон" : device.Type, 11, device.IsActive ? green : U.Res("Muted"));
+        var left = U.H(10, icon, U.V(1, U.T(device.Name, 12.5, weight: FontWeights.SemiBold), kind));
+        var row = new Border
+        {
+            Child = U.Row(left, device.IsActive ? U.Icon("\uE767", 13, green) : null),
+            Padding = new Thickness(10, 0, 10, 0), Height = 44, CornerRadius = new CornerRadius(10), Background = U.Res("Card"), Cursor = Cursors.Hand,
+        };
+        U.AutomationName(row, device.Name);
+        row.Hint(device.Name, device.IsActive ? null : "Песня продолжится здесь с того же места.");
+        row.OnClick(() => _ = S.Spotify.Transfer(device));
         return row;
     }
 

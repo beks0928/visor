@@ -453,5 +453,21 @@
  "Время считает Visor с начала песни. Перемотать отсюда нельзя; если текст разошёлся с песней, нажмите в нём на строку, которая звучит.": "Visor counts the time from the start of the song. You can't seek from here; if the lyrics drift from the song, click the line that is playing.",
  "Яндекс.Музыка": "Yandex.Music",
  "удал": "uninstall",
- "установ": "install"
+ "установ": "install",
+ "2. Create app: любое название, а в Redirect URI впишите http://127.0.0.1:8888/callback. Если приложение уже есть (например, для Visor на Mac), откройте его.": "2. Create app: any name, and enter http://127.0.0.1:8888/callback as the Redirect URI. If you already have an app (for example, for Visor on Mac), open it.",
+ "3. Settings: скопируйте Client ID и вставьте ниже. Client Secret не нужен.": "3. Settings: copy the Client ID and paste it below. The Client Secret isn't needed.",
+ "Client ID — 32 знака из цифр и букв a–f. Скопируйте его из Settings приложения целиком.": "A Client ID is 32 characters of digits and letters a–f. Copy all of it from the app's Settings.",
+ "Spotify отказал: перенос играющей песни доступен только с Premium.": "Spotify refused: moving the playing song needs Premium.",
+ "Вернитесь в Visor, эту вкладку можно закрыть.": "Go back to Visor, you can close this tab.",
+ "Вставить Client ID другого приложения Spotify.": "Paste the Client ID of another Spotify app.",
+ "Другой Client ID": "Another Client ID",
+ "Не получилось сохранить Client ID.": "Couldn't save the Client ID.",
+ "Перенести Spotify на телефон, колонку или этот компьютер.": "Move Spotify to your phone, a speaker or this computer.",
+ "Переносить песню на телефон": "Move the song to the phone",
+ "Переносить песню на телефон, когда компьютер засыпает или выключается": "Move the song to the phone when the computer sleeps or shuts down",
+ "Песня продолжится здесь с того же места.": "The song continues here from the same spot.",
+ "Порт {0} занят. Закройте программу, которая его использует, и повторите.": "Port {0} is busy. Close the program using it and try again.",
+ "Сначала вставьте Client ID приложения Spotify.": "First paste the Client ID of your Spotify app.",
+ "Телефон появляется в списке, когда на нём открыт Spotify с этим же аккаунтом. Для Apple Music и Яндекс Музыки такого переноса нет: они не дают управлять собой снаружи.": "Your phone shows up in the list when Spotify is open on it with the same account. Apple Music and Yandex Music have no such handoff: they can't be controlled from outside.",
+ "Чтобы переносить песню на телефон, подключите Spotify один раз:": "To move songs to your phone, connect Spotify once:"
 }

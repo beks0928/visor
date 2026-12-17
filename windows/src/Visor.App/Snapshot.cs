@@ -80,6 +80,21 @@ internal static class Snapshot
                 S.Media.Model.Anchor(72, DateTimeOffset.UtcNow);
                 window.SnapshotOpen(IslandTab.Media);
             });
+            // «Где играет»: без Client ID — как подключить Spotify; после входа — устройства, телефон первым.
+            var spotify = new TrackInfo(MediaSourceInfo.Spotify, "What Did I Miss?", "Drake", "ICEMAN", 194.3, 151, DateTimeOffset.UtcNow, true);
+            Shot(window, folder, "18c-media-devices-setup", () =>
+            {
+                S.Media.Model.Update([spotify], MediaSourceInfo.Spotify.Id, DateTimeOffset.UtcNow);
+                window.SnapshotMediaDevices(true);
+                window.SnapshotOpen(IslandTab.Media);
+            });
+            Shot(window, folder, "18d-media-devices", () =>
+            {
+                S.Spotify.Preview([new("phone", "iPhone", "Smartphone", false), new("pc", "Этот компьютер", "Computer", true), new("speaker", "Колонка", "Speaker", false)]);
+                window.SnapshotMediaDevices(true);
+                window.SnapshotOpen(IslandTab.Media);
+            });
+            window.SnapshotMediaDevices(false);
             // Шаблоны кнопок, собранные из XAML-строк, разбираются сразу: ошибка в них видна здесь, а не у пользователя.
             try { _ = MediaPage.RoundTemplate(); }
             catch (Exception e) { Errors.Add("Шаблон круглой кнопки: " + e); }

@@ -38,6 +38,8 @@ internal static class S
     public static DayStats Stats = null!;
     public static Onboarding Onboarding = null!;
     public static TelegramRelay Telegram = null!;
+    /// <summary>Кнопка «Где играет»: вход в Spotify и перенос песни на телефон или колонку.</summary>
+    public static SpotifyConnect Spotify = null!;
     public static readonly FocusWatch Focus = new();
     public static readonly HeadphonesWatch Headphones = new();
     public static readonly MicWatch Mic = new();
@@ -89,6 +91,9 @@ internal static class S
 
     public static void Notify() => Changed?.Invoke();
 
+    /// <summary>Сейчас играет именно Spotify.</summary>
+    public static bool SpotifyPlaying => Media.Model.NowPlaying is { IsPlaying: true } t && t.Source.Id == MediaSourceInfo.Spotify.Id;
+
     public static void Say(string? text)
     {
         Message = text;
@@ -135,6 +140,7 @@ internal static class S
         LyricsSync = new LyricsSync(Defaults);
         Notes = new NotesStore(dir);
         Teleprompter = new TeleprompterStore(Defaults);
+        Spotify = new SpotifyConnect(Secrets, Defaults, Http);
         Telegram = new TelegramRelay(Secrets, Defaults, LongHttp)
         {
             IsPending = id => Agents.Permissions.Any(p => p.Id == id),
@@ -180,11 +186,19 @@ internal static class S
         Rates.Changed += Notify;
         Shelf.Changed += Notify;
         Media.Changed += Notify;
+        Spotify.Changed += Notify;
         Awake.Changed += Notify;
         Prefs.Changed += Notify;
         Look.Changed += Notify;
         Sound.Changed += Notify;
         if (!live) return;
+
+        // Перед сном и выключением играющая в Spotify песня уходит на телефон, если это включено в «Где играет».
+        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+        {
+            if (e.Mode == Microsoft.Win32.PowerModes.Suspend) _ = Spotify.HandoffBeforeSleep(SpotifyPlaying);
+        };
+        Microsoft.Win32.SystemEvents.SessionEnding += (_, _) => _ = Spotify.HandoffBeforeSleep(SpotifyPlaying);
 
         try { HookRelay.Install(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         RefreshInstalled();
