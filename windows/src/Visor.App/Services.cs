@@ -40,6 +40,8 @@ internal static class S
     public static TelegramRelay Telegram = null!;
     /// <summary>Кнопка «Где играет»: вход в Spotify и перенос песни на телефон или колонку.</summary>
     public static SpotifyConnect Spotify = null!;
+    /// <summary>Плейлисты Spotify в плеере: включить, добавить и убрать играющую песню.</summary>
+    public static SpotifyPlaylists Playlists = null!;
     public static readonly FocusWatch Focus = new();
     public static readonly HeadphonesWatch Headphones = new();
     public static readonly MicWatch Mic = new();
@@ -141,6 +143,7 @@ internal static class S
         Notes = new NotesStore(dir);
         Teleprompter = new TeleprompterStore(Defaults);
         Spotify = new SpotifyConnect(Secrets, Defaults, Http);
+        Playlists = new SpotifyPlaylists(Spotify);
         Telegram = new TelegramRelay(Secrets, Defaults, LongHttp)
         {
             IsPending = id => Agents.Permissions.Any(p => p.Id == id),
@@ -187,6 +190,7 @@ internal static class S
         Shelf.Changed += Notify;
         Media.Changed += Notify;
         Spotify.Changed += Notify;
+        Playlists.Changed += Notify;
         Awake.Changed += Notify;
         Prefs.Changed += Notify;
         Look.Changed += Notify;

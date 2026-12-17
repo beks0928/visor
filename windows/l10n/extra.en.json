@@ -469,5 +469,18 @@
  "Порт {0} занят. Закройте программу, которая его использует, и повторите.": "Port {0} is busy. Close the program using it and try again.",
  "Сначала вставьте Client ID приложения Spotify.": "First paste the Client ID of your Spotify app.",
  "Телефон появляется в списке, когда на нём открыт Spotify с этим же аккаунтом. Для Apple Music и Яндекс Музыки такого переноса нет: они не дают управлять собой снаружи.": "Your phone shows up in the list when Spotify is open on it with the same account. Apple Music and Yandex Music have no such handoff: they can't be controlled from outside.",
- "Чтобы переносить песню на телефон, подключите Spotify один раз:": "To move songs to your phone, connect Spotify once:"
+ "Чтобы переносить песню на телефон, подключите Spotify один раз:": "To move songs to your phone, connect Spotify once:",
+ "plural:песня|песни|песен": "song|songs",
+ "песня": "song",
+ "песни": "songs",
+ "песен": "songs",
+ "Spotify не дал прочитать плейлист: он закрыт для вашего аккаунта.": "Spotify didn't let Visor read the playlist: it's closed to your account.",
+ "Spotify не запущен ни на одном устройстве: плейлист открыт в программе Spotify, нажмите там «Играть».": "Spotify isn't running on any device: the playlist is open in the Spotify app, press Play there.",
+ "Без Premium Spotify не даёт включать музыку снаружи: плейлист открыт в Spotify, включите его там.": "Without Premium, Spotify doesn't allow starting music from outside: the playlist is open in Spotify, start it there.",
+ "В плейлисте нет песен, или Spotify их не отдал.": "The playlist has no songs, or Spotify didn't return them.",
+ "Загружаю песни…": "Loading songs…",
+ "Загружаю плейлисты…": "Loading playlists…",
+ "Нажмите «Войти в Spotify» ещё раз: Visor теперь показывает и плейлисты, на них нужно разрешение.": "Press Sign in to Spotify again: Visor now shows playlists too, and they need permission.",
+ "Там подключается Spotify: Client ID и вход.": "Spotify is connected there: Client ID and sign-in.",
+ "Чтобы видеть плейлисты Spotify, войдите в Spotify: кнопка «Где играет».": "To see Spotify playlists, sign in to Spotify: the Where it's playing button."
 }

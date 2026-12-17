@@ -1003,6 +1003,8 @@ public partial class IslandWindow : Window
 
     internal void SnapshotMediaDevices(bool on) => ((MediaPage)PageFor(IslandTab.Media)).SnapshotDevices(on);
 
+    internal void SnapshotMediaPlaylists(bool on) => ((MediaPage)PageFor(IslandTab.Media)).SnapshotPlaylists(on);
+
     /// <summary>Экран первого запуска («Что тебе нужно?»).</summary>
     internal void SnapshotOnboarding(bool on)
     {

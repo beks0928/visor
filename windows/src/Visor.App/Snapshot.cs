@@ -95,6 +95,29 @@ internal static class Snapshot
                 window.SnapshotOpen(IslandTab.Media);
             });
             window.SnapshotMediaDevices(false);
+            // Плейлисты: свои с кнопкой «добавить или убрать» (песня уже в «Вечер»), чужие только включить; затем песни плейлиста.
+            SpotifyPlaylist[] lists =
+            [
+                new("p1", "Вечер", 42, "Я", "me", Snapshot: "a"), new("p2", "Для пробежки", 18, "Я", "me", Snapshot: "b"),
+                new("p3", "Общий с другом", 7, "Друг", "friend", Collaborative: true, Snapshot: "c"),
+                new("p4", "Новинки недели", 30, "Spotify", "spotify"), new("p5", "Тихая работа", 120, "Spotify", "spotify"),
+            ];
+            Shot(window, folder, "18e-media-playlists", () =>
+            {
+                S.Media.Model.Update([spotify], MediaSourceInfo.Spotify.Id, DateTimeOffset.UtcNow);
+                S.Playlists.Preview(lists, "me", "t1", spotify.Title, ["p1"]);
+                window.SnapshotMediaPlaylists(true);
+                window.SnapshotOpen(IslandTab.Media);
+            });
+            Shot(window, folder, "18f-media-playlist-songs", () =>
+            {
+                SpotifySong[] songs = [new("s1", "Ночной город", "Образец", 1), new("s2", "What Did I Miss?", "Drake", 2), new("s3", "Дорога домой", "Образец", 3),
+                    new("s4", "Тёплый свет", "Образец", 4), new("s5", "Последний трамвай", "Образец", 5)];
+                S.Playlists.Preview(lists, "me", "t1", spotify.Title, ["p1"], lists[0], songs);
+                window.SnapshotMediaPlaylists(true);
+                window.SnapshotOpen(IslandTab.Media);
+            });
+            window.SnapshotMediaPlaylists(false);
             // Шаблоны кнопок, собранные из XAML-строк, разбираются сразу: ошибка в них видна здесь, а не у пользователя.
             try { _ = MediaPage.RoundTemplate(); }
             catch (Exception e) { Errors.Add("Шаблон круглой кнопки: " + e); }

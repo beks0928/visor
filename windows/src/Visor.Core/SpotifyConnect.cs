@@ -42,8 +42,8 @@ public sealed class SpotifyConnect
 {
     public const int Port = 8888;
     public const string Redirect = "http://127.0.0.1:8888/callback";
-    /// <summary>Только устройства и перенос. Лайков и плейлистов на Windows нет, поэтому и права на них не просим.</summary>
-    public const string Scopes = "user-read-playback-state user-modify-playback-state";
+    /// <summary>Устройства, перенос и плейлисты (включить, добавить и убрать песню). Лайков на Windows нет: права на них не просим.</summary>
+    public const string Scopes = "user-read-playback-state user-modify-playback-state playlist-read-private playlist-modify-private playlist-modify-public";
     public const string ClientIdAccount = "spotify.client-id";
     public const string RefreshAccount = "spotify.refresh";
 
@@ -124,6 +124,13 @@ public sealed class SpotifyConnect
         Say(null);
     }
 
+    /// <summary>Права, которые Spotify выдал при последнем входе или обновлении токена. Пусто, пока не спрашивали.</summary>
+    public IReadOnlySet<string> GrantedScopes { get; private set; } = new HashSet<string>();
+
+    /// <summary>Каких из нужных прав нет. Пусто, пока Spotify не сообщил выданные права (проверять нечего).</summary>
+    public IReadOnlyList<string> MissingScopes(params string[] needed) =>
+        GrantedScopes.Count == 0 ? [] : needed.Where(n => !GrantedScopes.Contains(n)).ToList();
+
     /// <summary>Только для снимков экрана: вход выполнен, в списке такие устройства.</summary>
     public void Preview(IReadOnlyList<SpotifyDevice> devices, string? message = null)
     {
@@ -137,8 +144,6 @@ public sealed class SpotifyConnect
         Message = text;
         Changed?.Invoke();
     }
-
-    private sealed class Failure(string text) : Exception(text);
 
     // Вход (PKCE)
 
@@ -275,10 +280,12 @@ public sealed class SpotifyConnect
                 _access = null;
                 SignedIn = false;
             }
-            throw new Failure(code == 400 ? L.T("Вход в Spotify устарел. Нажмите «Войти в Spotify».") : L.F("Spotify ответил кодом {0} при входе.", code));
+            throw new SpotifyFailure(code == 400 ? L.T("Вход в Spotify устарел. Нажмите «Войти в Spotify».") : L.F("Spotify ответил кодом {0} при входе.", code));
         }
         var seconds = json["expires_in"] is JsonValue e && e.TryGetValue<double>(out var s) ? s : 3600;
         _access = (token, DateTime.UtcNow.AddSeconds(Math.Max(60, seconds - 60)));
+        if (json["scope"] is JsonValue sv && sv.TryGetValue<string>(out var scope))
+            GrantedScopes = scope.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
         if (json["refresh_token"] is JsonValue r && r.TryGetValue<string>(out var refresh))
         {
             _secrets.Set(RefreshAccount, refresh);
@@ -289,12 +296,13 @@ public sealed class SpotifyConnect
     private async Task<string> Token()
     {
         if (_access is { } a && a.Expires > DateTime.UtcNow) return a.Value;
-        if (ClientId is not { } id || _secrets.Get(RefreshAccount) is not { } refresh) throw new Failure(L.T("Войдите в Spotify."));
+        if (ClientId is not { } id || _secrets.Get(RefreshAccount) is not { } refresh) throw new SpotifyFailure(L.T("Войдите в Spotify."));
         await Exchange([("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", id)]);
         return _access!.Value.Value;
     }
 
-    private async Task<(int Code, string Body)> Call(HttpMethod method, string path, string? json = null)
+    /// <summary>Запрос к api.spotify.com с действующим токеном. Без входа бросает SpotifyFailure с текстом для человека.</summary>
+    internal async Task<(int Code, string Body)> Call(HttpMethod method, string path, string? json = null)
     {
         using var request = new HttpRequestMessage(method, "https://api.spotify.com/v1" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await Token());
@@ -310,7 +318,7 @@ public sealed class SpotifyConnect
         Busy = true;
         Changed?.Invoke();
         try { await work(); }
-        catch (Failure f) { Message = f.Message; }
+        catch (SpotifyFailure f) { Message = f.Message; }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { Message = L.T("Нет ответа от Spotify: проверьте интернет."); }
         finally
         {
@@ -374,6 +382,9 @@ public sealed class SpotifyConnect
     {
         if (!AutoHandoff || !SignedIn || !spotifyPlaying || PhoneId is not { } id) return;
         try { await Call(HttpMethod.Put, "/me/player", TransferBody(id)); }
-        catch (Exception e) when (e is Failure or HttpRequestException or TaskCanceledException or IOException) { }
+        catch (Exception e) when (e is SpotifyFailure or HttpRequestException or TaskCanceledException or IOException) { }
     }
 }
+
+/// <summary>Ошибка Spotify, которую показывают человеку как есть: «Войдите в Spotify», «Вход устарел»…</summary>
+internal sealed class SpotifyFailure(string text) : Exception(text);

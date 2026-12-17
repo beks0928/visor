@@ -18,6 +18,8 @@ internal sealed class MediaPage : Page
     private bool _showCover;
     /// <summary>Экран «Где играет»: устройства Spotify.</summary>
     private bool _showDevices;
+    /// <summary>Экран плейлистов Spotify.</summary>
+    private bool _showPlaylists;
     private readonly TextBox _spotifyId = U.Field("Client ID");
 
     // Текст песни
@@ -129,7 +131,7 @@ internal sealed class MediaPage : Page
     public MediaSub Sub => _sub;
 
     /// <summary>Открыт текст песни или крупная обложка: Esc сначала закрывает их.</summary>
-    public bool LayerOpen => _sub == MediaSub.Player && (_showCover || _showLyrics || _showDevices);
+    public bool LayerOpen => _sub == MediaSub.Player && (_showCover || _showLyrics || _showDevices || _showPlaylists);
 
     public override bool Run(IslandCommand command)
     {
@@ -143,6 +145,8 @@ internal sealed class MediaPage : Page
                 _showCover = false;
                 _showLyrics = false;
                 _showDevices = false;
+                if (_showPlaylists) S.Playlists.Close();
+                _showPlaylists = false;
                 Refresh();
                 return true;
             case IslandCommand.PlayPause when playing: _ = S.Media.TogglePlay(); return true;
@@ -202,7 +206,7 @@ internal sealed class MediaPage : Page
             _ => Notes(),
         };
         // Плеер и телесуфлёр без своей прокрутки листаются целиком; у текста песни и заметок она своя.
-        if (_sub == MediaSub.Teleprompter || (_sub == MediaSub.Player && !_showLyrics)) body = U.ScrollFit(body);
+        if (_sub == MediaSub.Teleprompter || (_sub == MediaSub.Player && !_showLyrics && !_showPlaylists)) body = U.ScrollFit(body);
         Host.Content = U.TopFill(head, body, 10);
     }
 
@@ -211,6 +215,7 @@ internal sealed class MediaPage : Page
     private UIElement Player()
     {
         _seek = null;
+        if (_showPlaylists) return PlaylistsScreen();
         if (_showDevices) return DevicesScreen();
         if (Model.SourcesVisible || Model.NowPlaying is not { } track) return Sources();
         if (_showLyrics) return LyricsScreen(track);
@@ -563,6 +568,9 @@ internal sealed class MediaPage : Page
             Add(Round("", 38, () => _ = S.Media.Next(), "Следующая песня (N)", icon: "forward"));
         }
         if (track.Source.Id == MediaSourceInfo.Spotify.Id)
+            Add(Round("\uE90B", 38, OpenPlaylists, "Плейлисты", icon: "playlist")
+                .Hint("Плейлисты", "Включить плейлист или добавить в него играющую песню."));
+        if (track.Source.Id == MediaSourceInfo.Spotify.Id)
             Add(Round("\uE8EA", 38, OpenDevices, "Где играет", icon: "devices")
                 .Hint("Где играет", "Перенести Spotify на телефон, колонку или этот компьютер."));
         else Add(Round("", 52, () => _ = S.Media.TogglePlay(), "Открыть программу и играть", true, tint, glyph, "play"));
@@ -576,6 +584,156 @@ internal sealed class MediaPage : Page
     }
 
     // Где играет
+
+    // Плейлисты
+
+    /// <summary>Режим снимков: открыть или закрыть экран плейлистов.</summary>
+    internal void SnapshotPlaylists(bool on) => _showPlaylists = on;
+
+    private void OpenPlaylists()
+    {
+        _showPlaylists = true;
+        _showDevices = false;
+        Refresh();
+        if (!S.Snapshot) _ = S.Playlists.Load(Model.NowPlaying?.Title);
+    }
+
+    private void ClosePlaylists()
+    {
+        _showPlaylists = false;
+        S.Playlists.Close();
+        Refresh();
+    }
+
+    /// <summary>Вход заново (права на плейлисты появились в 0.1.28), затем список перечитывается.</summary>
+    private async Task SignInForPlaylists()
+    {
+        await S.Spotify.SignIn(U.Open);
+        if (S.Spotify.SignedIn) await S.Playlists.Load(Model.NowPlaying?.Title, force: true);
+    }
+
+    private async Task PlayFromList(SpotifyPlaylist playlist, SpotifySong? song)
+    {
+        if (await S.Playlists.Play(playlist, song, U.Open, Environment.MachineName)) ClosePlaylists();
+    }
+
+    /// <summary>Плейлисты на месте плеера, как PlaylistsScreen на Mac: нажатие на плейлист включает его, кнопка со списком
+    /// раскрывает песни, кнопка справа добавляет играющую песню или убирает её (только в своих и общих плейлистах).</summary>
+    private UIElement PlaylistsScreen()
+    {
+        var lib = S.Playlists;
+        var track = Model.NowPlaying;
+        var close = U.IconBtn("\uE711", ClosePlaylists, "Назад к плееру", null, 28, null, "Esc");
+        UIElement title;
+        if (lib.Opened is { } opened)
+        {
+            var back = U.IconBtn("\uE76B", lib.Close, "К плейлистам", null, 28);
+            var count = lib.Songs.Count;
+            title = U.H(8, back, U.T(opened.Name, 15, weight: FontWeights.SemiBold),
+                count > 0 ? U.Muted($"{count} {Text.Plural(count, "песня", "песни", "песен")}", 11.5) : null);
+        }
+        else
+        {
+            var summary = lib.TrackTitle is not { } song ? null
+                : lib.ContainingCount == 0 ? L.F("«{0}» ещё ни в одном", song) : L.F("«{0}» есть в {1}", song, lib.ContainingCount);
+            title = U.H(10, U.T("Плейлисты", 15, weight: FontWeights.SemiBold), summary == null ? null : U.Muted(summary, 11.5));
+        }
+        var reload = U.Btn("Обновить", () => _ = lib.Load(track?.Title, force: true), "Flat", "Перечитать плейлисты и то, в каких из них есть песня.");
+        reload.IsEnabled = !lib.Loading;
+        reload.Visibility = lib.Opened == null ? Visibility.Visible : Visibility.Hidden;
+        var head = U.Row(title, reload, close);
+
+        UIElement? Login() => !lib.NeedsLogin ? null
+            : !S.Spotify.SignedIn ? U.Btn("Где играет", () =>
+            {
+                _showPlaylists = false;
+                _showDevices = true;
+                Refresh();
+            }, "Primary", "Там подключается Spotify: Client ID и вход.")
+            : U.Btn(S.Spotify.Busy ? "Жду входа…" : "Войти в Spotify", () => _ = SignInForPlaylists(), "Primary");
+
+        UIElement Note(string text) => Centered(U.V(10,
+            Centered(U.Muted(text, 12, wrap: true).Also(t => { t.TextAlignment = TextAlignment.Center; t.MaxWidth = 440; })),
+            Login() is { } login ? Centered((FrameworkElement)login) : null)).Also(v => v.VerticalAlignment = VerticalAlignment.Center);
+
+        UIElement body;
+        if (lib.Opened is { } open)
+        {
+            body = lib.SongsLoading ? Note(L.T("Загружаю песни…"))
+                : lib.Songs.Count == 0 ? Note(lib.Message ?? L.T("Песен нет."))
+                : U.Scroll(Grid2(lib.Songs.Select(s => SongRow(s, open))));
+        }
+        else if (lib.Loading && lib.Items.Count == 0) body = Note(L.T("Загружаю плейлисты…"));
+        else if (lib.Items.Count == 0) body = Note(lib.Message ?? L.T("Плейлистов нет."));
+        else body = U.Scroll(Grid2(lib.Items.Select(PlaylistRow)));
+
+        var grid = new Grid { Margin = new Thickness(6, 0, 6, 0) };
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        head.Margin = new Thickness(0, 0, 0, 10);
+        grid.Children.Add(head);
+        Grid.SetRow((FrameworkElement)body, 1);
+        grid.Children.Add(body);
+        // Сообщение после действия («Добавлено в …») под списком; без списка оно уже стоит посередине.
+        if (lib.Message is { } message && (lib.Opened == null ? lib.Items.Count > 0 : lib.Songs.Count > 0))
+        {
+            var footer = U.H(10, U.Muted(message, 11), Login());
+            footer.Margin = new Thickness(0, 8, 0, 0);
+            Grid.SetRow(footer, 2);
+            grid.Children.Add(footer);
+        }
+        return grid;
+    }
+
+    private static UniformGrid Grid2(IEnumerable<UIElement> rows)
+    {
+        var grid = new UniformGrid { Columns = 2, VerticalAlignment = VerticalAlignment.Top };
+        foreach (var row in rows) grid.Children.Add(((FrameworkElement)row).Margin(0, 0, 6, 6));
+        return grid;
+    }
+
+    private UIElement PlaylistRow(SpotifyPlaylist p)
+    {
+        var lib = S.Playlists;
+        var green = U.Hex(MediaSourceInfo.Spotify.Tint);
+        var current = lib.PlayingId == p.Id;
+        var icon = U.Icon(current ? "\uE767" : "\uE768", 11, current ? green : U.Res("Muted")).Also(t => { t.Width = 18; t.TextAlignment = TextAlignment.Center; });
+        var name = U.V(1, U.T(p.Name, 12.5, weight: FontWeights.SemiBold), p.Detail is { } detail ? U.Muted(detail, 10.5) : null);
+        var play = new Border { Child = U.H(10, icon, name), Padding = new Thickness(10, 4, 0, 4), MinHeight = 40, Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        play.Hint(L.F("Включить «{0}»", p.Name), "Плейлист заиграет с начала.");
+        play.OnClick(() => _ = PlayFromList(p, null));
+        var songs = U.IconBtn("\uE8FD", () => _ = lib.Open(p), "Песни плейлиста", "Flat", 32, L.F("Открыть «{0}» и включить любую песню из него.", p.Name));
+        UIElement? toggle = null;
+        if (lib.TrackTitle is { } song && lib.CanEdit(p))
+        {
+            var inside = lib.Contains(p) == true;
+            var b = U.IconBtn(inside ? "\uE73E" : "\uE710", () => _ = lib.Toggle(p), inside ? "Убрать песню" : "Добавить песню", "Flat", 32,
+                inside ? L.F("«{0}» уже в «{1}». Нажмите, чтобы убрать.", song, p.Name) : L.F("Добавить «{0}» в «{1}».", song, p.Name));
+            if (inside) b.Foreground = green;
+            b.IsEnabled = !lib.Busy;
+            toggle = b;
+        }
+        var row = U.Row(play, songs, toggle);
+        return new Border { Child = row, CornerRadius = new CornerRadius(10), Background = U.Res("Card"), Padding = new Thickness(0, 0, 4, 0) };
+    }
+
+    private UIElement SongRow(SpotifySong song, SpotifyPlaylist playlist)
+    {
+        var current = Model.NowPlaying is { } t && t.Source.Id == MediaSourceInfo.Spotify.Id && string.Equals(t.Title, song.Title, StringComparison.OrdinalIgnoreCase);
+        UIElement mark = current
+            ? U.Icon("\uE767", 11, U.Hex(MediaSourceInfo.Spotify.Tint)).Also(i => { i.Width = 24; i.TextAlignment = TextAlignment.Center; })
+            : U.Muted(song.Index.ToString(), 11).Also(i => { i.Width = 24; i.TextAlignment = TextAlignment.Center; });
+        var text = U.V(1, U.T(song.Title, 12.5, weight: FontWeights.SemiBold), song.Artist.Length > 0 ? U.Muted(song.Artist, 10.5) : null);
+        var row = new Border
+        {
+            Child = U.H(10, mark, text), Padding = new Thickness(8, 4, 8, 4), MinHeight = 40, CornerRadius = new CornerRadius(10),
+            Background = U.Res("Card"), Cursor = Cursors.Hand,
+        };
+        row.Hint(L.F("Включить «{0}»", song.Title), "Дальше пойдут следующие песни плейлиста.");
+        row.OnClick(() => _ = PlayFromList(playlist, song));
+        return row;
+    }
 
     /// <summary>Режим снимков: открыть или закрыть экран «Где играет».</summary>
     internal void SnapshotDevices(bool on) => _showDevices = on;
