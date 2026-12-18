@@ -61,13 +61,29 @@ final class SiteWatcher {
 
     func start() {
         guard timer == nil else { return }
+        // Пока браузер в фоне, его вкладки сами не меняются: osascript к нему идёт раз в минуту, а не каждые 5 секунд.
+        // Стоит переключиться на браузер, опрос идёт сразу и дальше снова каждые 5 секунд.
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.poll() }
+            Task { @MainActor in
+                guard let self else { return }
+                if Self.browserInFront() || Date().timeIntervalSince(self.polledAt) >= 60 { await self.poll() }
+            }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in if Self.browserInFront() { await SiteWatcher.shared.poll() } }
         }
         Task { await poll() }
     }
 
+    @ObservationIgnored private var polledAt = Date.distantPast
+
+    static func browserInFront() -> Bool {
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        return PlayerController.browsers.contains { $0.bundleID == front }
+    }
+
     func poll() async {
+        polledAt = Date()
         var all: [SiteTab] = []
         for browser in PlayerController.browsers where PlayerController.isRunning(browser.bundleID) {
             guard let output = await Shell.run("/usr/bin/osascript", ["-e", Self.script(browser: browser.name, safari: browser.safari)]) else { continue }

@@ -163,6 +163,8 @@ final class PlayerController {
     @ObservationIgnored private var pollTick = 0
     /// Когда «Сейчас играет» последний раз читалось отдельным процессом. Между такими чтениями опрос берёт строку слежения.
     @ObservationIgnored private var systemReadAt = Date.distantPast
+    /// Последний ответ Spotify и Музыки на опрос: что ответили, когда и играли ли.
+    @ObservationIgnored private var nativeCache: [String: (result: Shell.ScriptResult, at: Date, playing: Bool)] = [:]
     @ObservationIgnored private var lastWeb: [NowPlaying] = []
     /// Последняя песня приложения Яндекс Музыки из «Сейчас играет».
     @ObservationIgnored private var lastYandexApp: NowPlaying?
@@ -250,11 +252,26 @@ final class PlayerController {
         var deniedSource: MediaSource?
         // Spotify и Музыка опрашиваются одновременно.
         let natives = [MediaSource.spotify, .appleMusic].filter { Self.isRunning($0.bundleID) }
+        // Молчащее приложение само сообщит о старте (событие ниже вызывает опрос сразу). Фоновый опрос не будит его
+        // osascript каждые 5 секунд, а берёт прежний ответ, сверяясь раз в минуту. Играющее спрашивается как раньше.
+        let cached: [Shell.ScriptResult?] = natives.map { source in
+            guard !event, !panelVisible, let entry = nativeCache[source.id], !entry.playing,
+                  Date().timeIntervalSince(entry.at) < 60, (eventAt[source.id] ?? .distantPast) < entry.at else { return nil }
+            return entry.result
+        }
         let scripts = natives.map { Self.script(for: $0) }
         let answers = await withTaskGroup(of: (Int, Shell.ScriptResult?).self) { group in
-            for (index, script) in scripts.enumerated() { group.addTask { (index, await Shell.osascript(script)) } }
-            var all = [Shell.ScriptResult?](repeating: nil, count: scripts.count)
-            for await (index, answer) in group { all[index] = answer }
+            for (index, script) in scripts.enumerated() where cached[index] == nil {
+                group.addTask { (index, await Shell.osascript(script)) }
+            }
+            var all = cached
+            for await (index, answer) in group {
+                all[index] = answer
+                if let answer, !answer.timedOut {
+                    let playing = Self.parseNative(answer.output, source: natives[index])?.isPlaying == true
+                    nativeCache[natives[index].id] = (answer, Date(), playing)
+                }
+            }
             return all
         }
         for (source, answer) in zip(natives, answers) {
