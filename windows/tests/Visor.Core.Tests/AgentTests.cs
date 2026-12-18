@@ -73,6 +73,36 @@ public sealed class AgentTests : IDisposable
         Assert.Equal(expected, AgentCenter.SessionOffer(tool, JsonNode.Parse(input)!.AsObject()));
 
     [Fact]
+    public void ComputerAccessIsAnsweredOnlyInClaudeApp()
+    {
+        // Claude Code не принимает ответ хука на доступ к компьютеру: «Разрешить» в острове бы не сработало.
+        var center = new AgentCenter(() => _now);
+        var sounds = new List<SoundEvent>();
+        center.Sound += sounds.Add;
+        center.Handle(Event("claude", """{"hook_event_name":"UserPromptSubmit","session_id":"c"}"""));
+        var reply = new Reply();
+        center.Handle(Event("claude", """{"hook_event_name":"PermissionRequest","session_id":"c","tool_name":"mcp__computer-use__request_access","tool_input":{"apps":["RobloxStudio"],"reason":"Открыть место"}}""", reply));
+        Assert.Equal([null], reply.Sent); // хук отпущен сразу, решение за приложением Claude
+        Assert.Empty(center.Permissions);
+        Assert.Equal(SessionState.Waiting, center.Sessions["claude:c"].State);
+        Assert.Equal(OfferKind.Access, center.OfferSession?.OfferKind);
+        Assert.Equal("RobloxStudio: Открыть место", center.OfferSession?.Offer);
+        Assert.Equal([SoundEvent.Approval], sounds);
+        // Разрешили в приложении: инструмент выполнился, карточка гаснет.
+        center.Handle(Event("claude", """{"hook_event_name":"PostToolUse","session_id":"c","tool_name":"mcp__computer-use__request_access"}"""));
+        Assert.Null(center.OfferSession);
+        Assert.Equal(SessionState.Working, center.Sessions["claude:c"].State);
+    }
+
+    [Theory]
+    [InlineData("mcp__computer-use__request_access", """{"apps":["RobloxStudio","Finder"]}""", "RobloxStudio, Finder")]
+    [InlineData("mcp__computer-use__request_full_control", """{}""", "request_full_control")]
+    [InlineData("mcp__ccd_session__start_session", """{"apps":["x"]}""", null)]
+    [InlineData("Bash", """{"command":"ls"}""", null)]
+    public void AppOnlyAccessCoversComputerUseOnly(string tool, string input, string? expected) =>
+        Assert.Equal(expected, AgentCenter.AppOnlyAccess(tool, JsonNode.Parse(input)!.AsObject()));
+
+    [Fact]
     public void SessionLifecycleAndSounds()
     {
         var center = new AgentCenter(() => _now);

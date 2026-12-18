@@ -59,6 +59,14 @@ enum SessionState {
     }
 }
 
+/// Карточка, на которую отвечают только в самом приложении Claude.
+enum OfferKind {
+    /// «Начать в отдельной сессии?»
+    case session
+    /// Доступ к компьютеру (computer-use): Claude Code не принимает на него ответ хука.
+    case access
+}
+
 struct AgentSession: Identifiable {
     let id: String
     let agent: AgentKind
@@ -75,6 +83,7 @@ struct AgentSession: Identifiable {
     var report: AgentReport?
     /// Приложение Claude показало карточку «Начать в отдельной сессии?» с этой задачей и ждёт клика.
     var offer: String?
+    var offerKind: OfferKind = .session
 
     var project: String {
         if let name, !name.isEmpty { return name }
@@ -421,6 +430,7 @@ final class AgentCenter {
                 // Карточку рисует само приложение Claude и ждёт клика. Хука прав на неё нет,
                 // поэтому сессия «ждёт вас» уже с этого события, а не «работает».
                 session.offer = offer
+                session.offerKind = .session
                 session.state = .waiting
                 session.tool = nil
                 sessions[key] = session
@@ -441,6 +451,19 @@ final class AgentCenter {
             dropPermissions(for: key, tool: tool)
             if !hasPermission(for: key) { session.state = .working }
         case "PermissionRequest":
+            if let access = Self.appOnlyAccess(tool: tool, input: input) {
+                // Доступ к компьютеру Claude Code разрешает только по клику человека в самом приложении:
+                // «Разрешить» из острова он молча пропустил бы. Остров показывает, что Claude ждёт, и отпускает хук.
+                session.offer = access
+                session.offerKind = .access
+                session.state = .waiting
+                session.tool = nil
+                sessions[key] = session
+                if before != .waiting { SoundEngine.shared.play(.approval) }
+                onNeedsAnswer?()
+                request.reply.send(nil)
+                return
+            }
             session.state = .waiting
             sessions[key] = session
             handlePermission(object: object, key: key, agent: agent, tool: tool, input: input, request: request)
@@ -677,6 +700,21 @@ final class AgentCenter {
               input["initiation"] as? String == "offer" else { return nil }
         let title = oneLine(input["title"] as? String ?? "", limit: 120)
         return title.isEmpty ? String(localized: "Новая задача") : title
+    }
+
+    /// Запрос прав на инструмент computer-use. Claude Code не принимает на него ответ хука
+    /// («allow rules, hooks and plugins cannot approve it»), отвечают только в приложении Claude.
+    /// Возвращает, к чему просят доступ: программы и причину.
+    nonisolated static func appOnlyAccess(tool: String, input: [String: Any]) -> String? {
+        guard tool.hasPrefix("mcp__computer-use__") else { return nil }
+        let apps = (input["apps"] as? [String] ?? []).joined(separator: ", ")
+        let reason = oneLine(input["reason"] as? String ?? "", limit: 120)
+        switch (apps.isEmpty, reason.isEmpty) {
+        case (false, false): return "\(apps): \(reason)"
+        case (false, true): return apps
+        case (true, false): return reason
+        case (true, true): return String(tool.dropFirst("mcp__computer-use__".count))
+        }
     }
 
     // MARK: Описание инструмента

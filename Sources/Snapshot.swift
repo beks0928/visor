@@ -2245,7 +2245,17 @@ enum Snapshot {
                             "tool_input": ["initiation": "offer", "title": "ещё"]])
         _ = send("claude", ["hook_event_name": "UserPromptSubmit", "session_id": "t1"])
         let dropped = center.offerSession == nil && center.sessions["claude:t1"]?.state == .working
-        let offerOK = offered && picked && launched && dropped
+        // Доступ к компьютеру: хук не может его разрешить, поэтому кнопки «Разрешить» нет, хук отпущен сразу,
+        // а остров ждёт ответа в приложении Claude. Разрешили там — карточка гаснет.
+        _ = send("claude", ["hook_event_name": "PreToolUse", "session_id": "t1", "tool_name": "mcp__computer-use__request_access",
+                            "tool_input": ["apps": ["RobloxStudio"], "reason": "Открыть место"]])
+        _ = send("claude", ["hook_event_name": "PermissionRequest", "session_id": "t1", "tool_name": "mcp__computer-use__request_access",
+                            "tool_input": ["apps": ["RobloxStudio"], "reason": "Открыть место"]])
+        let accessAsked = center.permissions.isEmpty && center.summary.state == .waiting
+            && center.offerSession?.offerKind == .access && center.offerSession?.offer == "RobloxStudio: Открыть место"
+        _ = send("claude", ["hook_event_name": "PostToolUse", "session_id": "t1", "tool_name": "mcp__computer-use__request_access"])
+        let accessGranted = center.offerSession == nil && center.sessions["claude:t1"]?.state == .working
+        let offerOK = offered && picked && launched && dropped && accessAsked && accessGranted
         _ = send("claude", ["hook_event_name": "Stop", "session_id": "t1"])
         let done = center.summary.state == .done && center.focusSession != nil
         // «Готово» гаснет через 2 минуты, а сессия остаётся в списке.
@@ -2265,7 +2275,7 @@ enum Snapshot {
         let deny = AgentCenter.hookOutput(for: probe, decision: .deny) ?? ""
         let format = allow.contains("\"behavior\":\"allow\"") && allow.contains("PermissionRequest")
             && deny.contains("\"behavior\":\"deny\"")
-        if !offerOK { print("agent flow: offer=\(offered) picked=\(picked) launched=\(launched) dropped=\(dropped)") }
+        if !offerOK { print("agent flow: offer=\(offered) picked=\(picked) launched=\(launched) dropped=\(dropped) access=\(accessAsked) granted=\(accessGranted)") }
         return idleAfterStart && working && waiting && resumed && offerOK && done && faded && waitStays && gone && format
     }
 
@@ -2390,6 +2400,15 @@ enum Snapshot {
         var offered = AgentSession(id: "claude:o", agent: .claude, cwd: "/Users/demo/claude", state: .waiting, tool: nil, updated: Date(), workingSince: nil)
         offered.offer = "5 скинов Capy для Daily Shop"
         save(OfferCard(session: offered).frame(width: 560).padding(14), to: "\(directory)/agent-offer.png")
+        expect("доступ к компьютеру отвечают в приложении",
+               AgentCenter.appOnlyAccess(tool: "mcp__computer-use__request_access", input: ["apps": ["RobloxStudio", "Finder"]]) == "RobloxStudio, Finder"
+               && AgentCenter.appOnlyAccess(tool: "mcp__computer-use__request_full_control", input: [:]) == "request_full_control"
+               && AgentCenter.appOnlyAccess(tool: "mcp__ccd_session__start_session", input: ["apps": ["x"]]) == nil
+               && AgentCenter.appOnlyAccess(tool: "Bash", input: ["command": "ls"]) == nil)
+        var access = offered
+        access.offer = "RobloxStudio: Открыть место Turtle World в Roblox Studio, чтобы пересобрать остров"
+        access.offerKind = .access
+        save(OfferCard(session: access).frame(width: 560).padding(14), to: "\(directory)/agent-access.png")
 
         // 3. Переход в терминал: программа с окном ищется вверх по родителям процесса агента.
         let parents: [Int32: Int32] = [900: 800, 800: 700, 700: 600, 600: 1, 50: 40, 40: 1]

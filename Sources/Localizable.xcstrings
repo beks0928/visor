@@ -16272,6 +16272,38 @@
           }
         }
       }
+    },
+    "%@ просит доступ к компьютеру" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ просит доступ к компьютеру"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is asking for access to your computer"
+          }
+        }
+      }
+    },
+    "Ответ — только в приложении Claude: доступ к компьютеру Claude Code разрешает лишь по клику там, ответ из острова он не примет." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ответ — только в приложении Claude: доступ к компьютеру Claude Code разрешает лишь по клику там, ответ из острова он не примет."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer in the Claude app only: Claude Code grants computer access only on a click there and won’t accept an answer from the island."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

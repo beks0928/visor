@@ -116,14 +116,24 @@ struct PermissionCard: View {
 
 /// Карточка приложения Claude «Начать в отдельной сессии?». Хук не умеет нажать в ней «New session»
 /// или «Do it here», поэтому остров показывает, что Claude ждёт, и выводит приложение вперёд.
+/// Так же — запрос доступа к компьютеру: его Claude Code разрешает только по клику в приложении.
 struct OfferCard: View {
     let session: AgentSession
+
+    private var header: LocalizedStringKey {
+        session.offerKind == .access ? "\(session.agent.name) просит доступ к компьютеру" : "\(session.agent.name) предлагает отдельную сессию"
+    }
+
+    private var note: LocalizedStringKey {
+        session.offerKind == .access ? "Ответ — только в приложении Claude: доступ к компьютеру Claude Code разрешает лишь по клику там, ответ из острова он не примет."
+                                     : "Ответ — в приложении Claude: «New session» или «Do it here»."
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Circle().fill(AgentState.waiting.color).frame(width: 9, height: 9)
-                Text("\(session.agent.name) предлагает отдельную сессию").font(.system(size: 13, weight: .semibold))
+                Text(header).font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Text(session.project).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
             }
@@ -132,7 +142,7 @@ struct OfferCard: View {
                 .foregroundStyle(Color(white: 0.85))
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Ответ — в приложении Claude: «New session» или «Do it here».")
+            Text(note)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Palette.muted)
             Button("Открыть Claude") { AgentCenter.shared.openOffer() }

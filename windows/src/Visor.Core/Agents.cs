@@ -83,6 +83,10 @@ public static class AgentInfo
     }
 }
 
+/// <summary>Карточка, на которую отвечают только в самом приложении Claude: «Начать в отдельной сессии?»
+/// или доступ к компьютеру (computer-use), на который Claude Code не принимает ответ хука.</summary>
+public enum OfferKind { Session, Access }
+
 public sealed class AgentSession
 {
     public required string Id { get; init; }
@@ -100,6 +104,7 @@ public sealed class AgentSession
     public AgentReport? Report { get; set; }
     /// <summary>Приложение Claude показало карточку «Начать в отдельной сессии?» с этой задачей и ждёт клика.</summary>
     public string? Offer { get; set; }
+    public OfferKind OfferKind { get; set; } = OfferKind.Session;
 
     public string Project
     {
@@ -346,6 +351,7 @@ public sealed class AgentCenter
                     // Карточку рисует само приложение Claude и ждёт клика. Хука прав на неё нет,
                     // поэтому сессия «ждёт вас» уже с этого события, а не «работает».
                     session.Offer = offer;
+                    session.OfferKind = OfferKind.Session;
                     session.State = SessionState.Waiting;
                     session.Tool = null;
                     _sessions[key] = session;
@@ -370,6 +376,21 @@ public sealed class AgentCenter
                 if (!HasPermission(key)) session.State = SessionState.Working;
                 break;
             case "PermissionRequest":
+                if (AppOnlyAccess(tool, input) is { } access)
+                {
+                    // Доступ к компьютеру Claude Code разрешает только по клику человека в самом приложении:
+                    // «Разрешить» из острова он молча пропустил бы. Остров показывает, что Claude ждёт, и отпускает хук.
+                    session.Offer = access;
+                    session.OfferKind = OfferKind.Access;
+                    session.State = SessionState.Waiting;
+                    session.Tool = null;
+                    _sessions[key] = session;
+                    if (before != SessionState.Waiting) Sound?.Invoke(SoundEvent.Approval);
+                    NeedsAnswer?.Invoke();
+                    request.Reply.Send(null);
+                    Changed?.Invoke();
+                    return;
+                }
                 session.State = SessionState.Waiting;
                 _sessions[key] = session;
                 HandlePermission(obj, key, agent, tool, input, request);
@@ -633,6 +654,26 @@ public sealed class AgentCenter
         if (Str(input, "initiation") != "offer") return null;
         var title = Text.OneLine(Str(input, "title"), 120);
         return title.Length == 0 ? L.T("Новая задача") : title;
+    }
+
+    /// <summary>Запрос прав на инструмент computer-use. Claude Code не принимает на него ответ хука
+    /// («allow rules, hooks and plugins cannot approve it»), отвечают только в приложении Claude.
+    /// Возвращает, к чему просят доступ: программы и причину.</summary>
+    public static string? AppOnlyAccess(string tool, JsonObject input)
+    {
+        const string prefix = "mcp__computer-use__";
+        if (!tool.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var apps = input["apps"] is JsonArray list
+            ? string.Join(", ", list.Select(a => a is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).Where(s => !string.IsNullOrEmpty(s)))
+            : "";
+        var reason = Text.OneLine(Str(input, "reason"), 120);
+        return (apps.Length > 0, reason.Length > 0) switch
+        {
+            (true, true) => $"{apps}: {reason}",
+            (true, false) => apps,
+            (false, true) => reason,
+            _ => tool[prefix.Length..],
+        };
     }
 
     public static string Describe(string tool, JsonObject input)

@@ -135,11 +135,14 @@ internal sealed class AgentsPage(IslandWindow window) : Page
     /// или «Do it here», поэтому остров показывает, что Claude ждёт, и выводит приложение вперёд.</summary>
     private static Border OfferCard(AgentSession s)
     {
-        var head = U.Row(U.H(8, U.Dot(AgentState.Waiting.Color()), U.T(L.F("{0} предлагает отдельную сессию", s.Agent.Name()), 13, weight: FontWeights.SemiBold)),
+        var access = s.OfferKind == OfferKind.Access;
+        var heading = access ? L.F("{0} просит доступ к компьютеру", s.Agent.Name()) : L.F("{0} предлагает отдельную сессию", s.Agent.Name());
+        var head = U.Row(U.H(8, U.Dot(AgentState.Waiting.Color()), U.T(heading, 13, weight: FontWeights.SemiBold)),
             U.Muted(s.Project, 11));
         var title = U.T(s.Offer ?? "", 13, U.Hex("#FFD9D9D9"), wrap: true);
         title.MaxHeight = 54;
-        var note = U.Muted("Ответ — в приложении Claude: «New session» или «Do it here».", 11.5, wrap: true);
+        var note = U.Muted(access ? "Ответ — только в приложении Claude: доступ к компьютеру Claude Code разрешает лишь по клику там, ответ из острова он не примет."
+                                  : "Ответ — в приложении Claude: «New session» или «Do it here».", 11.5, wrap: true);
         var open = U.Btn("Открыть Claude", () => TerminalJump.OpenClaude(s), "Primary", "Выведет вперёд приложение Claude, где ждёт карточка.", "Enter");
         return WaitingCard(U.V(8, head, title, note, U.H(8, open)));
     }
