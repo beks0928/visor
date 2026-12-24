@@ -89,6 +89,13 @@ enum ITunesSearch {
                              pageURL: (item["trackViewUrl"] as? String).flatMap(URL.init(string:)))
         }
     }
+
+    /// Обложка той же песни, крупно: каталог отдаёт ссылку на 60 точек, размер задаётся в ней самой.
+    @MainActor
+    static func cover(in hits: [SearchHit], title: String, artist: String) -> URL? {
+        let same = hits.first { LyricsStore.sameSong(["trackName": $0.title, "artistName": $0.artist], title: title, artist: artist) }
+        return (same?.coverURL?.absoluteString.replacingOccurrences(of: "60x60", with: "600x600")).flatMap(URL.init(string:))
+    }
 }
 
 /// Что слушали: название, откуда играло и текст песни для поиска по строчке.

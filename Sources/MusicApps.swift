@@ -42,7 +42,7 @@ struct MusicApp: Identifiable {
                  site: URL(string: "https://open.spotify.com")!, tint: 0x1DB954,
                  sourceIDs: ["spotify", "web-spotify", "own-spotify"], web: .spotify),
         MusicApp(id: "music", name: "Apple Music", bundleIDs: ["com.apple.Music"], fileNames: ["Music"],
-                 site: URL(string: "https://music.apple.com")!, tint: 0xFA243C,
+                 site: URL(string: "https://music.apple.com")!, tint: 0xFFFFFF,
                  sourceIDs: ["music", "web-apple"], web: nil),
         MusicApp(id: "yandex", name: "Яндекс Музыка", bundleIDs: ["ru.yandex.desktop.music"], fileNames: ["Яндекс Музыка", "Yandex Music"],
                  site: URL(string: "https://music.yandex.ru")!, tint: 0xFFDD00,
@@ -94,7 +94,7 @@ struct MusicAppButton: View {
 
 /// Знак сервиса без приложения на Mac, нарисованный простыми фигурами в его цветах:
 /// YouTube Music — красный круг с кольцом и треугольником, SoundCloud — оранжевая плашка с облаком,
-/// Яндекс Музыка — жёлтый круг с нотой, Spotify — зелёный круг с дугами, Apple Music — красная плашка с нотой.
+/// Яндекс Музыка — жёлтый круг с нотой, Spotify — зелёный круг с дугами, Apple Music — белая плашка с чёрной двойной нотой.
 struct ServiceLogo: View {
     let appID: String
     let tint: UInt32
@@ -127,9 +127,8 @@ struct ServiceLogo: View {
             }
         case "music":
             ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: [Color(red: 0.98, green: 0.36, blue: 0.43), color],
-                                                                       startPoint: .top, endPoint: .bottom))
-                Image(systemName: "music.note").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                RoundedRectangle(cornerRadius: 8).fill(color)
+                BeamedNote().fill(.black).frame(width: 22, height: 22)
             }
         case "yandex":
             ZStack {
@@ -139,6 +138,25 @@ struct ServiceLogo: View {
         default:
             Image(systemName: "globe").font(.system(size: 22)).foregroundStyle(Palette.muted)
         }
+    }
+}
+
+/// Две ноты под ребром для знака Apple Music. Сетка 24×24, те же числа, что у значка notes на Windows.
+struct BeamedNote: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addEllipse(in: CGRect(x: 3.8, y: 15.4, width: 6.4, height: 5.2))
+        path.addEllipse(in: CGRect(x: 14, y: 13, width: 6.4, height: 5.2))
+        path.move(to: CGPoint(x: 8.4, y: 18))
+        path.addLine(to: CGPoint(x: 8.4, y: 6.9))
+        path.addCurve(to: CGPoint(x: 9.6, y: 5.4), control1: CGPoint(x: 8.4, y: 6.2), control2: CGPoint(x: 8.9, y: 5.6))
+        path.addLine(to: CGPoint(x: 19, y: 3))
+        path.addCurve(to: CGPoint(x: 20.4, y: 4.1), control1: CGPoint(x: 19.7, y: 2.8), control2: CGPoint(x: 20.4, y: 3.3))
+        for point in [CGPoint(x: 20.4, y: 15.6), CGPoint(x: 18.6, y: 15.6), CGPoint(x: 18.6, y: 8.2), CGPoint(x: 10.2, y: 10.4), CGPoint(x: 10.2, y: 18)] {
+            path.addLine(to: point)
+        }
+        path.closeSubpath()
+        return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: rect.width / 24, y: rect.height / 24))
     }
 }
 

@@ -9,7 +9,8 @@ namespace Visor.Core;
 public sealed record MediaSourceInfo(string Id, string Name, string Tint, bool DarkGlyph)
 {
     public static readonly MediaSourceInfo Spotify = new("spotify", "Spotify", "#1DB954", true);
-    public static readonly MediaSourceInfo AppleMusic = new("music", "Apple Music", "#FA243C", false);
+    /// <summary>С iOS и macOS 27.2 Apple Music чёрно-белый: на тёмном острове белый цвет и чёрные значки, красного больше нет.</summary>
+    public static readonly MediaSourceInfo AppleMusic = new("music", "Apple Music", "#FFFFFF", true);
     public static readonly MediaSourceInfo Yandex = new("yandex-app", "Яндекс Музыка", "#FFDD00", true);
 
     /// <summary>Источник по AppUserModelId сессии Windows: «Spotify.exe», «AppleInc.AppleMusicWin_…!App», «Chrome», «MSEdge»…</summary>
@@ -69,7 +70,7 @@ public sealed record MusicApp(string Id, string Name, string Tint, string Site, 
     public static readonly MusicApp[] All =
     [
         new("spotify", "Spotify", "#1DB954", "https://open.spotify.com", ["spotify"]),
-        new("music", "Apple Music", "#FA243C", "https://music.apple.com", ["music"]),
+        new("music", "Apple Music", "#FFFFFF", "https://music.apple.com", ["music"]),
         new("yandex", "Яндекс Музыка", "#FFDD00", "https://music.yandex.ru", ["yandex-app"]),
         new("ytmusic", "YouTube Music", "#FF0033", "https://music.youtube.com", []),
         new("soundcloud", "SoundCloud", "#FF5500", "https://soundcloud.com", []),
@@ -328,6 +329,47 @@ public static class ITunesSearch
                 r["trackViewUrl"]?.GetValue<string>())).ToList();
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return []; }
+    }
+
+    /// <summary>Обложка той же песни, крупно: каталог отдаёт ссылку на 60 точек, размер задаётся в ней самой.</summary>
+    public static string? Cover(IEnumerable<SearchHit> hits, string title, string artist) =>
+        hits.FirstOrDefault(h => h.CoverUrl != null && Lyrics.SameSong(new JsonObject { ["trackName"] = h.Title, ["artistName"] = h.Artist }, title, artist))
+            ?.CoverUrl!.Replace("60x60", "600x600");
+}
+
+/// <summary>Когда искать обложку: для новой песни сразу, после неудачи снова, с растущей паузой (как на Mac).
+/// Пока поиск идёт или обложка найдена, опросы ничего не запускают.</summary>
+public sealed class ArtGate
+{
+    /// <summary>Паузы между попытками, секунды; последняя повторяется.</summary>
+    public static readonly double[] Pauses = [2, 5, 15, 60, 300];
+    private bool _loading;
+    private bool _complete;
+    private int _failures;
+    private DateTimeOffset _retryAt;
+
+    public string Key { get; private set; } = "";
+
+    /// <summary>Пора ли начать поиск для песни next.</summary>
+    public bool Begin(string next, DateTimeOffset now)
+    {
+        if (next != Key)
+        {
+            Key = next;
+            _complete = false;
+            _failures = 0;
+        }
+        else if (_loading || _complete || now < _retryAt) return false;
+        _loading = true;
+        return true;
+    }
+
+    public void Finish(string done, bool complete, DateTimeOffset now)
+    {
+        if (done != Key) return;
+        _loading = false;
+        _complete = complete;
+        if (!complete) _retryAt = now.AddSeconds(Pauses[Math.Min(_failures++, Pauses.Length - 1)]);
     }
 }
 

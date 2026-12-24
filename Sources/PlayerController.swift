@@ -29,8 +29,9 @@ struct MediaSource: Identifiable, Equatable, Sendable {
 
     static let spotify = MediaSource(id: "spotify", name: "Spotify", bundleID: "com.spotify.client", domain: "spotify.com",
                                      tint: 0x1DB954, darkGlyph: true, scriptName: "Spotify")
+    /// С iOS и macOS 27.2 Apple Music чёрно-белый: на тёмном острове белый цвет и чёрные значки, красного больше нет.
     static let appleMusic = MediaSource(id: "music", name: "Apple Music", bundleID: "com.apple.Music", domain: "music.apple.com",
-                                        tint: 0xFA243C, darkGlyph: false, scriptName: "Music")
+                                        tint: 0xFFFFFF, darkGlyph: true, scriptName: "Music")
     static let yandexApp = MediaSource(id: "yandex-app", name: "Яндекс Музыка", bundleID: nil, domain: "music.yandex.ru",
                                        tint: 0xFFDD00, darkGlyph: true, scriptName: nil)
 }
@@ -49,7 +50,7 @@ struct WebService: Sendable {
         WebService(match: "deezer.com", source: MediaSource(id: "web-deezer", name: "Deezer", bundleID: nil, domain: "deezer.com", tint: 0xA238FF, darkGlyph: false, scriptName: nil)),
         WebService(match: "tidal.com", source: MediaSource(id: "web-tidal", name: "Tidal", bundleID: nil, domain: "tidal.com", tint: 0xFFFFFF, darkGlyph: true, scriptName: nil)),
         WebService(match: "open.spotify.com", source: MediaSource(id: "web-spotify", name: "Spotify", bundleID: nil, domain: "spotify.com", tint: 0x1DB954, darkGlyph: true, scriptName: nil)),
-        WebService(match: "music.apple.com", source: MediaSource(id: "web-apple", name: "Apple Music", bundleID: nil, domain: "music.apple.com", tint: 0xFA243C, darkGlyph: false, scriptName: nil)),
+        WebService(match: "music.apple.com", source: MediaSource(id: "web-apple", name: "Apple Music", bundleID: nil, domain: "music.apple.com", tint: 0xFFFFFF, darkGlyph: true, scriptName: nil)),
     ]
 }
 
@@ -130,6 +131,40 @@ enum Deezer {
     }
 }
 
+/// Когда искать обложку и фото артиста: для новой песни сразу, после неудачи снова, с растущей паузой.
+/// Пока поиск идёт или всё найдено, опросы ничего не запускают и не обрывают.
+struct ArtGate {
+    /// Паузы между попытками, секунды; последняя повторяется.
+    static let pauses: [Double] = [2, 5, 15, 60, 300]
+    private(set) var key = ""
+    private var loading = false
+    private var complete = false
+    private var failures = 0
+    private var retryAt = Date.distantPast
+
+    /// Пора ли начать поиск для песни `next`.
+    mutating func begin(_ next: String, now: Date = Date()) -> Bool {
+        if next != key {
+            self = ArtGate()
+            key = next
+        } else if loading || complete || now < retryAt {
+            return false
+        }
+        loading = true
+        return true
+    }
+
+    mutating func finish(_ done: String, complete found: Bool, now: Date = Date()) {
+        guard done == key else { return }
+        loading = false
+        complete = found
+        if !found {
+            retryAt = now.addingTimeInterval(Self.pauses[min(failures, Self.pauses.count - 1)])
+            failures += 1
+        }
+    }
+}
+
 /// Что играет, обложка, фото артиста и кнопки управления.
 /// Умеют точный статус и перемотку Spotify и Apple Music. Музыка на сайтах (Яндекс, YouTube Music и другие)
 /// находится по вкладкам браузера, а управляется клавишами мультимедиа.
@@ -206,10 +241,16 @@ final class PlayerController {
     /// Состояние кнопки после нажатия «играть/пауза» (см. `held`).
     @ObservationIgnored private var commandHold: CommandHold?
     @ObservationIgnored private var lastRecordedKey = ""
-    @ObservationIgnored private var artKey = ""
+    @ObservationIgnored private var artGate = ArtGate()
     @ObservationIgnored private var iconKey = ""
     @ObservationIgnored private var artTask: Task<Void, Never>?
     @ObservationIgnored private let images = NSCache<NSURL, NSImage>()
+    /// Обложки недавних песен («cover|…») и фото артистов («artist|…»).
+    @ObservationIgnored private let art: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 60
+        return cache
+    }()
 
     static let browsers: [(name: String, bundleID: String, safari: Bool)] = [
         ("Google Chrome", "com.google.Chrome", false), ("Safari", "com.apple.Safari", true),
@@ -394,8 +435,7 @@ final class PlayerController {
             ListeningHistory.shared.record(track)
         }
         failure = nowPlaying == nil ? denied : nil
-        artTask?.cancel()
-        artTask = Task { await loadArt(for: nowPlaying) }
+        updateArt()
     }
 
     /// Заиграл новый источник: все прочие, которые сейчас играют на этом Mac (Spotify, Музыка, окно Visor, вкладки браузеров), ставятся на паузу.
@@ -470,6 +510,7 @@ final class PlayerController {
             nowPlaying = NowPlaying(source: source, title: system.title, artist: system.artist, album: system.album,
                                     duration: system.duration, position: system.elapsed, artworkURL: nil,
                                     isPlaying: true, fetchedAt: system.stamp, viaSystem: true)
+            updateArt()
         }
     }
 
@@ -1095,38 +1136,83 @@ final class PlayerController {
 
     // MARK: Обложка, фото артиста, значок
 
-    private func loadArt(for track: NowPlaying?) async {
-        guard let track else {
-            cover = nil; avatar = nil; sourceIcon = nil; artKey = ""; iconKey = ""
+    /// Картинки к текущей песне. Вызывается после каждого опроса, но начатую загрузку той же песни не трогает:
+    /// раньше каждый опрос отменял её, а песня уже считалась обработанной, и обложка не появлялась вовсе.
+    private func updateArt() {
+        guard let track = nowPlaying else {
+            artTask?.cancel()
+            artGate = ArtGate()
+            cover = nil; avatar = nil; sourceIcon = nil; iconKey = ""
             return
         }
         if iconKey != track.source.id {
             iconKey = track.source.id
-            sourceIcon = await icon(for: track.source)
+            Task {
+                let found = await icon(for: track.source)
+                if iconKey == track.source.id { sourceIcon = found }
+            }
         }
-        guard track.trackKey != artKey else { return }
-        artKey = track.trackKey
-        cover = nil
-        avatar = nil
-        let key = artKey
-        let artist = Deezer.primaryArtist(track.artist)
+        let another = track.trackKey != artGate.key
+        guard artGate.begin(track.trackKey) else { return }
+        if another {
+            // Недавняя песня (пауза, возврат назад) показывает свои картинки сразу.
+            cover = art.object(forKey: "cover|\(track.trackKey)" as NSString)
+            avatar = art.object(forKey: "artist|\(Deezer.primaryArtist(track.artist))" as NSString)
+        }
+        artTask?.cancel()
+        artTask = Task { await loadArt(for: track) }
+    }
 
-        var coverURL = track.artworkURL
-        if coverURL == nil, !artist.isEmpty, let search = Deezer.trackURL(title: track.title, artist: artist),
-           let data = await download(search) {
-            coverURL = Deezer.parseTrackCover(data)
+    private func loadArt(for track: NowPlaying) async {
+        let artist = Deezer.primaryArtist(track.artist)
+        // Фото артиста ищется одновременно с обложкой и её не задерживает.
+        async let photo: Void = loadAvatar(artist)
+        if cover == nil, let found = await findCover(track, artist: artist), !Task.isCancelled {
+            setCover(found.image, for: track)
+            // Сайт может сообщить новую песню раньше её картинки, и macOS ещё отдаёт прежнюю: чуть позже она сверяется.
+            if let data = found.system {
+                try? await Task.sleep(for: .seconds(1.5))
+                if !Task.isCancelled, let now = await SystemNowPlaying.artwork(title: track.title), now != data,
+                   let better = await findCover(track, artist: artist), !Task.isCancelled { setCover(better.image, for: track) }
+            }
         }
-        if let coverURL {
-            let loaded = await image(coverURL)
-            guard key == artKey, !Task.isCancelled else { return }
-            cover = loaded
-        }
-        if !artist.isEmpty, let search = Deezer.artistURL(artist), let data = await download(search),
-           let url = Deezer.parseArtistPicture(data, name: artist) {
-            let loaded = await image(url)
-            guard key == artKey, !Task.isCancelled else { return }
-            avatar = loaded
-        }
+        await photo
+        guard !Task.isCancelled else { return }
+        artGate.finish(track.trackKey, complete: cover != nil && (avatar != nil || artist.isEmpty))
+    }
+
+    private func setCover(_ image: NSImage, for track: NowPlaying) {
+        art.setObject(image, forKey: "cover|\(track.trackKey)" as NSString)
+        cover = image
+    }
+
+    /// Обложка: ссылка от Spotify, затем картинка от самой macOS, затем каталоги Deezer и iTunes.
+    /// `system`: данные от macOS, если обложка взята оттуда.
+    private func findCover(_ track: NowPlaying, artist: String) async -> (image: NSImage, system: Data?)? {
+        if let url = track.artworkURL, let found = await image(url) { return (found, nil) }
+        // Песня с телефона (Spotify Connect) в «Сейчас играет» этого Mac не попадает.
+        let data = track.device == nil ? await SystemNowPlaying.artwork(title: track.title) : nil
+        let own = data.flatMap { data in NSImage(data: data).map { (image: $0, system: Optional(data)) } }
+        if let own, Self.sharpEnough(own.image) { return own }
+        // Мелкая картинка (сайты отдают и 150 точек) остаётся на случай, если в каталогах песни нет.
+        guard !artist.isEmpty, !Task.isCancelled else { return own }
+        if let search = Deezer.trackURL(title: track.title, artist: artist), let data = await download(search),
+           let url = Deezer.parseTrackCover(data), let found = await image(url) { return (found, nil) }
+        guard !Task.isCancelled, let search = ITunesSearch.searchURL("\(artist) \(track.title)"), let data = await download(search),
+              let url = ITunesSearch.cover(in: ITunesSearch.parse(data), title: track.title, artist: artist) else { return own }
+        return await image(url).map { ($0, nil) } ?? own
+    }
+
+    /// Хватает ли картинки для плеера: меньшая сторона от 200 точек.
+    nonisolated static func sharpEnough(_ image: NSImage) -> Bool {
+        image.representations.contains { min($0.pixelsWide, $0.pixelsHigh) >= 200 }
+    }
+
+    private func loadAvatar(_ artist: String) async {
+        guard avatar == nil, !artist.isEmpty, let search = Deezer.artistURL(artist), let data = await download(search),
+              let url = Deezer.parseArtistPicture(data, name: artist), let found = await image(url), !Task.isCancelled else { return }
+        art.setObject(found, forKey: "artist|\(artist)" as NSString)
+        avatar = found
     }
 
     private func icon(for source: MediaSource) async -> NSImage? {
@@ -1138,7 +1224,8 @@ final class PlayerController {
     }
 
     private func download(_ url: URL) async -> Data? {
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
+        // Не дольше 8 секунд вместо обычной минуты: зависший каталог не держит обложку, очередь следующего.
+        guard let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 8)),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return data
     }

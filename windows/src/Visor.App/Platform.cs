@@ -167,8 +167,8 @@ internal sealed class MediaSession
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private readonly Dictionary<string, GlobalSystemMediaTransportControlsSession> _sessions = new();
     private bool _busy;
-    private string _coverKey = "";
-    private string _avatarKey = "";
+    private readonly ArtGate _coverGate = new();
+    private readonly ArtGate _avatarGate = new();
     private string _state = "";
     private readonly Dictionary<string, BitmapImage?> _avatars = new();
 
@@ -291,14 +291,15 @@ internal sealed class MediaSession
         if (Model.Anchor(position, DateTimeOffset.UtcNow)) Changed?.Invoke();
     }
 
-    /// <summary>Обложка из сессии Windows, без неё — из Deezer. Последняя хранится на диске и остаётся, когда программа закрыта.</summary>
+    /// <summary>Обложка из сессии Windows, без неё — из Deezer или iTunes. Не нашлась — ищется снова с паузами (ArtGate):
+    /// программа часто сообщает песню раньше картинки. Последняя хранится на диске и остаётся, когда программа закрыта.</summary>
     private async Task LoadArt()
     {
         if (Track is not { } track) return;
-        if (track.Key != _coverKey)
+        var another = track.Key != _coverGate.Key;
+        if (_coverGate.Begin(track.Key, DateTimeOffset.UtcNow))
         {
-            _coverKey = track.Key;
-            Cover = null;
+            if (another) Cover = null;
             byte[]? bytes = null;
             if (track.Live && _sessions.TryGetValue(track.Source.Id, out var session))
             {
@@ -314,8 +315,12 @@ internal sealed class MediaSession
                 }
                 catch (Exception) { }
             }
-            if (bytes == null && File.Exists(CoverKeyPath) && File.ReadAllText(CoverKeyPath) == track.Key && File.Exists(CoverPath))
-                bytes = File.ReadAllBytes(CoverPath);
+            try
+            {
+                if (bytes == null && File.Exists(CoverKeyPath) && File.ReadAllText(CoverKeyPath) == track.Key && File.Exists(CoverPath))
+                    bytes = File.ReadAllBytes(CoverPath);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             if (bytes == null && track.Artist.Length > 0)
             {
                 try
@@ -325,34 +330,48 @@ internal sealed class MediaSession
                 }
                 catch (Exception) { }
             }
-            if (bytes != null && _coverKey == track.Key)
+            if (bytes == null && track.Artist.Length > 0 && _coverGate.Key == track.Key)
             {
-                Cover = Image(bytes);
+                try
+                {
+                    var artistName = Deezer.PrimaryArtist(track.Artist);
+                    var hits = ITunesSearch.Parse(await S.Http.GetStringAsync(ITunesSearch.Url($"{artistName} {track.Title}")));
+                    if (ITunesSearch.Cover(hits, track.Title, artistName) is { } url) bytes = await S.Http.GetByteArrayAsync(url);
+                }
+                catch (Exception) { }
+            }
+            var image = bytes != null ? Image(bytes) : null;
+            _coverGate.Finish(track.Key, image != null, DateTimeOffset.UtcNow);
+            if (bytes != null && image != null && _coverGate.Key == track.Key)
+            {
+                Cover = image;
                 try
                 {
                     Directory.CreateDirectory(VisorPaths.SupportDir);
                     File.WriteAllBytes(CoverPath, bytes);
                     File.WriteAllText(CoverKeyPath, track.Key);
                 }
-                catch (IOException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             }
         }
         var artist = Deezer.PrimaryArtist(track.Artist);
-        if (artist != _avatarKey)
+        var otherArtist = artist != _avatarGate.Key;
+        if (_avatarGate.Begin(artist, DateTimeOffset.UtcNow))
         {
-            _avatarKey = artist;
-            if (!_avatars.TryGetValue(artist, out var avatar) && artist.Length > 0)
+            if (otherArtist) Avatar = null;
+            BitmapImage? avatar = null;
+            if (artist.Length > 0 && !_avatars.TryGetValue(artist, out avatar))
             {
-                avatar = null;
                 try
                 {
                     if (Deezer.ParseArtistPicture(await S.Http.GetStringAsync(Deezer.ArtistUrl(artist)), artist) is { } url)
                         avatar = Image(await S.Http.GetByteArrayAsync(url));
                 }
                 catch (Exception) { }
-                _avatars[artist] = avatar;
+                if (avatar != null) _avatars[artist] = avatar;
             }
-            Avatar = avatar;
+            _avatarGate.Finish(artist, avatar != null || artist.Length == 0, DateTimeOffset.UtcNow);
+            if (_avatarGate.Key == artist) Avatar = avatar;
         }
     }
 

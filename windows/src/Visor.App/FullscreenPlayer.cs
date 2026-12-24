@@ -23,7 +23,9 @@ internal sealed class FullscreenPlayer : Window
     private readonly Image _backdrop = new() { Stretch = Stretch.UniformToFill };
     private readonly Grid _left = new();
     private readonly Grid _lyrics = new() { ClipToBounds = false };
-    private readonly Dictionary<int, TextBlock> _rows = new();
+    private readonly Dictionary<int, LyricRow> _rows = new();
+    /// <summary>Позиция для текста без мелких возвратов: спетые слова не мигают.</summary>
+    private readonly Karaoke.Clock _clock = new();
     private readonly Border _progressFill = new() { Background = U.Hex("#E6FFFFFF"), CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _elapsed = Small();
     private readonly TextBlock _remaining = Small();
@@ -167,8 +169,13 @@ internal sealed class FullscreenPlayer : Window
         root.Children.Add(closeGlass);
         root.SizeChanged += (_, e) =>
         {
-            _width = Math.Min(760, e.NewSize.Width * 0.5);
-            foreach (var row in _rows.Values) row.Width = _width;
+            var width = Math.Min(760, e.NewSize.Width * 0.5);
+            if (width == _width) return;
+            _width = width;
+            if (_rows.Count == 0) return;
+            // Места слов отмерены под прежнюю ширину: строки собираются заново.
+            _active = int.MinValue;
+            ClearRows();
         };
         return root;
     }
@@ -349,7 +356,7 @@ internal sealed class FullscreenPlayer : Window
         // Пока полосу тянут, она и время идут за курсором; текст песни — за тем, что звучит.
         DrawProgress(track, _scrub ?? position);
         // Строка по тому, что слышно: поправка на Bluetooth и сдвиг текста этой песни (в снимках их нет).
-        UpdateLyrics(track, S.LyricsSync is { } sync ? sync.Position(track.Key, position) : position);
+        UpdateLyrics(track, _clock.Steady(S.LyricsSync is { } sync ? sync.Position(track.Key, position) : position, track.Key));
     }
 
     private void LoadLyrics(TrackInfo track)
@@ -366,8 +373,17 @@ internal sealed class FullscreenPlayer : Window
             else _failed = true;
             _active = int.MinValue;
             ClearRows();
+            if (_lines is { Count: > 0 } lines && lines[0].Time >= 0 && lines.All(l => l.Words == null)) LoadWords(track, lines);
         }, Visor.Core.Ui.Scheduler());
     }
+
+    /// <summary>Время каждого слова ищется в других записях той же песни. Строки уже на экране, и меняется только момент,
+    /// когда слово загорается.</summary>
+    private void LoadWords(TrackInfo track, List<LyricLine> lines) =>
+        _ = Lyrics.FetchWords(S.Http, lines, track.Title, track.Artist, track.Duration).ContinueWith(t =>
+        {
+            if (ReferenceEquals(_lines, lines) && t.IsCompletedSuccessfully && t.Result is { } timed) _lines = timed;
+        }, Visor.Core.Ui.Scheduler());
 
     private void ClearRows()
     {
@@ -441,6 +457,18 @@ internal sealed class FullscreenPlayer : Window
             return;
         }
         var active = Lyrics.ActiveIndex(lines, position);
+        MoveRows(lines, active);
+        foreach (var (index, row) in _rows)
+        {
+            var times = Karaoke.Times(lines, index);
+            // У ноты в паузе слов нет: она горит сразу.
+            row.Light(index == (active ?? -1), times.Length == 0 ? int.MaxValue : Karaoke.Sung(times, position), _snapshot);
+        }
+    }
+
+    /// <summary>Строки едут, только когда сменилась звучащая.</summary>
+    private void MoveRows(List<LyricLine> lines, int? active)
+    {
         if (active == _active) return;
         var first = _active == int.MinValue;
         _active = active;
@@ -478,31 +506,92 @@ internal sealed class FullscreenPlayer : Window
         }
     }
 
-    /// <summary>Сколько строк займёт текст при таком размере шрифта в колонке текста.</summary>
-    private int LineCount(string text, double size)
+    private LyricRow NewRow(string text)
     {
-        var face = new Typeface(FontFamily, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
-        var measured = new FormattedText(text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, Brushes.White,
-            VisualTreeHelper.GetDpi(this).PixelsPerDip) { MaxTextWidth = Math.Max(1, _width) };
-        return Math.Max(1, (int)Math.Round(measured.Height / (FontFamily.LineSpacing * size)));
-    }
-
-    private TextBlock NewRow(string text)
-    {
-        // Длинная строка уменьшается, пока не уместится в две строки, а не обрезается многоточием (как на Mac).
-        // Прежние 120 точек высоты вмещали одну строку: вторая всегда срезалась.
-        var size = Lyrics.FitSize(s => LineCount(text, s));
-        var row = new TextBlock
+        var row = new LyricRow(text, _width, FontFamily, VisualTreeHelper.GetDpi(this).PixelsPerDip)
         {
-            Text = text, FontSize = size, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
-            MaxHeight = FontFamily.LineSpacing * size * (size < 46 * 0.6 + 1 ? 3 : 2) + 4, TextTrimming = TextTrimming.WordEllipsis, Width = _width, VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Left, RenderTransformOrigin = new Point(0, 0.5), Effect = new BlurEffect { Radius = 0 },
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
+            RenderTransformOrigin = new Point(0, 0.5), Effect = new BlurEffect { Radius = 0 },
         };
         var transforms = new TransformGroup();
         transforms.Children.Add(new ScaleTransform(1, 1));
         transforms.Children.Add(new TranslateTransform(0, 0));
         row.RenderTransform = transforms;
         return row;
+    }
+
+    /// <summary>Строка песни из отдельных слов: спетые жирные и белые, остальные обычные и бледнее. Место каждого слова
+    /// отмерено по жирному шрифту, поэтому строка не прыгает, когда слово загорается.</summary>
+    private sealed class LyricRow : Canvas
+    {
+        private readonly List<(TextBlock Bold, TextBlock Plain)> _words = [];
+        private readonly string _text;
+        private (bool Current, int Sung)? _shown;
+
+        public LyricRow(string text, double width, FontFamily family, double dpi)
+        {
+            _text = text;
+            double Measure(string word, double size, FontWeight weight) => new FormattedText(word, System.Globalization.CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight, new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal), size, Brushes.White, dpi).WidthIncludingTrailingWhitespace;
+            var layout = Karaoke.Layout(text, width, (word, size) => Measure(word, size, FontWeights.Bold));
+            var line = family.LineSpacing * layout.Size;
+            Width = width;
+            Height = line * layout.Rows;
+            // Прозрачный фон ловит нажатия и между словами.
+            Background = Brushes.Transparent;
+            foreach (var place in layout.Places)
+            {
+                var bold = new TextBlock { Text = place.Text, FontSize = layout.Size, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Opacity = 0 };
+                // Обычное слово растянуто до ширины жирного: пробелы между словами остаются ровными.
+                var plain = new TextBlock
+                {
+                    Text = place.Text, FontSize = layout.Size, FontWeight = FontWeights.Normal, Foreground = Brushes.White,
+                    RenderTransform = new ScaleTransform(place.Width / Math.Max(1, Measure(place.Text, layout.Size, FontWeights.Normal)), 1),
+                };
+                foreach (var word in new[] { bold, plain })
+                {
+                    SetLeft(word, place.X);
+                    SetTop(word, place.Row * line);
+                    Children.Add(word);
+                }
+                _words.Add((bold, plain));
+            }
+        }
+
+        /// <summary>Слова загораются только в звучащей строке; у соседних все обычные.</summary>
+        public void Light(bool current, int sung, bool instant)
+        {
+            if (_shown == (current, sung)) return;
+            instant |= _shown == null;
+            _shown = (current, sung);
+            for (var i = 0; i < _words.Count; i++)
+            {
+                var lit = current && i < sung;
+                Fade(_words[i].Bold, lit ? 1 : 0, instant);
+                Fade(_words[i].Plain, lit ? 0 : current ? 0.5 : 1, instant);
+            }
+        }
+
+        private static void Fade(TextBlock word, double opacity, bool instant)
+        {
+            if (instant)
+            {
+                word.BeginAnimation(OpacityProperty, null);
+                word.Opacity = opacity;
+                return;
+            }
+            word.BeginAnimation(OpacityProperty, new DoubleAnimation(opacity, TimeSpan.FromMilliseconds(160)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        }
+
+        /// <summary>Экранный диктор читает строку целиком, а не каждое слово по два раза.</summary>
+        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+        private sealed class Peer(LyricRow row) : System.Windows.Automation.Peers.FrameworkElementAutomationPeer(row)
+        {
+            protected override string GetNameCore() => row._text;
+            protected override List<System.Windows.Automation.Peers.AutomationPeer>? GetChildrenCore() => null;
+            protected override System.Windows.Automation.Peers.AutomationControlType GetAutomationControlTypeCore() => System.Windows.Automation.Peers.AutomationControlType.Text;
+        }
     }
 
     /// <summary>Вид строки по её месту: звучащая крупно и ярко, соседние мельче, бледнее и чуть размыты, дальние невидимы.</summary>
@@ -515,7 +604,7 @@ internal sealed class FullscreenPlayer : Window
         return (scale, opacity, blur, offset * LineGap);
     }
 
-    private static void Place(TextBlock row, int offset)
+    private static void Place(LyricRow row, int offset)
     {
         var (scale, opacity, blur, y) = Look(offset);
         var group = (TransformGroup)row.RenderTransform;
@@ -526,7 +615,7 @@ internal sealed class FullscreenPlayer : Window
         ((BlurEffect)row.Effect).Radius = blur;
     }
 
-    private void Animate(TextBlock row, int offset, bool instant, Action? done = null)
+    private void Animate(LyricRow row, int offset, bool instant, Action? done = null)
     {
         if (instant || _snapshot)
         {

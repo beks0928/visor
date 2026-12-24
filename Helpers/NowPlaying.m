@@ -48,6 +48,28 @@ void visor_now_playing(void *interp, void *cv) {
     print_now_playing();
 }
 
+// Обложка того, что сейчас играет: {"title":…,"artwork":"<base64>"}. Её отдаёт сама macOS, без интернета.
+// Печатается отдельно от песни: строка слежения уходит при каждой перемене, и сотня килобайт в ней ни к чему.
+void visor_artwork(void *interp, void *cv) {
+    @autoreleasepool {
+        void *lib = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
+        GetInfo info = lib ? (GetInfo)dlsym(lib, "MRMediaRemoteGetNowPlayingInfo") : NULL;
+        if (!info) { printf("{}\n"); fflush(stdout); return; }
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        __block NSDictionary *now = nil;
+        info(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(NSDictionary *value) { now = value; dispatch_semaphore_signal(done); });
+        dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+        NSString *title = now[@"kMRMediaRemoteNowPlayingInfoTitle"];
+        NSData *art = now[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
+        NSMutableDictionary *out = [NSMutableDictionary dictionary];
+        if ([title isKindOfClass:[NSString class]]) out[@"title"] = title;
+        if ([art isKindOfClass:[NSData class]] && art.length) out[@"artwork"] = [art base64EncodedStringWithOptions:0];
+        NSData *json = [NSJSONSerialization dataWithJSONObject:out options:0 error:nil];
+        printf("%s\n", json ? [[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] UTF8String] : "{}");
+        fflush(stdout);
+    }
+}
+
 // Слежение: строка JSON сразу после каждой перемены в «Сейчас играет» (заиграло, пауза, другая песня, другое приложение).
 // Работает, пока открыт stdin: Visor закрылся, значит и этот процесс завершается.
 typedef void (*Register)(dispatch_queue_t);

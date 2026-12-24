@@ -5,7 +5,11 @@ using System.Text.Json.Nodes;
 
 namespace Visor.Core;
 
-public sealed record LyricLine(double Time, string Text);
+public sealed record LyricLine(double Time, string Text)
+{
+    /// <summary>Когда звучит каждое слово (Karaoke.Pieces); null, если в каталоге есть только время строк.</summary>
+    public double[]? Words { get; init; }
+}
 
 /// <summary>Тексты песен с lrclib.net: с метками времени, если они есть, иначе просто строки.</summary>
 public static class Lyrics
@@ -49,17 +53,6 @@ public static class Lyrics
         return rows;
     }
 
-    /// <summary>Размер шрифта строки на весь экран: самый крупный, при котором она занимает не больше двух строк.
-    /// Длинная строка уменьшается (не мельче minScale от обычного), а не обрезается многоточием (как на Mac).
-    /// lineCount — сколько строк займёт текст при таком размере.</summary>
-    public static double FitSize(Func<double, int> lineCount, double max = 46, double minScale = 0.6, double step = 2)
-    {
-        var min = max * minScale;
-        for (var size = max; size > min; size -= step)
-            if (lineCount(size) <= 2) return size;
-        return min;
-    }
-
     /// <summary>На сколько раньше строка загорается: полшага обновления экрана. Прежние 0,25 с давали заметное
     /// опережение, особенно в Bluetooth-наушниках, где звук доходит ещё позже (как на Mac).</summary>
     public const double Lead = 0.05;
@@ -101,11 +94,21 @@ public static class Lyrics
         if (obj["syncedLyrics"] is JsonValue s && s.TryGetValue<string>(out var synced) && synced.Trim().Length > 0)
         {
             var parsed = Parse(synced);
-            if (parsed.Count > 0) return parsed;
+            if (parsed.Count > 0) return WordsFile(obj) is { } file ? Karaoke.Attach(file, parsed)?.Lines ?? parsed : parsed;
         }
         if (obj["plainLyrics"] is JsonValue p && p.TryGetValue<string>(out var plain) && plain.Trim().Length > 0) return Plain(plain);
         return null;
     }
+
+    /// <summary>Время каждого слова в записи каталога, если оно там есть.</summary>
+    private static string? WordsFile(JsonObject obj) =>
+        obj["hasWordSync"] is JsonValue w && w.TryGetValue<bool>(out var has) && has && obj["lyricsfile"] is JsonValue f && f.TryGetValue<string>(out var file) ? file : null;
+
+    /// <summary>Строкам, у которых есть только своё время, добавляется время слов из других записей той же песни.</summary>
+    public static List<LyricLine>? WithWords(List<JsonObject> candidates, List<LyricLine> lines, double? duration, string title, string artist) =>
+        Karaoke.AttachBest(candidates.Where(c => SameSong(c, title, artist)
+            && (duration is not { } d || c["duration"] is not JsonValue v || !v.TryGetValue<double>(out var cd) || Math.Abs(cd - d) <= 3))
+            .Select(WordsFile).OfType<string>(), lines);
 
     /// <summary>Точное совпадение важнее; среди кандидатов — та же песня, длительность в пределах 3 с, с метками времени.</summary>
     public static List<LyricLine>? Choose(JsonObject? exact, List<JsonObject> candidates, double? duration, string title, string artist)
@@ -134,14 +137,25 @@ public static class Lyrics
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException) { }
         if (exact != null && Pick(exact) is { } found) return found;
-        var candidates = new List<JsonObject>();
+        return Choose(null, await Search(http, title, artist), duration, title, artist);
+    }
+
+    /// <summary>Для караоке: те же строки, но со временем каждого слова. null — в каталоге его нет.</summary>
+    public static async Task<List<LyricLine>?> FetchWords(HttpClient http, List<LyricLine> lines, string title, string artist, double? duration)
+    {
+        var candidates = await Search(http, title, artist);
+        return await Task.Run(() => WithWords(candidates, lines, duration, title, artist));
+    }
+
+    private static async Task<List<JsonObject>> Search(HttpClient http, string title, string artist)
+    {
         try
         {
-            var text = await http.GetStringAsync($"https://lrclib.net/api/search?track_name={Q(title)}&artist_name={Q(artist)}");
-            if (JsonNode.Parse(text) is JsonArray list) candidates = list.OfType<JsonObject>().ToList();
+            var text = await http.GetStringAsync($"https://lrclib.net/api/search?track_name={Uri.EscapeDataString(title)}&artist_name={Uri.EscapeDataString(artist)}");
+            if (JsonNode.Parse(text) is JsonArray list) return list.OfType<JsonObject>().ToList();
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException) { }
-        return Choose(null, candidates, duration, title, artist);
+        return [];
     }
 }
 

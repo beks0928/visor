@@ -135,6 +135,10 @@ struct FullscreenPlayerView: View {
     var fetchLyrics = true
     /// Куда тянут полосу песни: пока палец на ней, полоса и время идут за курсором.
     @State private var scrub: Double?
+    /// Позиция для текста без мелких возвратов: спетые слова не мигают.
+    @State private var clock = ClockBox()
+
+    private final class ClockBox { var clock = Karaoke.Clock() }
 
     var body: some View {
         GeometryReader { geometry in
@@ -164,7 +168,7 @@ struct FullscreenPlayerView: View {
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .onChange(of: player.nowPlaying?.trackKey, initial: true) { _, _ in
-            if fetchLyrics, let track = player.nowPlaying { lyrics.ensure(for: track) }
+            if fetchLyrics, let track = player.nowPlaying { lyrics.ensureWords(for: track) }
         }
         .task {
             // Пока экран открыт, плеер опрашивается чаще: строка текста не отстаёт от песни.
@@ -358,20 +362,19 @@ struct FullscreenPlayerView: View {
         Text(text).font(.system(size: 24, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
     }
 
-    /// Звучащая строка крупно и ярко, соседние мельче, бледнее и чуть размыты. Строки едут вверх пружиной.
+    /// Караоке: звучащая строка крупная и видна целиком, слова в ней по одному становятся жирными и белыми и такими
+    /// остаются. Соседние строки мельче, бледнее и чуть размыты. Строки едут вверх пружиной.
     private func synced(_ track: NowPlaying, width: CGFloat) -> some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
-            let active = LRC.activeIndex(lyrics.lines, at: LyricsSync.shared.position(of: track, at: context.date))
+            let position = clock.clock.steady(LyricsSync.shared.position(of: track, at: context.date), key: track.trackKey)
+            let active = LRC.activeIndex(lyrics.lines, at: position)
             ZStack(alignment: .leading) {
                 ForEach(LyricWindow.rows(lyrics.lines, active: active), id: \.index) { row in
                     let distance = abs(row.offset)
-                    Text(row.text)
-                        .font(.system(size: 46, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                        .multilineTextAlignment(.leading)
-                        .frame(width: width, alignment: .leading)
+                    // У ноты в паузе слов нет: она горит сразу.
+                    let times = Karaoke.times(lyrics.lines, row.index)
+                    KaraokeRow(text: row.text, width: width, current: distance == 0,
+                               sung: times.isEmpty ? .max : Karaoke.sung(times, at: position))
                         .scaleEffect(distance == 0 ? 1 : (distance == 1 ? 0.64 : 0.5), anchor: .leading)
                         .opacity(distance == 0 ? 1 : (distance == 1 ? (row.offset < 0 ? 0.32 : 0.5) : 0))
                         .blur(radius: distance == 0 ? 0 : (distance == 1 ? 1.4 : 8))

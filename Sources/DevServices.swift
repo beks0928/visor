@@ -4,9 +4,10 @@ import Security
 
 /// Токены лежат в связке ключей macOS, а не в файлах и не в настройках.
 enum SecretStore {
-    /// Самопроверка (`--snapshot`) работает с отдельным набором ключей: настоящие секреты Visor она не читает,
-    /// а значит macOS не спрашивает пароль связки ключей при каждой проверке.
-    static let service = CommandLine.arguments.contains("--snapshot") ? "com.beksultan.visor.snapshot" : "com.beksultan.visor"
+    /// Самопроверка (`--snapshot`) и диагностика плеера (`--now-playing`) работают с отдельным набором ключей:
+    /// настоящие секреты Visor они не читают, а значит macOS не спрашивает пароль связки ключей при каждой проверке.
+    static let service = ["--snapshot", "--now-playing"].contains(where: CommandLine.arguments.contains)
+        ? "com.beksultan.visor.snapshot" : "com.beksultan.visor"
 
     static func get(_ account: String, service: String = service) -> String? {
         let query: [String: Any] = [

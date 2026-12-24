@@ -60,6 +60,10 @@ internal static class Snapshot
             FullscreenShot(folder, "19b-media-fullscreen-long",
                 new TrackInfo(MediaSourceInfo.Yandex, "Длинные строки", "Образец", "", 200, 151, DateTimeOffset.UtcNow, true, Estimated: true),
                 "[02:20.00]Короткая строка перед длинной\n[02:26.00]Это очень длинная строка песни, которая раньше обрезалась многоточием, а теперь помещается целиком\n[02:31.50]И следующая за ней тоже совсем не короткая строка, чтобы проверить соседние\n[02:36.00]Конец");
+            // Караоке: часть слов строки уже спета (жирные и белые), остальные обычные.
+            FullscreenShot(folder, "19d-media-karaoke",
+                new TrackInfo(MediaSourceInfo.Spotify, "Последняя электричка", "Образец", "", 200, 151, DateTimeOffset.UtcNow, true),
+                "[02:20.00]Город засыпает за окном вагона\n[02:29.80]Фонари плывут, как рыбы в темноте\n[02:36.00]Дыши со мной, дыши\n[02:40.00]");
             // Программа не сообщает позицию, а песню Visor застал уже идущей: текст целиком, нажатие на строку запускает его.
             FullscreenShot(folder, "19c-media-fullscreen-unknown",
                 new TrackInfo(MediaSourceInfo.Yandex, "Песня без позиции", "Образец", "", null, null, DateTimeOffset.UtcNow, true, Estimated: true), sample);
@@ -69,6 +73,13 @@ internal static class Snapshot
             {
                 S.Media.Model.Update([new TrackInfo(MediaSourceInfo.Spotify, "What Did I Miss?", "Drake", "ICEMAN", 194.3, 151, DateTimeOffset.UtcNow, true)],
                     MediaSourceInfo.Spotify.Id, DateTimeOffset.UtcNow);
+                window.SnapshotOpen(IslandTab.Media);
+            });
+            // Apple Music чёрно-белый: белая кнопка с чёрным значком, белая полоса, белая плашка с чёрной нотой.
+            Shot(window, folder, "18h-media-apple", () =>
+            {
+                S.Media.Model.Update([new TrackInfo(MediaSourceInfo.AppleMusic, "Midnight City", "M83", "Hurry Up, We're Dreaming", 243, 40, DateTimeOffset.UtcNow, false)],
+                    MediaSourceInfo.AppleMusic.Id, DateTimeOffset.UtcNow);
                 window.SnapshotOpen(IslandTab.Media);
             });
             // Приложение Яндекс Музыки не сообщает Windows позицию: её считает Visor, длина берётся из каталога, полосу тянуть нельзя.

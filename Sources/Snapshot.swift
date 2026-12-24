@@ -828,6 +828,27 @@ enum Snapshot {
                && Deezer.parseArtistPicture(deezerArtists, name: "Nobody") == nil
                && Deezer.parseTrackCover(Data(#"{"data":[{"album":{"cover_big":"https://c/3.jpg"}}]}"#.utf8))?.host == "c"
                && Deezer.primaryArtist("Drake, Future & Metro") == "Drake" && Deezer.primaryArtist("Мот") == "Мот")
+        // Обложка: опросы во время загрузки её не обрывают и не запускают заново, неудача повторяется с паузой.
+        var gate = ArtGate()
+        let gateAt = Date(timeIntervalSince1970: 1000)
+        let gateFirst = gate.begin("a", now: gateAt)
+        let gateQuiet = (1...20).allSatisfy { !gate.begin("a", now: gateAt.addingTimeInterval(Double($0) * 0.2)) }
+        gate.finish("a", complete: false, now: gateAt)
+        let gateWaits = !gate.begin("a", now: gateAt.addingTimeInterval(1.9))
+        let gateRetries = gate.begin("a", now: gateAt.addingTimeInterval(2.1))
+        let gateNext = gate.begin("b", now: gateAt.addingTimeInterval(2.2))
+        // Опоздавший итог прежней песни новой не касается.
+        gate.finish("a", complete: true, now: gateAt.addingTimeInterval(3))
+        gate.finish("b", complete: true, now: gateAt.addingTimeInterval(3))
+        let gateDone = !gate.begin("b", now: gateAt.addingTimeInterval(9000)) && gate.key == "b"
+        expect("опросы не обрывают загрузку обложки", gateFirst && gateQuiet && gateWaits && gateRetries && gateNext && gateDone)
+        let artLine = #"{"title":"Runaway","artwork":"AQID"}"#
+        let artHits = [SearchHit(id: "1", title: "Runaway", artist: "Другой", album: "", coverURL: URL(string: "https://i/x/60x60bb.jpg"), origin: .apple),
+                       SearchHit(id: "2", title: "Runaway (feat. Pusha T)", artist: "Kanye West", album: "", coverURL: URL(string: "https://i/y/60x60bb.jpg"), origin: .apple)]
+        expect("обложка от macOS и из iTunes только у той же песни", SystemNowPlaying.parseArtwork(artLine, title: "runaway ") == Data([1, 2, 3])
+               && SystemNowPlaying.parseArtwork(artLine, title: "Stronger") == nil && SystemNowPlaying.parseArtwork(#"{"title":"Runaway"}"#, title: "Runaway") == nil
+               && ITunesSearch.cover(in: artHits, title: "Runaway", artist: "Kanye West")?.absoluteString == "https://i/y/600x600bb.jpg"
+               && ITunesSearch.cover(in: artHits, title: "Stronger", artist: "Kanye West") == nil)
         let livePlayer = PlayerController()
         let playerFlag = Flag()
         Task {
@@ -902,6 +923,11 @@ enum Snapshot {
         apple.showCover = true
         save(frame(MediaPage(model: model, player: apple, teleprompter: sample, notes: shownNotes)), to: directory + "/media-cover-apple.png")
         apple.showCover = false
+        // Приложение, сайт и плитка выбора описаны отдельно: цвет у всех трёх один.
+        let appleSources = [MediaSource.appleMusic] + WebService.all.filter { $0.source.id == "web-apple" }.map(\.source)
+        expect("Apple Music чёрно-белый: приложение, сайт и плитка",
+               appleSources.count == 2 && appleSources.allSatisfy { $0.tint == 0xFFFFFF && $0.darkGlyph }
+               && MusicApp.all.first { $0.id == "music" }?.tint == 0xFFFFFF)
         let yandex = PlayerController()
         yandex.nowPlaying = PlayerController.parseWeb("https://music.yandex.ru/album/1\tКак дела — Мот — слушать онлайн на Яндекс Музыке\n")
         save(frame(MediaPage(model: model, player: yandex, teleprompter: sample, notes: shownNotes)), to: directory + "/media-player-yandex.png")
@@ -924,6 +950,15 @@ enum Snapshot {
         fullLyrics.state = .found
         save(FullscreenPlayerView(player: player, lyrics: fullLyrics, onClose: {}, fetchLyrics: false).frame(width: 1512, height: 982),
              to: directory + "/media-fullscreen.png")
+        // Караоке: часть слов строки уже спета (жирные и белые), остальные обычные; длинная строка в два ряда.
+        for (name, line) in [("media-karaoke", "Фонари плывут, как рыбы в темноте"),
+                             ("media-karaoke-long", "Мы едем молча, нам ещё полтора перегона до конечной, и музыка одна на двоих")] {
+            let karaoke = LyricsStore()
+            karaoke.lines = LRC.parse("[02:20.00]Город засыпает за окном вагона\n[02:29.80]\(line)\n[02:36.00]Дыши со мной, дыши\n[02:40.00]")
+            karaoke.state = .found
+            save(FullscreenPlayerView(player: player, lyrics: karaoke, onClose: {}, fetchLyrics: false).frame(width: 1512, height: 982),
+                 to: directory + "/\(name).png")
+        }
         // Выбранный кнопкой сервис ещё молчит: плеер ждёт его и не показывает прежний на паузе.
         let waiting = PlayerController()
         waiting.preferredApp = "yandex"
@@ -1181,6 +1216,7 @@ enum Snapshot {
                && syncDefaults.dictionary(forKey: LyricsSync.key)?.isEmpty == true
                && LyricsSync.nudged(4.9, by: 0.25) == 5 && LyricsSync.nudged(-5, by: -0.25) == -5 && LyricsSync.nudged(0.1, by: 0.25) == 0.25)
         syncDefaults.removePersistentDomain(forName: syncSuite)
+        karaokeSelfTest(expect)
         // Точное совпадение без таймингов не мешает взять близкий вариант с таймингами (так было у «Кинолента — Basta»).
         let plainExact: [String: Any] = ["plainLyrics": "строка", "duration": 263.0]
         let syncedLive: [String: Any] = ["trackName": "Кинолента - Live", "artistName": "Basta", "syncedLyrics": "[00:05.00] строка", "duration": 261.0]
@@ -1239,6 +1275,92 @@ enum Snapshot {
 
         print("lyrics: \(failures.isEmpty ? "все проверки" : "провалены:\n  " + failures.joined(separator: "\n  "))")
         return failures.isEmpty
+    }
+
+    /// Караоке: деление на слова, их время и место на экране. Текст придуман.
+    private static func karaokeSelfTest(_ expect: (String, Bool) -> Void) {
+        func words(_ text: String) -> [String] { Karaoke.pieces(text).map(\.text) }
+        expect("караоке: слова строки",
+               words("  Фонари плывут,  как рыбы ") == ["Фонари", "плывут,", "как", "рыбы"] && words("").isEmpty
+               && words("夜の電車、go") == ["夜", "の", "電", "車、", "go"] && Karaoke.pieces("夜の go").map(\.glued) == [false, true, false])
+        let lines = LRC.parse("[00:10.00]Фонари плывут, как рыбы\n[00:14.00]Дыши со мной\n[00:40.00]\n[00:44.00]Дыши")
+        let first = Karaoke.times(lines, 0), slow = Karaoke.times(lines, 1)
+        expect("караоке: время слов без разметки",
+               first.count == 4 && first[0] == 10 && first == first.sorted() && first[3] < 13 && slow[2] < 16
+               && Karaoke.times(lines, 2).isEmpty && Karaoke.times(lines, -1).isEmpty && Karaoke.times(lines, 3) == [44]
+               && Karaoke.sung(first, at: 9.9) == 0 && Karaoke.sung(first, at: 9.96) == 1 && Karaoke.sung(first, at: 14) == 4)
+        // Та же песня в каталоге: две строки слиты в одну, слово по слогам, лишнее слово и сдвиг на секунду.
+        let file = """
+        version: '1.0'
+        metadata:
+          title: Электричка
+        lines:
+        - text: 'Фонари плывут как рыбы, о, дыши со мной'
+          start_ms: 11000
+          end_ms: 16900
+          words:
+          - text: 'Фона'
+            start_ms: 11000
+          - text: 'ри '
+            start_ms: 11300
+          - text: 'плывут '
+            start_ms: 11700
+          - text: "как "
+            start_ms: 12500
+          - text: 'рыбы, '
+            start_ms: 13000
+          - text: 'о, '
+            start_ms: 14000
+          - text: 'дыши '
+            start_ms: 15000
+          - text: 'со '
+            start_ms: 15800
+          - text: мной
+            start_ms: 16200
+        - text: 'it''s'
+          start_ms: 45000
+          words:
+          - text: 'it''s'
+            start_ms: 45000
+        plain: |-
+          - text: 'мимо'
+        """
+        let parsed = Karaoke.parse(file)
+        expect("караоке: слова из каталога",
+               parsed.map(\.key) == ["фонари", "плывут", "как", "рыбы", "о", "дыши", "со", "мнои", "its"] && parsed[1].time == 11.7
+               && Karaoke.parse(file.replacingOccurrences(of: "\n", with: "\n  ").replacingOccurrences(of: "\n  lines:", with: "\nlines:")).count == 9
+               && Karaoke.parse("plain: |-\n  текст").isEmpty && Karaoke.parse("lines: []").isEmpty)
+        let timed = Karaoke.attach(file, to: lines)
+        func near(_ values: [Double]?, _ wanted: [Double]) -> Bool {
+            values?.count == wanted.count && zip(values ?? [], wanted).allSatisfy { abs($0 - $1) < 0.001 }
+        }
+        expect("караоке: слова встают в свои строки без сдвига",
+               near(timed?.lines[0].words, [10, 10.7, 11.5, 12]) && near(timed?.lines[1].words, [14, 14.8, 15.2])
+               && timed?.lines[2].words.isEmpty == true && timed?.lines.map(\.time) == lines.map(\.time)
+               && Karaoke.times(timed?.lines ?? [], 3) == [44])
+        let missing = LRC.parse("[00:10.00]Фонари вдруг плывут, как рыбы\n[00:14.00]Дыши со мной")
+        let filled = Karaoke.attach(file, to: missing)?.lines[0].words ?? []
+        expect("караоке: ненайденное слово между соседями", filled.count == 5 && filled[1] > 10 && filled[1] < filled[2] && abs(filled[2] - 10.7) < 0.001)
+        expect("караоке: чужая разметка не берётся",
+               Karaoke.attach(file, to: LRC.parse("[00:10.00]Совсем другие слова\n[00:14.00]и песня другая")) == nil
+               && Karaoke.attach(file, to: LRC.parse("[01:10.00]Фонари плывут, как рыбы\n[01:14.00]Дыши со мной")) == nil
+               && Karaoke.attach(best: [], to: lines) == nil)
+        let picked = LyricsStore.pick(["syncedLyrics": "[00:10.00]Фонари плывут, как рыбы\n[00:14.00]Дыши со мной", "hasWordSync": true, "lyricsfile": file])
+        expect("караоке: время слов из своей записи", near(picked?.first?.words, [10, 10.7, 11.5, 12]))
+        // Место слов: ширина буквы 10 при размере 46.
+        func layout(_ text: String, _ width: CGFloat) -> Karaoke.Layout {
+            Karaoke.layout(text, width: width) { CGFloat($0.count) * $1 / 4.6 }
+        }
+        let two = layout("один два три", 90)
+        expect("караоке: раскладка слов",
+               two.rows == 2 && two.size == 46 && two.places.map(\.x) == [0, 50, 0] && two.places.map(\.row) == [0, 0, 1]
+               && layout("один два три четыре пять", 90).size < 46 && layout("один два три четыре пять", 90).rows <= 3
+               && layout("длинноеслово", 90).size < 46 && layout("夜の電車", 25).rows == 2
+               && layout("שלום לך", 200).places.map(\.x) == [30, 0])
+        var clock = Karaoke.Clock()
+        expect("караоке: слово не мигает, а перемотка видна сразу",
+               clock.steady(10, key: "a") == 10 && clock.steady(9.9, key: "a") == 10 && clock.steady(10.1, key: "a") == 10.1
+               && clock.steady(9.8, key: "a") == 9.8 && clock.steady(9.7, key: "b") == 9.7)
     }
 
     private static func prefsSelfTest(renderTo directory: String) -> Bool {

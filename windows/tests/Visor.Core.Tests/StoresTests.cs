@@ -361,6 +361,135 @@ public sealed class StoresTests : IDisposable
         Assert.Equal("a", Lyrics.Choose(null, [c2, c1], 201, "Song", "Band")!.Single().Text);
     }
 
+    /// <summary>Та же песня в каталоге: две строки слиты в одну, слово по слогам, лишнее слово и сдвиг на секунду. Текст придуман.</summary>
+    private const string WordsFile = """
+        version: '1.0'
+        metadata:
+          title: Электричка
+        lines:
+        - text: 'Фонари плывут как рыбы, о, дыши со мной'
+          start_ms: 11000
+          end_ms: 16900
+          words:
+          - text: 'Фона'
+            start_ms: 11000
+          - text: 'ри '
+            start_ms: 11300
+          - text: 'плывут '
+            start_ms: 11700
+          - text: "как "
+            start_ms: 12500
+          - text: 'рыбы, '
+            start_ms: 13000
+          - text: 'о, '
+            start_ms: 14000
+          - text: 'дыши '
+            start_ms: 15000
+          - text: 'со '
+            start_ms: 15800
+          - text: мной
+            start_ms: 16200
+        - text: 'it''s'
+          start_ms: 45000
+          words:
+          - text: 'it''s'
+            start_ms: 45000
+        plain: |-
+          - text: 'мимо'
+        """;
+
+    private static void Near(double[] wanted, double[]? values)
+    {
+        Assert.NotNull(values);
+        Assert.Equal(wanted.Length, values.Length);
+        for (var i = 0; i < wanted.Length; i++) Assert.Equal(wanted[i], values[i], 3);
+    }
+
+    [Fact]
+    public void KaraokePiecesAndEstimate()
+    {
+        static string[] Words(string text) => Karaoke.Pieces(text).Select(p => p.Text).ToArray();
+        Assert.Equal(["Фонари", "плывут,", "как", "рыбы"], Words("  Фонари плывут,  как рыбы "));
+        Assert.Empty(Words(""));
+        Assert.Equal(["夜", "の", "電", "車、", "go"], Words("夜の電車、go"));
+        Assert.Equal([false, true, false], Karaoke.Pieces("夜の go").Select(p => p.Glued));
+        var lines = Lyrics.Parse("[00:10.00]Фонари плывут, как рыбы\n[00:14.00]Дыши со мной\n[00:40.00]\n[00:44.00]Дыши");
+        var first = Karaoke.Times(lines, 0);
+        Assert.Equal(4, first.Length);
+        Assert.Equal(10, first[0]);
+        Assert.Equal(first.Order(), first);
+        Assert.True(first[3] < 13);
+        // Перед долгим проигрышем слова не растягиваются на весь промежуток.
+        Assert.True(Karaoke.Times(lines, 1)[2] < 16);
+        Assert.Empty(Karaoke.Times(lines, 2));
+        Assert.Empty(Karaoke.Times(lines, -1));
+        Assert.Equal([44d], Karaoke.Times(lines, 3));
+        Assert.Equal(0, Karaoke.Sung(first, 9.9));
+        Assert.Equal(1, Karaoke.Sung(first, 9.96));
+        Assert.Equal(4, Karaoke.Sung(first, 14));
+    }
+
+    [Fact]
+    public void KaraokeWordsFromCatalog()
+    {
+        var parsed = Karaoke.Parse(WordsFile);
+        Assert.Equal(9, parsed.Count);
+        Assert.Equal("фонари", parsed[0].Key);
+        Assert.Equal(11.7, parsed[1].Time);
+        Assert.Equal("its", parsed[^1].Key);
+        Assert.Equal(9, Karaoke.Parse(WordsFile.Replace("\r", "").Replace("\n", "\n  ").Replace("\n  lines:", "\nlines:")).Count);
+        Assert.Empty(Karaoke.Parse("plain: |-\n  текст"));
+        Assert.Empty(Karaoke.Parse("lines: []"));
+
+        var lines = Lyrics.Parse("[00:10.00]Фонари плывут, как рыбы\n[00:14.00]Дыши со мной\n[00:40.00]\n[00:44.00]Дыши");
+        var timed = Karaoke.Attach(WordsFile, lines)!.Lines;
+        Near([10, 10.7, 11.5, 12], timed[0].Words);
+        Near([14, 14.8, 15.2], timed[1].Words);
+        Assert.Null(timed[2].Words);
+        Assert.Equal(lines.Select(l => l.Time), timed.Select(l => l.Time));
+        // Слово, которого в записи нет, встаёт между соседями.
+        var filled = Karaoke.Attach(WordsFile, Lyrics.Parse("[00:10.00]Фонари вдруг плывут, как рыбы\n[00:14.00]Дыши со мной"))!.Lines[0].Words!;
+        Assert.Equal(5, filled.Length);
+        Assert.InRange(filled[1], 10.01, 10.69);
+        Assert.Equal(10.7, filled[2], 3);
+        // Чужая разметка не берётся: другие слова или другое место песни.
+        Assert.Null(Karaoke.Attach(WordsFile, Lyrics.Parse("[00:10.00]Совсем другие слова\n[00:14.00]и песня другая")));
+        Assert.Null(Karaoke.Attach(WordsFile, Lyrics.Parse("[01:10.00]Фонари плывут, как рыбы\n[01:14.00]Дыши со мной")));
+        Assert.Null(Karaoke.AttachBest([], lines));
+
+        var own = new JsonObject
+        {
+            ["trackName"] = "Электричка", ["artistName"] = "Образец", ["duration"] = 200.0, ["hasWordSync"] = true, ["lyricsfile"] = WordsFile,
+            ["syncedLyrics"] = "[00:10.00]Фонари плывут, как рыбы\n[00:14.00]Дыши со мной",
+        };
+        Near([10, 10.7, 11.5, 12], Lyrics.Pick(own)![0].Words);
+        Assert.NotNull(Lyrics.WithWords([own], lines, 201, "Электричка", "Образец"));
+        Assert.Null(Lyrics.WithWords([own], lines, 260, "Электричка", "Образец"));
+        Assert.Null(Lyrics.WithWords([own], lines, 201, "Другая", "Образец"));
+    }
+
+    [Fact]
+    public void KaraokeLayoutAndClock()
+    {
+        // Ширина буквы 10 при размере 46.
+        static Karaoke.Placed Lay(string text, double width) => Karaoke.Layout(text, width, (t, size) => t.Length * size / 4.6);
+        var two = Lay("один два три", 90);
+        Assert.Equal((2, 46d), (two.Rows, two.Size));
+        Near([0, 50, 0], two.Places.Select(p => p.X).ToArray());
+        Assert.Equal([0, 0, 1], two.Places.Select(p => p.Row));
+        Assert.InRange(Lay("один два три четыре пять", 90).Size, 27, 45);
+        Assert.InRange(Lay("длинноеслово", 90).Size, 27, 45);
+        Assert.Equal(2, Lay("夜の電車", 25).Rows);
+        Near([30, 0], Lay("שלום לך", 200).Places.Select(p => p.X).ToArray());
+        // Слово не мигает, а перемотка видна сразу.
+        var clock = new Karaoke.Clock();
+        Assert.Equal(10, clock.Steady(10, "a"));
+        Assert.Equal(10, clock.Steady(9.9, "a"));
+        Assert.Equal(10.1, clock.Steady(10.1, "a"));
+        Assert.Equal(9.8, clock.Steady(9.8, "a"));
+        Assert.Equal(9.7, clock.Steady(9.7, "b"));
+    }
+
     // Время, звук, остров
 
     [Fact]

@@ -17,6 +17,16 @@ public sealed class PlayerTests : IDisposable
     private TrackInfo Track(string app, string title, bool? playing, string artist = "Артист", double position = 30) =>
         new(MediaSourceInfo.Detect(app), title, artist, "Альбом", 200, position, _now, playing);
 
+    /// <summary>Источник и плитка выбора описаны отдельно: цвет у них один, белый с чёрными значками, как у новой иконки Apple Music.</summary>
+    [Fact]
+    public void AppleMusicIsBlackAndWhite()
+    {
+        Assert.Equal("#FFFFFF", MediaSourceInfo.AppleMusic.Tint);
+        Assert.True(MediaSourceInfo.AppleMusic.DarkGlyph);
+        Assert.Equal(MediaSourceInfo.AppleMusic.Tint, MusicApp.ForSource(MediaSourceInfo.AppleMusic.Id)!.Tint);
+        Assert.True(IconShapes.Has("notes"));
+    }
+
     [Fact]
     public void EmptyPlayerShowsSourceChoice()
     {
@@ -239,6 +249,32 @@ public sealed class PlayerTests : IDisposable
         Assert.Equal("http://c", Deezer.ParseTrackCover("""{"data":[{"album":{"cover_big":"http://c"}}]}"""));
         Assert.Null(Deezer.ParseTrackCover("""{"data":[]}"""));
         Assert.Equal("spotify:search:a%20b", MusicApp.All[0].SearchUrl("a b"));
+    }
+
+    [Fact]
+    public void CoverIsRetriedAndNotRestartedByPolls()
+    {
+        var gate = new ArtGate();
+        Assert.True(gate.Begin("a", _now));
+        // Опросы во время загрузки её не запускают заново.
+        for (var i = 1; i <= 20; i++) Assert.False(gate.Begin("a", _now.AddSeconds(i * 0.2)));
+        gate.Finish("a", false, _now);
+        Assert.False(gate.Begin("a", _now.AddSeconds(1.9)));
+        Assert.True(gate.Begin("a", _now.AddSeconds(2.1)));
+        // Новая песня ищется сразу, опоздавший итог прежней её не касается.
+        Assert.True(gate.Begin("b", _now.AddSeconds(2.2)));
+        gate.Finish("a", true, _now.AddSeconds(3));
+        gate.Finish("b", true, _now.AddSeconds(3));
+        Assert.False(gate.Begin("b", _now.AddSeconds(9000)));
+        Assert.Equal("b", gate.Key);
+    }
+
+    [Fact]
+    public void ITunesCoverOnlyForTheSameSong()
+    {
+        var hits = ITunesSearch.Parse("""{"results":[{"trackName":"Runaway","artistName":"Другой","artworkUrl60":"https://i/x/60x60bb.jpg"},{"trackName":"Runaway (feat. Pusha T)","artistName":"Kanye West","artworkUrl60":"https://i/y/60x60bb.jpg"}]}""");
+        Assert.Equal("https://i/y/600x600bb.jpg", ITunesSearch.Cover(hits, "Runaway", "Kanye West"));
+        Assert.Null(ITunesSearch.Cover(hits, "Stronger", "Kanye West"));
     }
 
     [Fact]

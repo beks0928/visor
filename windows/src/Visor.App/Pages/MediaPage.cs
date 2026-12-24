@@ -333,12 +333,8 @@ internal sealed class MediaPage : Page
                 }
                 break;
             case "music":
-                g.Children.Add(new Border
-                {
-                    CornerRadius = new CornerRadius(8),
-                    Background = new LinearGradientBrush((Color)ColorConverter.ConvertFromString("#FFFA5C6E"), color.Color, 90),
-                });
-                g.Children.Add(Vec.Icon("note", 19, Brushes.White));
+                g.Children.Add(new Border { Background = color, CornerRadius = new CornerRadius(8) });
+                g.Children.Add(Vec.Icon("notes", 22, Brushes.Black));
                 break;
             default:
                 g.Children.Add(new Ellipse { Fill = color });

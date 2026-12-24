@@ -36,6 +36,21 @@ struct SystemNowPlaying: Equatable, Sendable {
         await run("visor_now_playing").flatMap { parse($0) }
     }
 
+    /// Обложка песни `title` от самой macOS: приходит сразу и без интернета, в том числе у вкладок и своих файлов.
+    /// nil: сейчас играет другая песня или приложение не дало картинку.
+    static func artwork(title: String) async -> Data? {
+        await run("visor_artwork").flatMap { parseArtwork($0, title: title) }
+    }
+
+    nonisolated static func parseArtwork(_ text: String, title: String) -> Data? {
+        guard let line = text.split(separator: "\n").last(where: { $0.hasPrefix("{") }),
+              let root = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+              let playing = root["title"] as? String, let encoded = root["artwork"] as? String,
+              playing.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(title.trimmingCharacters(in: .whitespaces)) == .orderedSame
+        else { return nil }
+        return Data(base64Encoded: encoded).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     /// Команда тому, что сейчас играет в macOS: play, pause, toggle, next, previous или seek:<секунды>.
     @discardableResult
     static func send(_ command: String) async -> Bool {
@@ -57,10 +72,13 @@ struct SystemNowPlaying: Equatable, Sendable {
             process.standardOutput = out
             process.standardError = FileHandle.nullDevice
             do { try process.run() } catch { return nil }
-            let deadline = Date().addingTimeInterval(3)
-            while process.isRunning, Date() < deadline { usleep(20_000) }
-            if process.isRunning { process.terminate(); return nil }
-            return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            // Вывод читается, пока процесс работает: обложка больше буфера канала, и помощник ждал бы, когда её заберут.
+            let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3, execute: watchdog)
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            watchdog.cancel()
+            return process.terminationReason == .exit ? String(decoding: data, as: UTF8.self) : nil
         }.value
     }
 }

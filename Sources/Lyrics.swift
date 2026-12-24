@@ -6,6 +6,8 @@ struct LyricLine: Equatable, Sendable {
     /// Секунды от начала трека; nil у текста без разметки по времени.
     let time: Double?
     let text: String
+    /// Когда звучит каждое слово (Karaoke.pieces); пусто, если в каталоге есть только время строк.
+    var words: [Double] = []
 }
 
 enum LyricsState: Equatable {
@@ -162,6 +164,8 @@ final class LyricsStore {
     var state: LyricsState = .idle
     @ObservationIgnored private var key = ""
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var wordsKey = ""
+    @ObservationIgnored private var wordsTask: Task<Void, Never>?
 
     var isSynced: Bool { lines.first?.time != nil }
 
@@ -185,7 +189,45 @@ final class LyricsStore {
         }
     }
 
+    /// Для караоке ещё и время каждого слова. Строки показываются сразу, а слова ищутся в других записях той же песни:
+    /// на экране при этом меняется только момент, когда слово загорается.
+    func ensureWords(for track: NowPlaying) {
+        ensure(for: track)
+        guard track.trackKey != wordsKey else { return }
+        wordsKey = track.trackKey
+        let loading = task
+        wordsTask?.cancel()
+        wordsTask = Task { [weak self] in
+            await loading?.value
+            guard let self, !Task.isCancelled else { return }
+            // Сами строки не загрузились: при следующем показе попробуем снова.
+            guard self.key == track.trackKey else { return self.forgetWords(of: track) }
+            let lines = self.lines
+            guard self.isSynced, lines.allSatisfy(\.words.isEmpty) else { return }
+            do {
+                let found = try await Self.timedWords(for: lines, title: track.title, artist: track.artist, duration: track.duration)
+                guard !Task.isCancelled, self.key == track.trackKey, let found else { return }
+                self.lines = found
+            } catch {
+                self.forgetWords(of: track)
+            }
+        }
+    }
+
+    private func forgetWords(of track: NowPlaying) {
+        if wordsKey == track.trackKey { wordsKey = "" }
+    }
+
     // MARK: Сеть
+
+    private static func timedWords(for lines: [LyricLine], title: String, artist: String, duration: Double?) async throws -> [LyricLine]? {
+        let data = try await get(url("search", [("track_name", title), ("artist_name", Deezer.primaryArtist(artist))]))
+        let list = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+        let files = close(list, duration: duration, title: title, artist: artist)
+            .filter { $0["hasWordSync"] as? Bool == true }.compactMap { $0["lyricsfile"] as? String }
+        guard !files.isEmpty else { return nil }
+        return await Task.detached(priority: .userInitiated) { Karaoke.attach(best: files, to: lines) }.value
+    }
 
     private static func url(_ path: String, _ items: [(String, String)]) -> URL? {
         var parts = URLComponents(string: "https://lrclib.net/api/\(path)")
@@ -207,7 +249,10 @@ final class LyricsStore {
     static func pick(_ object: [String: Any]) -> [LyricLine]? {
         if let synced = object["syncedLyrics"] as? String, !synced.isEmpty {
             let parsed = LRC.parse(synced)
-            if !parsed.isEmpty { return parsed }
+            if !parsed.isEmpty {
+                guard object["hasWordSync"] as? Bool == true, let file = object["lyricsfile"] as? String else { return parsed }
+                return Karaoke.attach(file, to: parsed)?.lines ?? parsed
+            }
         }
         if let plain = object["plainLyrics"] as? String, !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return LRC.plain(plain)
@@ -237,6 +282,15 @@ final class LyricsStore {
         return titleOK && artistOK
     }
 
+    /// Записи той же песни (название и артист), близкие по длине: иначе в текст попадала чужая запись.
+    private static func close(_ candidates: [[String: Any]], duration: Double?, title: String, artist: String) -> [[String: Any]] {
+        candidates.filter { item in
+            guard sameSong(item, title: title, artist: artist) else { return false }
+            guard let duration, let length = item["duration"] as? Double else { return true }
+            return abs(length - duration) <= 3
+        }
+    }
+
     /// Выбор варианта текста: с таймингами лучше, чем без (только такие строки идут вместе с песней и нажимаются).
     /// Точное совпадение главнее, но если у него нет таймингов, берётся близкий по длине вариант с таймингами.
     static func choose(exact: [String: Any]?, candidates: [[String: Any]], duration: Double?,
@@ -246,13 +300,7 @@ final class LyricsStore {
             if lines.first?.time != nil { return lines }
             plainFallback = lines
         }
-        // Из поиска берётся только та же песня (название и артист), близкая по длине: иначе в текст попадала чужая запись.
-        let close = candidates.filter { item in
-            guard sameSong(item, title: title, artist: artist) else { return false }
-            guard let duration, let length = item["duration"] as? Double else { return true }
-            return abs(length - duration) <= 3
-        }
-        for item in close.sorted(by: { ($0["syncedLyrics"] is String ? 0 : 1) < ($1["syncedLyrics"] is String ? 0 : 1) }) {
+        for item in close(candidates, duration: duration, title: title, artist: artist).sorted(by: { ($0["syncedLyrics"] is String ? 0 : 1) < ($1["syncedLyrics"] is String ? 0 : 1) }) {
             guard let lines = pick(item) else { continue }
             if lines.first?.time != nil { return lines }
             if plainFallback == nil { plainFallback = lines }

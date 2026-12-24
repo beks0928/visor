@@ -49,6 +49,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await player.refresh()
                 print("chosen:", player.nowPlaying.map { "\($0.source.id) \($0.title) playing=\(String(describing: $0.isPlaying))" } ?? "nil")
                 print(player.debugSources)
+                // Обложка при частых опросах, как с открытым плеером: опрос не должен обрывать её загрузку.
+                let coverStart = Date()
+                while player.nowPlaying != nil, player.cover == nil, Date().timeIntervalSince(coverStart) < 12 {
+                    await player.refresh(includeWeb: false, event: true)
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+                print("обложка:", player.cover.map { "\(Int($0.size.width))×\(Int($0.size.height)) через \(String(format: "%.1f", Date().timeIntervalSince(coverStart))) с" }
+                    ?? "нет за \(String(format: "%.0f", Date().timeIntervalSince(coverStart))) с")
                 var probe = player.nowPlaying
                 if CommandLine.arguments.contains("--yandex-tab"), let source = WebService.all.first(where: { $0.source.id == "web-yandex" })?.source {
                     probe = NowPlaying(source: source, title: "Last Christmas", artist: "Wham!", album: "", duration: nil, position: nil,
