@@ -122,7 +122,7 @@ enum CapsuleItem: Hashable {
 
 /// Модули и интеграции. По умолчанию все выключены, включаются на странице «+».
 enum IslandModule: String, CaseIterable, Identifiable {
-    case ports, github, vercel, headphones, focus
+    case ports, github, vercel, headphones, focus, trackpad
 
     var id: String { rawValue }
 
@@ -133,6 +133,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .vercel: "Vercel"
         case .headphones: String(localized: "Наушники")
         case .focus: String(localized: "Фокус")
+        case .trackpad: String(localized: "Трекпад")
         }
     }
 
@@ -143,6 +144,7 @@ enum IslandModule: String, CaseIterable, Identifiable {
         case .vercel: String(localized: "деплои")
         case .headphones: String(localized: "имя и заряд при подключении")
         case .focus: String(localized: "напоминание о соцсетях во время помидора, итог дня")
+        case .trackpad: String(localized: "громкость и яркость на краях")
         }
     }
 }
@@ -299,6 +301,7 @@ final class IslandModel {
         defaults.set(enabledModules.map(\.rawValue).sorted(), forKey: Key.modules)
         if module == .headphones { HeadphonesWatch.shared.sync(enabled: enabled) }
         if module == .focus { FocusGuard.shared.sync(enabled: enabled) }
+        if module == .trackpad { TrackpadEdges.shared.sync(enabled: enabled) }
     }
 
     func toggleMute() {
@@ -314,12 +317,16 @@ enum IslandLayout {
     static let leftWing: CGFloat = 46
     static let rightWing: CGFloat = 158
 
+    /// Таблетка на экране: включена и есть что показать. Уровень громкости и яркости виден, даже если таблетка спрятана.
+    @MainActor static func capsuleShown(for model: IslandModel) -> Bool {
+        EdgeLevel.shared.visible || (IslandPrefs.shared.capsuleVisible && !model.capsuleItems.isEmpty)
+    }
+
     /// Ширина крыльев свёрнутого острова. Спрятанный глазок или таблетка места не занимают: остров сжимается до выреза.
     @MainActor static func wings(for model: IslandModel) -> (left: CGFloat, right: CGFloat) {
         let prefs = IslandPrefs.shared
-        let showCapsule = prefs.capsuleVisible && !model.capsuleItems.isEmpty
         let eye = prefs.eyeVisible ? leftWing : 0
-        let capsule = showCapsule ? rightWing : 0
+        let capsule = capsuleShown(for: model) ? rightWing : 0
         return prefs.swapSides ? (capsule, eye) : (eye, capsule)
     }
 }
@@ -450,7 +457,7 @@ struct DockedIsland: View {
     @ViewBuilder private func pill(vertical: Bool) -> some View {
         let prefs = IslandPrefs.shared
         let showEye = prefs.eyeVisible
-        let showCapsule = prefs.capsuleVisible && !model.capsuleItems.isEmpty
+        let showCapsule = IslandLayout.capsuleShown(for: model)
         if vertical {
             VStack(spacing: 6) {
                 if showEye { EyeRing(model: model) }
@@ -581,9 +588,14 @@ struct RotatingCapsule: View {
     var dotsFirst = false
 
     var body: some View {
+        // Уровень громкости или яркости важнее всего, пока его меняют: появляется и уходит сразу, без перехода.
+        if let reading = EdgeLevel.shared.reading { EdgeLevelPill(reading: reading) } else { rotating }
+    }
+
+    private var rotating: some View {
         let items = model.capsuleItems
         let alert = AlertCenter.shared.current
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             if dotsFirst, items.count > 1, alert == nil { dots(items.count) }
             Group {
                 if let alert {
@@ -639,9 +651,13 @@ struct StandingCapsule: View {
     }()
 
     var body: some View {
+        if let reading = EdgeLevel.shared.reading { EdgeLevelChip(reading: reading) } else { rotating }
+    }
+
+    private var rotating: some View {
         let items = model.capsuleItems
         let alert = AlertCenter.shared.current
-        VStack(spacing: 6) {
+        return VStack(spacing: 6) {
             Group {
                 if let alert {
                     StandingChip(text: nil, tint: alert.state.color) {
@@ -1046,6 +1062,7 @@ struct OpenIsland: View {
                 model.togglePage(.add)
             }
             Spacer()
+            if let reading = EdgeLevel.shared.reading { EdgeLevelPill(reading: reading) }
             HeaderIcon(symbol: "gearshape", title: String(localized: "Настройки"), selected: model.page == .settings, showsTitle: false, lifted: false,
                        detail: String(localized: "Остров, вкладки, клавиши, звуки, агенты, календари, Awake и чат. Все клавиши: ⇧/"), keys: [","]) {
                 model.togglePage(.settings)
@@ -1289,6 +1306,7 @@ struct AddPage: View {
                         ),
                         locked: false
                     )
+                    if module == .trackpad, model.enabledModules.contains(.trackpad) { TrackpadModuleSettings() }
                 }
             }
         }

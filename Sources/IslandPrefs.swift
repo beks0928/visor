@@ -324,6 +324,11 @@ final class IslandPrefs {
     var showCapsule: Bool { didSet { defaults.set(showCapsule, forKey: "prefs.showCapsule"); wingsChanged() } }
     /// Поменять стороны: таблетка слева от выреза, глазок справа.
     var swapSides: Bool { didSet { defaults.set(swapSides, forKey: "prefs.swapSides"); wingsChanged() } }
+    /// Модуль «Трекпад»: какую клавишу держать, края местами, ступень чувствительности 0…2, щелчок на 0 и 100 %.
+    var edgeKey: EdgeKey { didSet { defaults.set(edgeKey.rawValue, forKey: "prefs.edgeKey"); TrackpadEdges.shared.applySettings() } }
+    var edgeSwap: Bool { didSet { defaults.set(edgeSwap, forKey: "prefs.edgeSwap"); TrackpadEdges.shared.applySettings() } }
+    var edgeSensitivity: Int { didSet { defaults.set(edgeSensitivity, forKey: "prefs.edgeSensitivity"); TrackpadEdges.shared.applySettings() } }
+    var edgeClick: Bool { didSet { defaults.set(edgeClick, forKey: "prefs.edgeClick"); TrackpadEdges.shared.applySettings() } }
     /// Виды таблеток, которые не участвуют в ротации (`CapsuleItem.kind`).
     var hiddenCapsules: Set<String> {
         didSet { defaults.set(hiddenCapsules.sorted(), forKey: "prefs.hiddenCapsules"); wingsChanged() }
@@ -363,6 +368,11 @@ final class IslandPrefs {
         showEye = defaults.object(forKey: "prefs.showEye") as? Bool ?? true
         showCapsule = defaults.object(forKey: "prefs.showCapsule") as? Bool ?? true
         swapSides = defaults.bool(forKey: "prefs.swapSides")
+        edgeKey = EdgeKey(rawValue: defaults.string(forKey: "prefs.edgeKey") ?? "") ?? .command
+        edgeSwap = defaults.bool(forKey: "prefs.edgeSwap")
+        let sensitivity = defaults.object(forKey: "prefs.edgeSensitivity") as? Int
+        edgeSensitivity = sensitivity.flatMap { EdgeRules.sensitivities.indices.contains($0) ? $0 : nil } ?? 1
+        edgeClick = defaults.object(forKey: "prefs.edgeClick") as? Bool ?? true
         hiddenCapsules = Set(defaults.stringArray(forKey: "prefs.hiddenCapsules") ?? [])
         screen = ScreenChoice(rawValue: defaults.string(forKey: "prefs.screen") ?? "") ?? .auto
         hotKey = HotKeyChoice(rawValue: defaults.string(forKey: "prefs.hotKey") ?? "") ?? .option

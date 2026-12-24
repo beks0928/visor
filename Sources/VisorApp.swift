@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TabServices.sync(model: IslandController.shared.model)
         HeadphonesWatch.shared.sync(enabled: IslandController.shared.model.enabledModules.contains(.headphones))
         FocusGuard.shared.sync(enabled: IslandController.shared.model.enabledModules.contains(.focus))
+        TrackpadEdges.shared.sync(enabled: IslandController.shared.model.enabledModules.contains(.trackpad))
         SpotifyConnect.shared.startWatching()
         LidAwake.shared.start()
         PowerSaver.shared.start()
@@ -116,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hookServer?.stop()
+        TrackpadEdges.shared.sync(enabled: false) // курсор возвращается, даже если закрыли посреди жеста
         LidAwake.shared.willQuit()
         IslandController.shared.stop()
     }

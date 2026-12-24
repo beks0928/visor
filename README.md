@@ -30,6 +30,7 @@ Both versions live in this repo: Mac at the root (`Sources`, SwiftUI), Windows i
 - **Plans and time.** Calendar (Google, iCloud, Exchange, .ics subscriptions), tasks, timer, stopwatch, Pomodoro, world clocks.
 - **Chat.** 10 models with your own keys: Claude, Gemini, OpenAI, DeepSeek, Qwen, Mistral, Groq, Grok, OpenRouter, Kimi.
 - **Everything else.** Clipboard history and snippets, a shelf for files and screenshots, a one-line calculator with currency rates, voice dictation (Russian), a Dev panel (CPU, ports, GitHub PRs, Vercel deploys).
+- **Trackpad edges.** Hold ⌘ and slide a finger along the trackpad: the right edge changes the volume, the left one changes the brightness, and the island shows the level. Pick another key or swap the edges if you like. Off until you turn the module on with the + button.
 - Right-click the island to hide the eye or the pill, swap their sides, and pick what they show.
 
 ## Install
@@ -139,4 +140,4 @@ Builds `Visor.zip`, `Visor.dmg` and `SHA256SUMS` in `build/release` without nota
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The trackpad module uses parts of [EdgePad](https://github.com/forkiron/EdgePad) (MIT), see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

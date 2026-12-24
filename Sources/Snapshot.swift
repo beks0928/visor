@@ -48,6 +48,26 @@ enum Snapshot {
         }
         floating.rotation = 0
         floating.dockEdge = .bottom
+        // Модуль «Трекпад»: уровень на вырезе, у нижнего и у бокового края, в раскрытом острове, и когда таблетка спрятана.
+        EdgeLevel.shared.show(EdgeReading(control: .volume, level: 0.62))
+        save(ClosedIsland(model: live, notchWidth: notch, rowHeight: row).frame(width: closedSize.width, height: closedSize.height),
+             to: directory + "/closed-level.png")
+        save(ClosedIsland(model: floating, notchWidth: notch, rowHeight: row).frame(width: 216, height: EdgeDock.thickness),
+             to: directory + "/closed-docked-level.png")
+        save(OpenIsland(model: live, rowHeight: row, onClose: {}).frame(width: openSize.width, height: openSize.height + 160),
+             to: directory + "/open-level.png")
+        EdgeLevel.shared.show(EdgeReading(control: .brightness, level: 0.31))
+        floating.dockEdge = .right
+        save(ClosedIsland(model: floating, notchWidth: notch, rowHeight: row).frame(width: EdgeDock.verticalWidth, height: EdgeDock.verticalLength),
+             to: directory + "/closed-docked-side-level.png")
+        floating.dockEdge = .bottom
+        save(VStack(spacing: 6) {
+            ForEach(Array([EdgeReading(control: .volume, level: 0), EdgeReading(control: .volume, level: 0.4, muted: true), EdgeReading(control: .volume, level: 1),
+                           EdgeReading(control: .volume, level: nil), EdgeReading(control: .brightness, level: 1), EdgeReading(control: .brightness, level: nil)].enumerated()), id: \.offset) { _, reading in
+                HStack { EdgeLevelPill(reading: reading); EdgeLevelChip(reading: reading) }.frame(width: 200, alignment: .leading)
+            }
+        }.padding(8).background(Color.black).foregroundStyle(Palette.text), to: directory + "/level-states.png")
+        EdgeLevel.shared.clear()
         // Подсветка, пока остров тащат: правый край с местом для стоячей капсулы, нижний край, место на вырезе.
         let glowScreen = NSRect(x: 0, y: 0, width: 760, height: 480)
         let glowArea = NSRect(x: 0, y: 0, width: 760, height: 456)
@@ -107,6 +127,11 @@ enum Snapshot {
         addPage.page = .add
         save(OpenIsland(model: addPage, rowHeight: row, onClose: {}).frame(width: openSize.width, height: openSize.height),
              to: directory + "/open-add.png")
+        addPage.setModule(.trackpad, enabled: true)
+        save(OpenIsland(model: addPage, rowHeight: row, onClose: {}).frame(width: openSize.width, height: openSize.height),
+             to: directory + "/open-add-trackpad.png")
+        save(TrackpadModuleSettings(status: .missing).frame(width: 400).padding(8).background(Color.black).foregroundStyle(Palette.text),
+             to: directory + "/trackpad-missing.png")
 
         let connect = IslandModel(defaults: defaults)
         connect.page = .settings
@@ -2433,6 +2458,85 @@ enum Snapshot {
         return startsClean && restored && fallsBack
     }
 
+    /// Модуль «Трекпад»: правила жеста на поддельных касаниях. Громкость, яркость и курсор здесь не трогаются.
+    private static func edgeSelfTest(_ expect: (String, Bool) -> Void) {
+        func finger(_ x: Float, _ y: Float, id: Int32 = 1) -> EdgeTouch { EdgeTouch(id: id, x: x, y: y) }
+        let palm = EdgeTouch(id: 9, x: 0.6, y: 0.1, size: 2.6, aspect: 1.5)
+        /// Кадры подряд при зажатой клавише. Возвращает шаги без пустых.
+        func run(_ tracker: inout EdgeTracker, _ frames: [[EdgeTouch]], held: Bool = true) -> [EdgeTracker.Step] {
+            frames.map { tracker.step($0, held: held) }.filter { $0 != .none }
+        }
+        func distance(_ steps: [EdgeTracker.Step]) -> Float { steps.reduce(0) { if case .moved(_, let by) = $1 { $0 + by } else { $0 } } }
+
+        var tracker = EdgeTracker()
+        let up = run(&tracker, [[finger(0.95, 0.30)], [finger(0.95, 0.305)], [finger(0.95, 0.32)], [finger(0.95, 0.42)], [finger(0.94, 0.52)], []])
+        expect("край: жест справа вверх, без прыжка", up.first == .began(.right) && up.dropFirst().first == .moved(.right, 0)
+               && abs(distance(up) - 0.20) < 0.0001 && up.last == .ended(.right) && tracker.side == nil)
+        let down = run(&tracker, [[finger(0.03, 0.80, id: 2)], [finger(0.03, 0.60, id: 2)], [finger(0.03, 0.50, id: 2)]])
+        expect("край: слева вниз", down.first == .began(.left) && abs(distance(down) + 0.10) < 0.0001)
+        expect("край: отпустили клавишу", tracker.step([finger(0.03, 0.40, id: 2)], held: false) == .ended(.left)
+               && run(&tracker, [[finger(0.03, 0.30, id: 2)], [finger(0.03, 0.20, id: 2)]]).isEmpty)
+
+        tracker = EdgeTracker()
+        expect("край: без клавиши ничего", run(&tracker, [[finger(0.95, 0.3)], [finger(0.95, 0.6)]], held: false).isEmpty)
+        expect("край: клавишу зажали позже пальца", run(&tracker, [[finger(0.95, 0.7)], [finger(0.95, 0.9)]]).isEmpty)
+        expect("край: палец пришёл из середины", run(&tracker, [[], [finger(0.5, 0.5, id: 3)], [finger(0.95, 0.5, id: 3)], [finger(0.95, 0.8, id: 3)]]).isEmpty)
+        expect("край: лёгкое касание ничего не меняет", run(&tracker, [[], [finger(0.95, 0.5, id: 4)], [finger(0.951, 0.508, id: 4)], []]) == [.began(.right), .ended(.right)])
+        expect("край: палец пошёл вбок", run(&tracker, [[finger(0.95, 0.5, id: 5)], [finger(0.92, 0.505, id: 5)], [finger(0.7, 0.51, id: 5)]]) == [.began(.right), .ended(.right)])
+        expect("край: ушёл из полосы", run(&tracker, [[], [finger(0.95, 0.5, id: 6)], [finger(0.95, 0.6, id: 6)], [finger(0.80, 0.7, id: 6)]]).last == .ended(.right))
+        expect("край: второй палец отменяет", run(&tracker, [[], [finger(0.95, 0.5, id: 7)], [finger(0.95, 0.6, id: 7), finger(0.5, 0.5, id: 8)], [finger(0.95, 0.7, id: 7)]]) == [.began(.right), .ended(.right)])
+        expect("край: два пальца сразу", run(&tracker, [[], [finger(0.95, 0.5, id: 10), finger(0.9, 0.5, id: 11)]]).isEmpty)
+        let besidePalm = run(&tracker, [[palm], [palm, finger(0.95, 0.4, id: 12)], [palm, finger(0.95, 0.5, id: 12)], [palm, finger(0.95, 0.6, id: 12)]])
+        expect("край: ладонь не мешает и сама не начинает", abs(distance(besidePalm) - 0.10) < 0.0001
+               && EdgeTouch(id: 1, x: 0, y: 0, size: 1.5, aspect: 2).isPalm && !EdgeTouch(id: 1, x: 0, y: 0, size: 0.97, aspect: 1.9).isPalm)
+        tracker.cancel()
+        expect("край: оборванный жест сам не продолжается", tracker.side == nil && run(&tracker, [[palm, finger(0.95, 0.7, id: 12)], [finger(0.95, 0.9, id: 12)]]).isEmpty)
+
+        // Клавиша: левая и правая дают один общий флаг, сочетания не считаются. Биты взяты из пробы на этом Mac.
+        let left = CGEventFlags.maskCommand.rawValue | 0x108, right = CGEventFlags.maskCommand.rawValue | 0x110
+        expect("край: клавиша", EdgeKey.command.alone(in: left) && EdgeKey.command.alone(in: right) && !EdgeKey.command.alone(in: 0x100)
+               && !EdgeKey.command.alone(in: left | CGEventFlags.maskShift.rawValue) && !EdgeKey.option.alone(in: left)
+               && EdgeKey.command.alone(in: left | CGEventFlags.maskAlphaShift.rawValue)
+               && EdgeKey.fn.alone(in: CGEventFlags.maskSecondaryFn.rawValue) && EdgeKey.control.alone(in: CGEventFlags.maskControl.rawValue))
+        expect("край: ⌘C отменяет, набор до ⌘ нет", EdgeRules.otherKey(sinceKeyDown: 0.1, sinceModifier: 0.8) && !EdgeRules.otherKey(sinceKeyDown: 2, sinceModifier: 0.8))
+
+        expect("край: уровень", abs(EdgeRules.level(0.5, moved: 0.1, sensitivity: 1.2) - 0.62) < 0.0001 && EdgeRules.level(0.95, moved: 0.5, sensitivity: 1.2) == 1
+               && EdgeRules.level(0.05, moved: -0.5, sensitivity: 1.2) == 0 && EdgeRules.level(1, moved: -0.1, sensitivity: 1) < 0.91
+               && EdgeRules.sensitivity(0) < EdgeRules.sensitivity(1) && EdgeRules.sensitivity(9) == EdgeRules.sensitivity(2) && EdgeRules.sensitivity(-1) == EdgeRules.sensitivity(0))
+        expect("край: щелчок только на концах", EdgeRules.reachedEnd(from: 0.98, to: 1) && EdgeRules.reachedEnd(from: 0.02, to: 0)
+               && !EdgeRules.reachedEnd(from: 1, to: 1) && !EdgeRules.reachedEnd(from: 1, to: 0.98) && !EdgeRules.reachedEnd(from: 0.4, to: 0.5))
+        expect("край: баланс каналов", EdgeRules.shares([0.3, 0.3]) == [1, 1] && EdgeRules.shares([0.2, 0.4]) == [0.5, 1] && EdgeRules.shares([0, 0]) == [1, 1] && EdgeRules.shares([0.7]) == [1])
+        expect("край: стороны", EdgeControl.at(.right, swapped: false) == .volume && EdgeControl.at(.left, swapped: false) == .brightness
+               && EdgeControl.at(.right, swapped: true) == .brightness && EdgeControl.at(.left, swapped: true) == .volume)
+        expect("край: раскладка касания", MemoryLayout<MTTouch>.stride == 96)
+        expect("край: значки", EdgeReading(control: .volume, level: 0).symbol == "speaker.slash.fill" && EdgeReading(control: .volume, level: 0.5, muted: true).symbol == "speaker.slash.fill"
+               && EdgeReading(control: .volume, level: 0.62).percent == "62%" && EdgeReading(control: .brightness, level: nil).percent == "—")
+
+        // Уровень виден, даже если таблетка спрятана, и сразу уступает место, когда жест закончен.
+        let prefs = IslandPrefs.shared, before = prefs.hiddenUntil
+        prefs.hiddenUntil = .distantFuture
+        let suite = "visor-edges-\(UUID().uuidString)"
+        if let store = UserDefaults(suiteName: suite) {
+            let model = IslandModel(defaults: store)
+            let hidden = !IslandLayout.capsuleShown(for: model)
+            EdgeLevel.shared.show(EdgeReading(control: .volume, level: 0.5))
+            let wide = IslandLayout.wings(for: model).right + IslandLayout.wings(for: model).left == IslandLayout.rightWing
+            EdgeLevel.shared.clear()
+            expect("край: уровень при спрятанной таблетке", hidden && wide && !IslandLayout.capsuleShown(for: model))
+            let off = !model.enabledModules.contains(.trackpad)
+            model.setModule(.trackpad, enabled: true)
+            expect("край: модуль выключен по умолчанию, в самопроверке не запускается", off && IslandModel(defaults: store).enabledModules.contains(.trackpad)
+                   && DevSub(.trackpad) == nil && TrackpadEdges.shared.status == .off)
+            let fresh = IslandPrefs(defaults: store)
+            let standard = fresh.edgeKey == .command && !fresh.edgeSwap && fresh.edgeSensitivity == 1 && fresh.edgeClick
+            fresh.edgeKey = .fn; fresh.edgeSwap = true; fresh.edgeSensitivity = 2; fresh.edgeClick = false
+            let saved = IslandPrefs(defaults: store)
+            expect("край: настройки сохраняются", standard && saved.edgeKey == .fn && saved.edgeSwap && saved.edgeSensitivity == 2 && !saved.edgeClick)
+            store.removePersistentDomain(forName: suite)
+        }
+        prefs.hiddenUntil = before
+    }
+
     /// Экран первого запуска и остальное из ветки visor-ux.
     private static func uxSelfTest(renderTo directory: String) -> Bool {
         var failed: [String] = []
@@ -2581,6 +2685,8 @@ enum Snapshot {
             store.removePersistentDomain(forName: moduleSuite)
         }
         print("ux: Bluetooth-выходы звука сейчас: \(HeadphonesWatch.bluetoothOutputs().count)")
+
+        edgeSelfTest(expect)
 
         // 7. Отклик трекпада на запрос разрешения: выключен по умолчанию, молчит в тихие часы.
         expect("отклик трекпада", !SoundEngine.shouldTap(enabled: false, quietHours: false, quietNow: false)
