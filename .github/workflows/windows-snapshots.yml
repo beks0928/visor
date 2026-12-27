@@ -5,6 +5,8 @@ name: Windows snapshots
 on:
   workflow_dispatch:
   push:
+    # Только ветки: тег релиза указывает на тот же коммит, что main, и вторые такие же снимки не нужны.
+    branches: ['**']
     paths:
       - 'windows/**'
       - '.github/workflows/windows-snapshots.yml'
