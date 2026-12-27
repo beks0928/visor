@@ -55,10 +55,16 @@ enum UsageStats {
         return dollars / 1_000_000
     }
 
+    // ISO8601DateFormatter можно вызывать из разных потоков; создавать его на каждую строку журнала дорого.
+    nonisolated(unsafe) private static let precise: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    nonisolated(unsafe) private static let plain = ISO8601DateFormatter()
+
     nonisolated static func date(_ text: String) -> Date? {
-        let precise = ISO8601DateFormatter()
-        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return precise.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+        precise.date(from: text) ?? plain.date(from: text)
     }
 
     /// Одна строка журнала Claude Code. Ответ модели записывается несколькими строками с одним `message.id`:
@@ -81,21 +87,26 @@ enum UsageStats {
 
     /// Журнал Codex: модель из `turn_context`, расход каждого ответа из `token_count` (`last_token_usage`).
     nonisolated static func codexLines(_ text: String, session: String) -> [UsageEntry] {
-        var model = "", project = ""
-        var entries: [UsageEntry] = []
-        for line in text.split(separator: "\n") {
-            guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
-                  let payload = object["payload"] as? [String: Any] else { continue }
+        var scan = CodexScan()
+        return text.split(separator: "\n").compactMap { scan.add(Data($0.utf8), session: session) }
+    }
+
+    /// Модель и папка объявляются отдельными строками раньше расхода, поэтому разбор помнит последние.
+    struct CodexScan: Sendable {
+        private var model = "", project = ""
+
+        mutating func add(_ line: Data, session: String) -> UsageEntry? {
+            guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+                  let payload = object["payload"] as? [String: Any] else { return nil }
             if let name = payload["model"] as? String { model = name }
             if let cwd = payload["cwd"] as? String { project = (cwd as NSString).lastPathComponent }
-            guard payload["type"] as? String == "token_count", let stamp = (object["timestamp"] as? String).flatMap(date),
-                  let last = (payload["info"] as? [String: Any])?["last_token_usage"] as? [String: Any] else { continue }
+            guard payload["type"] as? String == "token_count", let stamp = (object["timestamp"] as? String).flatMap(UsageStats.date),
+                  let last = (payload["info"] as? [String: Any])?["last_token_usage"] as? [String: Any] else { return nil }
             let cached = last["cached_input_tokens"] as? Int ?? 0
-            entries.append(UsageEntry(date: stamp, agent: .codex, session: session, project: project, model: model,
-                                      input: max(0, (last["input_tokens"] as? Int ?? 0) - cached), output: last["output_tokens"] as? Int ?? 0,
-                                      cacheWrite: 0, cacheRead: cached, cacheWriteHour: 0))
+            return UsageEntry(date: stamp, agent: .codex, session: session, project: project, model: model,
+                              input: max(0, (last["input_tokens"] as? Int ?? 0) - cached), output: last["output_tokens"] as? Int ?? 0,
+                              cacheWrite: 0, cacheRead: cached, cacheWriteHour: 0)
         }
-        return entries
     }
 
     /// Итоги: сегодня, последние 7 дней, по агентам и по сессиям (сессии — 3 самые расходные за неделю).
@@ -135,37 +146,74 @@ enum UsageStats {
     }
 
     /// Читает журналы за последние 8 дней. Старые файлы пропускаются по дате изменения.
-    nonisolated static func load(now: Date = Date()) -> [UsageEntry] {
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser
+    /// Повторный вызов дочитывает только то, что появилось с прошлого раза.
+    nonisolated static func load(now: Date = Date()) -> [UsageEntry] { UsageJournal.shared.load(now: now) }
+}
+
+/// Разобранные журналы между открытиями карточки: записи расхода и место, до которого файл прочитан.
+final class UsageJournal: @unchecked Sendable {
+    static let shared = UsageJournal()
+
+    private struct File {
+        var offset: UInt64 = 0
+        var codex = UsageStats.CodexScan()
+        var entries: [(id: String?, entry: UsageEntry)] = []
+    }
+
+    private let lock = NSLock()
+    private var files: [String: File] = [:]
+    private static let usage = Array("\"usage\"".utf8)
+    private static let codexMarkers = ["\"token_count\"", "\"model\"", "\"cwd\""].map { Array($0.utf8) }
+
+    nonisolated func load(now: Date) -> [UsageEntry] {
+        lock.lock()
+        defer { lock.unlock() }
+        let home = FileManager.default.homeDirectoryForCurrentUser
         let cutoff = now.addingTimeInterval(-8 * 86400)
-        func recentFiles(in folder: URL, suffix: String) -> [URL] {
-            guard let walker = fm.enumerator(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
-            return walker.compactMap { $0 as? URL }.filter { url in
-                url.lastPathComponent.hasSuffix(suffix)
-                    && ((try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) >= cutoff
-            }
-        }
-        var entries: [UsageEntry] = []
+        let claude = Self.recent(in: home.appendingPathComponent(".claude/projects"), since: cutoff)
+        let codex = Self.recent(in: home.appendingPathComponent(".codex/sessions"), since: cutoff)
+        let fresh = Set((claude + codex).map(\.path))
+        files = files.filter { fresh.contains($0.key) }
+
+        var result: [UsageEntry] = []
         var seen = Set<String>()
-        // Журналы Claude Code бывают по сотне мегабайт: файл отображается в память, в строку превращаются только
-        // строки с «"usage"», остальное (тексты, вызовы инструментов) не разбирается.
-        let marker = Data("\"usage\"".utf8)
-        for file in recentFiles(in: home.appendingPathComponent(".claude/projects"), suffix: ".jsonl") {
-            guard let data = try? Data(contentsOf: file, options: .alwaysMapped) else { continue }
-            let session = file.deletingPathExtension().lastPathComponent
-            for slice in data.split(separator: 0x0A) where slice.range(of: marker) != nil {
-                guard let line = String(data: slice, encoding: .utf8),
-                      let parsed = claudeLine(Substring(line), session: session), parsed.entry.date >= cutoff,
-                      seen.insert(parsed.id).inserted else { continue }
-                entries.append(parsed.entry)
+        for (url, isCodex) in claude.map({ ($0, false) }) + codex.map({ ($0, true) }) {
+            for item in update(url, codex: isCodex, cutoff: cutoff) where item.entry.date >= cutoff {
+                if let id = item.id, !seen.insert(id).inserted { continue }
+                result.append(item.entry)
             }
         }
-        for file in recentFiles(in: home.appendingPathComponent(".codex/sessions"), suffix: ".jsonl") {
-            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            entries += codexLines(text, session: file.deletingPathExtension().lastPathComponent).filter { $0.date >= cutoff }
+        return result
+    }
+
+    private nonisolated func update(_ url: URL, codex: Bool, cutoff: Date) -> [(id: String?, entry: UsageEntry)] {
+        let path = url.path, session = url.deletingPathExtension().lastPathComponent
+        var file = files[path] ?? File()
+        if JournalReader.size(of: path) < file.offset { file = File() } // журнал переписан заново
+        let end = JournalReader.lines(of: path, from: file.offset) { line in
+            if codex {
+                guard Self.codexMarkers.contains(where: { JournalReader.contains(line, $0) }),
+                      let entry = file.codex.add(Data(line), session: session), entry.date >= cutoff else { return }
+                file.entries.append((nil, entry))
+            } else {
+                guard JournalReader.contains(line, Self.usage),
+                      let parsed = UsageStats.claudeLine(Substring(String(decoding: line, as: UTF8.self)), session: session),
+                      parsed.entry.date >= cutoff, file.entries.last?.id != parsed.id else { return }
+                file.entries.append((parsed.id, parsed.entry))
+            }
         }
-        return entries
+        if let end { file.offset = end }
+        file.entries.removeAll { $0.entry.date < cutoff }
+        files[path] = file
+        return file.entries
+    }
+
+    private nonisolated static func recent(in folder: URL, since cutoff: Date) -> [URL] {
+        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
+        return walker.compactMap { $0 as? URL }.filter { url in
+            url.pathExtension == "jsonl"
+                && ((try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) >= cutoff
+        }
     }
 }
 

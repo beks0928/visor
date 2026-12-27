@@ -261,7 +261,9 @@ final class IslandController {
             onToggle: { [weak self] in self?.toggle() },
             onClose: { [weak self] in self?.close() }
         )
-        panel.contentView = Self.host(view)
+        // Вид обновляется на месте. Замена вида на каждую смену рабочего стола оставляла в окне связи со старым видом,
+        // и память росла, пока Visor работает.
+        if let host = panel.contentView as? IslandHostingView<IslandView> { host.rootView = view } else { panel.contentView = Self.host(view) }
     }
 
     /// Вид острова для окна. Размер окна задаёт только контроллер: без этого SwiftUI растягивал окно обратно под прежнее

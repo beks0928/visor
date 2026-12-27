@@ -2763,6 +2763,33 @@ enum Snapshot {
                && AgentReport(files: 1, insertions: 2, deletions: 0, tests: nil).text(russian: true) == "Готово: 1 файл, +2 −0"
                && AgentReport(files: 11, insertions: 0, deletions: 5, tests: false).text(russian: true) == "Готово: 11 файлов, +0 −5, тесты упали"
                && AgentReports.filesWord(22, russian: true) == "файла" && AgentReports.filesWord(25, russian: true) == "файлов")
+        // Журнал читается кусками: строка на стыке кусков цела, недописанная ждёт, дочитывается только новое, перезапись замечается.
+        let journalURL = FileManager.default.temporaryDirectory.appendingPathComponent("visor-journal-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: journalURL) }
+        func journalLines(_ offset: UInt64) -> (lengths: [Int], end: UInt64?) {
+            var lengths: [Int] = []
+            let end = JournalReader.lines(of: journalURL.path, from: offset) { lengths.append($0.count) }
+            return (lengths, end)
+        }
+        let longLine = String(repeating: "x", count: JournalReader.chunk * 2 + 17)
+        try? Data("ab\n\(longLine)\nhalf".utf8).write(to: journalURL)
+        let firstRead = journalLines(0)
+        try? Data("ab\n\(longLine)\nhalf done\n".utf8).write(to: journalURL)
+        let secondRead = journalLines(firstRead.end ?? 0)
+        func fileTests(_ text: String) -> Bool? {
+            try? Data(text.utf8).write(to: journalURL)
+            let done = DispatchSemaphore(value: 0)
+            nonisolated(unsafe) var result: Bool?
+            let path = journalURL.path
+            Task.detached { result = await AgentReports.TestJournal.shared.testsPassed(path: path); done.signal() }
+            done.wait()
+            return result
+        }
+        let failedJournal = failedOnly + "\n", passedJournal = journal + "\n"
+        expect("журнал по частям", firstRead.lengths == [2, longLine.utf8.count] && secondRead.lengths == [9]
+               && journalLines(secondRead.end ?? 0).lengths.isEmpty && JournalReader.lines(of: "/нет/файла", from: 0, { _ in }) == nil
+               && fileTests(failedJournal) == false && fileTests(passedJournal) == true && fileTests(failedJournal) == false
+               && AgentReports.isTestCommand("NPM TEST") && AgentReports.isTestCommand("make check") && !AgentReports.isTestCommand("make checkout"))
         // Живой отчёт по самому репозиторию Visor (справка, не проверка).
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().path
         let liveReport = DispatchSemaphore(value: 0)

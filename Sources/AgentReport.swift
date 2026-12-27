@@ -45,42 +45,69 @@ enum AgentReports {
         return (files, plus, minus)
     }
 
+    /// Все шаблоны в одном выражении, собранном один раз: команд в длинном журнале тысячи.
+    nonisolated private static let testPattern = try? NSRegularExpression(pattern: [
+        #"\b(npm|pnpm|yarn|bun)( run)? test"#, #"\b(pytest|jest|vitest|mocha|rspec|phpunit|ctest)\b"#,
+        #"\b(swift|go|cargo|dotnet|mix|deno) test\b"#, #"\bxcodebuild\b.*\btest\b"#, #"\b(gradlew?|mvn) .*\btest\b"#,
+        #"\bpython3? -m (pytest|unittest)\b"#, #"\bmake (test|check)\b"#,
+    ].joined(separator: "|"), options: .caseInsensitive)
+
     /// Команда похожа на запуск тестов.
     nonisolated static func isTestCommand(_ command: String) -> Bool {
-        let text = command.lowercased()
-        let patterns = [
-            #"\b(npm|pnpm|yarn|bun)( run)? test"#, #"\b(pytest|jest|vitest|mocha|rspec|phpunit|ctest)\b"#,
-            #"\b(swift|go|cargo|dotnet|mix|deno) test\b"#, #"\bxcodebuild\b.*\btest\b"#, #"\b(gradlew?|mvn) .*\btest\b"#,
-            #"\bpython3? -m (pytest|unittest)\b"#, #"\bmake (test|check)\b"#,
-        ]
-        return patterns.contains { text.range(of: $0, options: .regularExpression) != nil }
+        testPattern?.firstMatch(in: command, range: NSRange(command.startIndex..., in: command)) != nil
     }
 
     /// Результат последней команды тестов в журнале Claude Code (JSON по строке на событие).
     /// Команда идёт в сообщении агента (`tool_use`), её итог — в следующем (`tool_result` с `is_error`).
     nonisolated static func testsPassed(transcript: String) -> Bool? {
-        var testIDs = Set<String>()
-        var last: Bool?
-        for line in transcript.split(separator: "\n") {
-            guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+        var scan = TestScan()
+        for line in transcript.split(separator: "\n") { Data(line.utf8).withUnsafeBytes { scan.add($0) } }
+        return scan.last
+    }
+
+    /// Разбор журнала по строке. В JSON превращаются только строки с командами Bash и с итогом команды тестов.
+    struct TestScan: Sendable {
+        private(set) var last: Bool?
+        /// Команды тестов, у которых ещё нет итога.
+        private var pending = Set<String>()
+        private static let bash = Array("\"Bash\"".utf8)
+
+        mutating func add(_ line: UnsafeRawBufferPointer) {
+            guard JournalReader.contains(line, Self.bash) || pending.contains(where: { JournalReader.contains(line, Array($0.utf8)) }),
+                  let object = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any],
                   let message = object["message"] as? [String: Any],
-                  let content = message["content"] as? [[String: Any]] else { continue }
+                  let content = message["content"] as? [[String: Any]] else { return }
             for item in content {
                 switch item["type"] as? String {
                 case "tool_use":
                     if item["name"] as? String == "Bash", let id = item["id"] as? String,
                        let command = (item["input"] as? [String: Any])?["command"] as? String, isTestCommand(command) {
-                        testIDs.insert(id)
+                        pending.insert(id)
                     }
                 case "tool_result":
-                    if let id = item["tool_use_id"] as? String, testIDs.contains(id) {
+                    if let id = item["tool_use_id"] as? String, pending.remove(id) != nil {
                         last = !(item["is_error"] as? Bool ?? false)
                     }
                 default: break
                 }
             }
         }
-        return last
+    }
+
+    /// Итог тестов по файлу журнала. Помнит, где остановился: после каждого ответа агента читается только новое.
+    actor TestJournal {
+        static let shared = TestJournal()
+        private var files: [String: (offset: UInt64, scan: TestScan, used: Date)] = [:]
+        static let limit = 20
+
+        func testsPassed(path: String) -> Bool? {
+            var state = files[path] ?? (0, TestScan(), Date())
+            if JournalReader.size(of: path) < state.offset { state = (0, TestScan(), Date()) } // журнал переписан заново
+            guard let end = JournalReader.lines(of: path, from: state.offset, { state.scan.add($0) }) else { return nil }
+            files[path] = (end, state.scan, Date())
+            if files.count > Self.limit, let oldest = files.min(by: { $0.value.used < $1.value.used })?.key { files[oldest] = nil }
+            return state.scan.last
+        }
     }
 
     nonisolated private static func git(_ arguments: [String], in folder: String) async -> String? {
@@ -101,10 +128,8 @@ enum AgentReports {
                 stats.insertions += text.split(separator: "\n", omittingEmptySubsequences: false).count - (text.hasSuffix("\n") ? 1 : 0)
             }
         }
-        let tests = await Task.detached { () -> Bool? in
-            guard let transcriptPath, let text = try? String(contentsOfFile: transcriptPath, encoding: .utf8) else { return nil }
-            return testsPassed(transcript: text)
-        }.value
+        var tests: Bool?
+        if let transcriptPath { tests = await TestJournal.shared.testsPassed(path: transcriptPath) }
         guard stats.files > 0 || tests != nil else { return nil }
         return AgentReport(files: stats.files, insertions: stats.insertions, deletions: stats.deletions, tests: tests)
     }
