@@ -111,14 +111,64 @@ A closed Mac under load gets warm: keep it on a hard surface, not in a bag.
 
 Everything else stays on your Mac. No analytics, no accounts.
 
-- Currency rates: open.er-api.com, once an hour.
+- Updates: api.github.com, at launch and once a day.
+- Currency rates: open.er-api.com, once an hour while the Tools tab is open. The one-month chart: cdn.jsdelivr.net, with currency-api.pages.dev as a fallback.
 - Translation: Google Translate (unofficial endpoint), only the text in the translate field.
-- Artwork and artist photos: Deezer, with the track and artist name. Lyrics: lrclib.net.
+- Artwork and artist photos: Deezer, or iTunes if Deezer has none. The track and artist name are sent. Search for Apple Music also goes through iTunes.
+- Lyrics: lrclib.net. The title, artist, album and track length are sent.
+- The icon of the music site that is playing: Google, only the service's address, such as `soundcloud.com`.
 - Spotify: your account, through your Client ID.
+- Spotify, Yandex Music, YouTube Music and SoundCloud inside the Visor window: the site itself opens, as in a browser.
 - Chat: the provider of the model you picked, with your key.
 - GitHub and Vercel: only with your tokens and only when the module is on.
+- Claude limits: api.anthropic.com, every 5 minutes and only if you turn them on. For Codex limits, Visor asks Codex itself if it's installed.
+- Telegram: only if you connect your own bot. The project name, the text of the permission request (which can include a command) and the agent's result are sent.
+- Dictation: speech is recognized on your Mac. If macOS can't do that for your language, Apple processes the audio.
 
 Keys and tokens are stored in the macOS Keychain and are only sent to their own service.
+
+## Security
+
+Visor is not notarized, so Apple hasn't checked it. macOS warns about an image downloaded in a browser; the one-command install skips that warning because the file comes through `curl`. Below is what the app reads and changes, how to check it and how to remove it.
+
+### What Visor reads and changes
+
+- **Agent logs** (`~/.claude/projects`, `~/.claude/sessions`, `~/.codex/sessions`): the source of status, token usage and results. The number of changed files and lines comes from `git diff` in the project folder. All of this is read only.
+- **Agent settings** (`~/.claude/settings.json` and the same files for Codex, Gemini CLI and Qwen Code): Visor adds its hooks when you press Connect and backs up the file first. After that, Allow on the island gives the agent the same permission as answering in the terminal.
+- **The Claude Code sign-in in your Keychain**: only if you turn on Claude limits, which are off by default. Visor reads the token, doesn't change it and sends it only to api.anthropic.com.
+- **Clipboard**: the last 40 items stay in memory and disappear when you quit. Pinned items and snippets are saved to disk. Visor skips anything a password manager marks as secret. A password copied without that mark does end up in the history.
+- **Browser tabs**: Visor reads the addresses and titles of all open tabs to find music and video. They stay in memory: nothing is written to disk or sent anywhere. On a music site's page Visor runs its own script (to get the song or like it) if you allowed JavaScript from Apple Events in the browser.
+- **Administrator rights**: one rule in `/etc/sudoers.d/visor-lid` for four `pmset` commands, only when you press the button in Awake. Any program running under your account can then run those four commands without a password.
+
+Visor doesn't ask for Accessibility, Screen Recording or Full Disk Access. Notes, plans, chat history, listening history and shelf files are plain, unencrypted files in `~/Library/Application Support/Visor`.
+
+### How to check
+
+Read the installer before running it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/beks0928/visor/main/scripts/install.sh | less
+```
+
+Check the signature of the installed app:
+
+```bash
+codesign --verify --strict /Applications/Visor.app && codesign -d -r- /Applications/Visor.app
+```
+
+The output should contain `certificate leaf = H"eb317ce47f5a1665aa5e5d728b25dd489d523ce7"`. That means the build is signed with the same certificate as every release since 0.1.20. It says nothing about whether the code is safe.
+
+`SHA256SUMS` sits in the same release as the archive, so it only helps against a damaged download. The most reliable way is to read the code and [build Visor yourself](#build-it-yourself), which needs Xcode.
+
+### How to remove everything
+
+First disconnect the hooks in Settings → Agents and take what you need off the shelf: screenshots move there from the desktop and are deleted along with Visor. Then run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/beks0928/visor/main/scripts/uninstall.sh | bash
+```
+
+What's left to delete by hand: your keys in the Keychain (service `com.beksultan.visor`) and music site sign-ins, which are `~/Library/HTTPStorages/com.beksultan.visor.binarycookies` and the folder `~/Library/WebKit/com.beksultan.visor`. If you installed the `visor` terminal command, delete the link `~/.local/bin/visor` too.
 
 ## Feedback and bugs
 
