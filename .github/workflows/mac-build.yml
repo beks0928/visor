@@ -5,6 +5,8 @@ name: Mac build
 on:
   workflow_dispatch:
   push:
+    # Только ветки: тег релиза указывает на тот же коммит, что main, и вторая такая же сборка лишь занимала очередь.
+    branches: ['**']
     paths:
       - 'Sources/**'
       - 'project.yml'
