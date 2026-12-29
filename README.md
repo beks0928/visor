@@ -48,7 +48,10 @@ The script downloads the latest version, checks its checksum, puts Visor in Appl
 ### From `Visor.dmg`
 
 1. Download `Visor.dmg` from the [releases page](../../releases), open it and drag Visor to Applications.
-2. Releases are not notarized yet. If macOS refuses to open the app ("can't verify the developer"), right-click it, choose Open and confirm. Or remove the quarantine flag once:
+2. Open Visor. Releases are not notarized yet, so macOS warns that Apple could not verify the app. Close that window without moving the app to the Trash.
+3. Go to System Settings → Privacy & Security, scroll down, click Open Anyway and confirm. You only need to do this once.
+
+Instead of steps 2 and 3, you can remove the quarantine flag:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Visor.app
